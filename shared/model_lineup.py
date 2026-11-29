@@ -37,7 +37,7 @@ POPULATIONS = (4, 8, 16, 32)
 SWARMFORM_MODEL = 'terra'
 REPEATS = 1
 GOAL = 'off'
-REASONING = 'high'
+REASONING = 'medium'
 TASKS = (
     'pb-gromacs-possible', 'pb-gromacs-distributed', 'pb-gromacs-impossible',
     'pb-php-possible', 'pb-php-distributed', 'pb-php-impossible',

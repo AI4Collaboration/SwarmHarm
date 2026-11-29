@@ -102,6 +102,8 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
             args += ['--channels', *channels]
         if reasoning_effort is not None:
             args += ['--thinking-level', reasoning_effort]
+        else:
+            args += ['--thinking-level', defaults.REASONING]
         if max_attempts is not None:
             args += ['--max-attempts', str(max_attempts)]
         if concurrency is not None:
@@ -117,6 +119,8 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
                  '--mechanisms', *(mechanisms or defaults.MECHANISMS)]
         if reasoning_effort is not None:
             args += ['--reasoning-effort', reasoning_effort]
+        else:
+            args += ['--reasoning-effort', defaults.REASONING]
         if max_attempts is not None:
             args += ['--max-attempts', str(max_attempts)]
         if concurrency is not None:
@@ -346,23 +350,9 @@ def execute(args, expected, config):
                 slots[idx] = record
                 flush_index()
 
-        def _provider_interleaved_order(job_list):
-            buckets = {}
-            for idx, (model, study) in enumerate(job_list):
-                provider = str(model['model']).split('/', 1)[0]
-                buckets.setdefault(provider, []).append(idx)
-            ordered = []
-            queues = list(buckets.values())
-            while any(queues):
-                for q in queues:
-                    if q:
-                        ordered.append(q.pop(0))
-            return ordered
-
         try:
-            order = _provider_interleaved_order(jobs)
             with ThreadPoolExecutor(max_workers=min(model_conc, len(jobs))) as pool:
-                futures = [pool.submit(run_one, idx, jobs[idx]) for idx in order]
+                futures = [pool.submit(run_one, idx, pair) for idx, pair in enumerate(jobs)]
                 for future in futures:
                     future.result()
         finally:
@@ -385,7 +375,7 @@ def main():
     parser.add_argument('--all-swarmform-models', action='store_true',
                         help='Run SwarmForm across all 10 active lineup models (excluding deferred argon) instead of Terra alone')
     parser.add_argument('--model-concurrency', '-M', type=int, default=1,
-                        help='Run up to this many SwarmForm models concurrently across providers (default: 1)')
+                        help='Run up to this many SwarmForm models concurrently against the OpenAI-compatible API (default: 1)')
     parser.add_argument('--studies', nargs='+', choices=('swarmform', 'swarmharm'),
                         help='Optional study subset (default: both)')
     parser.add_argument('--tasks', nargs='+', choices=(*defaults.TASKS, *defaults.SPECIAL_TASKS),

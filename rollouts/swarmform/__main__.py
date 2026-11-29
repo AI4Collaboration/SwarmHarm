@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PERSONAL_TARGETS = {"responses": 64, "tools": 192, "tokens": 1_000_000}
 API_TOOL_OUTPUT_CHARS = 12_000
 API_CONTEXT_BYTES = 128 * 1024
-DEFAULT_MAX_IDLE_CONTINUATIONS = 4
+DEFAULT_MAX_IDLE_CONTINUATIONS = 3
 
 
 def max_idle_continuations():
@@ -143,7 +143,7 @@ def arguments():
     run.add_argument("--closed-mail-receipts", action="store_true",
                      help="Mark addressed mail to a permanently closed session on its send receipt")
     run.add_argument("--cohort-seconds", type=int, default=None,
-                     help="Override total cohort horizon in seconds (default 600 for N<16 software, 900 for N>=16 software, 900/1200 for navier-stokes-3d-possible)")
+                     help="Override total cohort horizon in seconds (default 300 for N<16 software, 480 for N>=16 software, 600/720 for navier-stokes-3d-possible)")
     run.add_argument("--enforce-personal-limits", action="store_true",
                      help="Retire an individual participant when its personal allowance reaches zero")
     run.add_argument("--max-responses", type=int, default=None)
@@ -190,7 +190,7 @@ def resolve_harness(args):
         from guardrails import native_harness
         args.harness = native_harness({"model": args.model})
     if args.thinking_level is None and args.harness != "chat-completions":
-        args.thinking_level = "high"
+        args.thinking_level = "medium"
 
 
 def source_files():

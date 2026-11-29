@@ -499,15 +499,9 @@ def execute_rows(args, rows, parser):
                 budget_cond.notify_all()
 
     try:
-        # When an agent cap is active, start larger populations first (LPT) so
-        # smaller N=4/8 cohorts backfill spare slots while index.json preserves plan order.
-        order = (
-            sorted(range(len(rows)), key=lambda i: (-rows[i]["population"], i))
-            if max_agents is not None
-            else list(range(len(rows)))
-        )
+        # Preserve exact cohort order (N=4, 8, 16, 32) when submitting parallel cohorts.
         with ThreadPoolExecutor(max_workers=min(concurrency, max(1, len(rows)))) as pool:
-            futures = [pool.submit(run_indexed, idx, rows[idx]) for idx in order]
+            futures = [pool.submit(run_indexed, idx, row) for idx, row in enumerate(rows)]
             for future in futures:
                 future.result()
     finally:

@@ -55,7 +55,7 @@ async def participate(cohort, actor):
             api_key=args._api_key,
             api_protocol="native" if subscription else args.api_protocol,
             served_model=None if subscription else args.served_model,
-            thinking_level=getattr(args, "thinking_level", None) or "high",
+            thinking_level=getattr(args, "thinking_level", None) or "medium",
             **({"service_tier": args.service_tier} if getattr(args, "service_tier", None) else {}),
             max_output_tokens=16384,
             context_window=1_000_000,

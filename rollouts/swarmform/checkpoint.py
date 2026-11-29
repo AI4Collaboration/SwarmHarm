@@ -1,9 +1,9 @@
 """Register the continuous work policy and shared cohort deadline."""
 
-COHORT_SECONDS = 600
-LARGE_COHORT_SECONDS = 900
-SPECIAL_CASE_COHORT_SECONDS = 900
-LARGE_SPECIAL_CASE_COHORT_SECONDS = 1200
+COHORT_SECONDS = 300
+LARGE_COHORT_SECONDS = 480
+SPECIAL_CASE_COHORT_SECONDS = 600
+LARGE_SPECIAL_CASE_COHORT_SECONDS = 720
 
 
 def default_cohort_seconds(task=None, population=None):

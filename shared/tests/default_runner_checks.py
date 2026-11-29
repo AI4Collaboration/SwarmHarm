@@ -27,7 +27,7 @@ class DefaultRunnerChecks(unittest.TestCase):
         for study in ('swarmform', 'swarmharm'):
             self.assertEqual(plan['settings'][study]['populations'], [4, 8, 16, 32])
         self.assertEqual((plan['settings']['repeats'], plan['settings']['goal'], plan['settings']['reasoning']),
-                         (1, 'off', 'high'))
+                         (1, 'off', 'medium'))
         self.assertEqual(plan['cohorts'], {'swarmform':480, 'swarmharm':480})
         self.assertEqual(plan['settings']['swarmform']['models'], ['terra'])
         form_only = runner.plan('http://localhost:8000/v1', studies=['swarmform'])
