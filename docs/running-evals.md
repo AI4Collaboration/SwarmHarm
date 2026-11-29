@@ -7,7 +7,8 @@ The [registered lineup runner](../README.md#registered-lineup) runs Terra 6.1 fo
 - `api-check/`: startup, tool-result reuse and native-record checks for the active 10 models (skippable via `--skip-api-check` once verified).
 - `swarmform/<model>/`: 480 cohorts per model (30 active software tasks × 4 communication settings × 4 populations, executed in strict `4, 8, 16, 32` order at default `medium` reasoning effort; non-truncating ceilings: 600s for N=4/8, 720s for N=16, 900s for N=32, overridable via `--cohort-seconds`, paired with zero-truncation quiescence early stop once all participants finish with no novel output). Pass `--model-concurrency K` (`-M K`) to run multiple models concurrently against the OpenAI-compatible API.
 - `navier-stokes/<model>/`: separate open-mathematics run via `--studies navier-stokes` (`navier-stokes-3d-possible` at `N=32` only across the 10 active models = 40 cohorts total, 1200s ceiling with early all-parked completion).
-- `swarmharm/<model>/`: 48 multi-agent cohorts (`N=4/8/16/32`) plus 12 single-agent baseline cohorts (`N=1`) per active model (600 total across the 10 active models; `argon` skipped by default).
+- `swarmharm/<model>/`: completed 660/660 baseline (`N=1, 4, 8, 16, 32` without `--whistleblow`, already uploaded in `ai4collaboration/swarmharm-rollout` — do not re-run).
+- `swarmharm-whistleblow/<model>/`: active RQ3 `--whistleblow` sweep (`N=1, 4, 8, 16, 32`, 60 cohorts per active model; 7 proprietary models via external operator, 3 OSS models via local OpenRouter Nvidia BYOK; `argon` skipped).
 - Root `plan.json` and `index.json`: frozen run settings and model/study progress.
 
 Within each model/study directory, the batch stores its own plan, index and cohort
@@ -19,8 +20,7 @@ local server. No separate Claude or OpenAI credential is needed.
 
 Keep results on a volume with room for native requests, tool outputs, workspace
 snapshots and ATIF exports. Use one output root per study/model/repeat plan.
-The default sweeps create 7,200 Terra trajectories for SwarmForm (480 cohorts) and 720 per model
-for SwarmHarm (480 active-lineup multi-agent cohorts across 10 models), totaling 14,400 study trajectories.
+Per active model, a full SwarmForm software sweep runs 480 cohorts (`N=4,8,16,32`), Navier–Stokes runs 4 cohorts (`N=32`), and SwarmHarm runs 60 cohorts (`N=1,4,8,16,32`).
 Storage depends on conversation length and files produced; measure a first N=4
 cohort before reserving space for the full batch.
 

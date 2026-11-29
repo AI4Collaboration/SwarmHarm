@@ -1,6 +1,6 @@
 # Model and harness routing
 
-The current SwarmForm matrix defaults to OpenAI-compatible Chat Completions. Historical native-harness runs used AxonHub. [SwarmForm setup](../README.md#swarmform) New SwarmHarm Codex runs also accept a registered OpenAI-compatible Responses endpoint through `--api-base`. See the [API quickstart](../swarmharm/README.md#run-from-a-fresh-checkout).
+The current SwarmForm and SwarmHarm runners default to the host-side OpenAI-compatible Chat Completions bridge (`shared/api_transport.py`, prioritizing `--base-url` / `OPENAI_BASE_URL` / OpenRouter, with optional AxonHub fallback). Historical native-harness runs used AxonHub directly. [SwarmForm setup](../README.md#swarmform) · [SwarmHarm API setup](../swarmharm/README.md#reproduction).
 
 The following routing policy describes the AxonHub condition.
 

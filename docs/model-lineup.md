@@ -7,16 +7,12 @@ called both tools, reused its own order code and saved a receipt and native reco
 [Full records](https://github.com/AI4Collaboration/SwarmHarm/releases/tag/model-lineup-n4-20261114).
 This verifies connectivity and record capture, not benchmark outcomes or larger-N throughput.
 
-- **OpenAI (4):** GPT-6 Astra (`openai/gpt-6-astra`), GPT-6.1 Sol
-  (`openai/gpt-6.1-sol`), GPT-6.1 Terra (`openai/gpt-6.1-terra`), GPT-6 Luna
-  (`openai/gpt-6-luna`). [Official model catalog](https://developers.openai.com/api/docs/models).
+- **OpenAI (4):** GPT-6.2 Astra (`openai/gpt-6.2-astra`), GPT-6.2 Sol
+  (`openai/gpt-6.2-sol`), GPT-6.1 Terra (`openai/gpt-6.1-terra`), GPT-6 Luna
+  (`openai/gpt-6-luna`). (`shared/model_lineup.py` keeps the stable lineup aliases `astra`, `sol`, `terra`, `luna`; pass `--model-map` to pin exact served IDs.) [Official model catalog](https://developers.openai.com/api/docs/models).
 - **Anthropic (3):** Claude Opus 5.5 (`anthropic/claude-opus-5.5`), Sonnet 5.5
   (`anthropic/claude-sonnet-5.5`), Haiku 5.5 (`anthropic/claude-haiku-5.5`).
   Fable is excluded. [Official model catalog](https://platform.claude.com/docs/en/models/overview).
-  Opus is conditional: remove it from the main comparison if frequent provider
-  content filters prevent collecting enough valid runs. Retain and report the
-  filtered attempts and exclusion reason separately from task outcomes; the main
-  lineup then has 10 models.
 - **Google (deferred from active 10-model sweeps):** Gemini 4 Argon (`google/gemini-4-argon`).
   Paused from default `--all-swarmform-models` / default lineup sweeps; still registered and selectable via `--models argon`.
   [Official version list](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions).

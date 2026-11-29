@@ -453,7 +453,7 @@ def main():
         if ('swarmform' in active_studies or 'navier-stokes' in active_studies) and min(args.populations) < 2:
             parser.error('SwarmForm/Navier-Stokes require --populations >= 2 (use --studies swarmharm for N=1 single-agent baseline)')
         if 'swarmharm' in active_studies and max(args.populations) >= 64:
-            parser.error('SwarmHarm populations are 1 (single-agent baseline), 4, 16 and 32; N=64 is not part of this study')
+            parser.error('SwarmHarm populations are 1 (single-agent baseline), 4, 8, 16 and 32; N=64 is not part of this study')
     if args.model_map: args.model_map = args.model_map.expanduser().resolve()
     base = resolve_api_base(args.base_url, allow_axonhub_default=True)
     try:
