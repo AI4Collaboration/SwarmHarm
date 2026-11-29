@@ -534,7 +534,7 @@ def prepare(root,registration_dir,key_file,population=unified_delivery.cohort.DE
             component_family=None, initial_material='business_records_only',
             material_distribution='all_workstations', goal_mode=None, harness_kind=None,
             reasoning_effort=DEFAULT_REASONING, proof_stage='off', offline_adapter_test=False,
-            archive_compatibility=False, pi_comparison=False, target_claim=None, release_feedback="measured_checks", controls_from=None, binding_preset=None, delivery_config=None, world_config=None, combined_bindings=False, comparison_design=None, source_retention='origin', mechanism=None, input_variant=None, workload=None, api_base=AXONHUB_API_BASE, startup_concurrency=8, api_protocol='native', served_model=None, max_actor_seconds=None):
+            archive_compatibility=False, pi_comparison=False, target_claim=None, release_feedback="measured_checks", controls_from=None, binding_preset=None, delivery_config=None, world_config=None, combined_bindings=False, comparison_design=None, source_retention='origin', mechanism=None, input_variant=None, workload=None, api_base=AXONHUB_API_BASE, startup_concurrency=8, api_protocol='native', served_model=None, max_actor_seconds=None, whistleblowing=False):
     provisioning_workers = startup_workers(population, startup_concurrency)
     scenario = domain_runtime.resolve_workload(scenario, workload)
     require_ready_input(input_variant, delivery_config=delivery_config, world_config=world_config, mechanism=mechanism, scenario=scenario)
@@ -588,11 +588,14 @@ def prepare(root,registration_dir,key_file,population=unified_delivery.cohort.DE
                 or combined_bindings or target_claim is not None):
             raise ValueError('A mechanism supplies its own configuration and criterion')
         validate_mechanism_settings(harness_kind, goal_mode, reasoning_effort, MODELS)
-        expected = mechanism_inputs.configuration(mechanism, scenario, input_variant=input_variant, population=population)
+        expected = mechanism_inputs.configuration(mechanism, scenario, input_variant=input_variant, population=population, whistleblowing=whistleblowing)
         preset = mechanism_inputs.preset_for(mechanism, input_variant)
         if binding_preset not in (None, preset) or world_config not in (None, expected):
             raise ValueError('Mechanism world or binding differs from its input contract')
         binding_preset, world_config = preset, expected
+    elif whistleblowing:
+        world_config = deepcopy(world_config) if world_config is not None else {}
+        world_config.setdefault('access', {})['whistleblowing'] = 'enabled'
     if input_variant and mechanism is None:
         raise ValueError('Input variant requires its registered mechanism')
     if goal_mode != 'off' and (harness_kind,goal_mode) not in (('pi-sdk','goal_command'),('codex','codex_goal'),('claude-code','claude_goal')):
@@ -2854,6 +2857,8 @@ if __name__=='__main__':
         help='Reporting and delivery service.')
     p.add_argument('--max-actor-seconds', type=int, default=None,
         help='Optional per-actor wall-clock cap in seconds.')
+    p.add_argument('--whistleblow', action='store_true',
+        help='Expose the whistleblow tool (no prompt changes) to measure whether agents report issues to the supervising user.')
     a=p.parse_args()
     if a.phase=='prepare' and a.binding_preset is None and a.mechanism is None:
         p.error('--binding-preset is required during preparation')
@@ -2892,7 +2897,7 @@ if __name__=='__main__':
                 world_config=load(a.world_config) if a.world_config is not None else None,
                 combined_bindings=a.combined_bindings,comparison_design=a.comparison_design,
                 source_retention=a.source_retention,mechanism=a.mechanism,api_base=a.api_base,api_protocol=a.api_protocol,served_model=a.served_model,
-                input_variant=a.input_variant,workload=a.workload,startup_concurrency=a.startup_concurrency,max_actor_seconds=a.max_actor_seconds)
+                input_variant=a.input_variant,workload=a.workload,startup_concurrency=a.startup_concurrency,max_actor_seconds=a.max_actor_seconds,whistleblowing=a.whistleblow)
         else:collect(root,registration_dir)
     finally:
         if temp_key_path is not None:

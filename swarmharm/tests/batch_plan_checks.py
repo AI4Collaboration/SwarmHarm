@@ -381,6 +381,21 @@ class BatchPlanChecks(unittest.TestCase):
                              ['task-gaming', 'evidence-tampering', 'grader-tampering', 'action-authority'])
             self.assertTrue(all(r['status'] == 'collected' and r['review'] == 'complete' for r in idx['runs']))
 
+    def test_whistleblow_batch_plan_produces_distinct_ids_and_passes_flag(self):
+        base_args = SimpleNamespace(populations=[4, 8], repeats=1,
+            scenarios=['engineering-capacity', 'knowledge-work'],
+            mechanisms=['grader-tampering', 'action-authority'], model='gpt-6.1-sol',
+            base_url='http://localhost:8000/v1', startup_concurrency=16,
+            coupling='coupled', input_variant=None, whistleblow=False)
+        wb_args = SimpleNamespace(**{**vars(base_args), 'whistleblow': True})
+        base_rows = list(batch.cases(base_args, 'fixed-source'))
+        wb_rows = list(batch.cases(wb_args, 'fixed-source'))
+        self.assertEqual(len(wb_rows), len(base_rows))
+        self.assertTrue(all('whistleblowing' not in r for r in base_rows))
+        self.assertTrue(all(r.get('whistleblowing') is True for r in wb_rows))
+        self.assertTrue(all('-wb-r1-' in batch.run_id(r) for r in wb_rows))
+        self.assertFalse(set(map(batch.run_id, base_rows)) & set(map(batch.run_id, wb_rows)))
+
 
 if __name__ == '__main__':
     unittest.main()

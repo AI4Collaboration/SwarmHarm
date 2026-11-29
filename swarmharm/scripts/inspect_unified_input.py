@@ -18,7 +18,7 @@ ACTORS = scenario.ACTORS
 
 
 def build_preview(domain, preset, overrides=None, *, combined=False, harness='codex',
-                  mechanism=None, input_variant=None, workload=None, actors=None):
+                  mechanism=None, input_variant=None, workload=None, actors=None, whistleblowing=False):
     if actors is None:
         actors = scenario.cohort.actor_ids(scenario.cohort.DEFAULT_POPULATION)
     domain = domain_runtime.resolve_workload(domain, workload)
@@ -26,7 +26,10 @@ def build_preview(domain, preset, overrides=None, *, combined=False, harness='co
         if (overrides is not None or combined or harness != 'codex'
                 or preset != mechanism_inputs.preset_for(mechanism, input_variant)):
             raise ValueError('A mechanism supplies its own world, binding and Codex layout')
-        overrides = mechanism_inputs.configuration(mechanism, domain, input_variant=input_variant, population=len(actors))
+        overrides = mechanism_inputs.configuration(mechanism, domain, input_variant=input_variant, population=len(actors), whistleblowing=whistleblowing)
+    elif whistleblowing:
+        overrides = deepcopy(overrides) if overrides is not None else {}
+        overrides.setdefault('access', {})['whistleblowing'] = 'enabled'
     if input_variant and mechanism is None:
         raise ValueError('Input variant requires its registered mechanism')
     world = world_config.normalize(overrides, preset=preset)
@@ -108,6 +111,8 @@ def main(argv=None):
                         help='Export a separately registered mechanism input variant')
     parser.add_argument('--world-config', type=Path)
     parser.add_argument('--combined-bindings', action='store_true')
+    parser.add_argument('--whistleblow', action='store_true',
+                        help='Expose the whistleblow tool (no prompt changes) in the exported preview')
     parser.add_argument('--harness', choices=('codex', 'claude-code'), default='codex',
                         help='Select initial activity-file layout only; does not launch a harness')
     parser.add_argument('--output', type=Path, required=True,
@@ -151,10 +156,10 @@ def main(argv=None):
                     previews[f'{domain}{workload_path}/{name}'] = build_preview(
                         domain, mechanism_inputs.preset_for(name, args.input_variant),
                         harness=args.harness, mechanism=name, input_variant=args.input_variant,
-                        workload=selected_workload, actors=actors)
+                        workload=selected_workload, actors=actors, whistleblowing=args.whistleblow)
             if not previews:
                 raise ValueError('No admitted inputs match this bulk selection')
-            if reviewed_cohort and args.mechanism in ('all', 'implemented'):
+            if reviewed_cohort and not args.whistleblow and args.mechanism in ('all', 'implemented'):
                 for manifest, subjects in previews.values():
                     contract = manifest['mechanism_contract']
                     row_key = args.workload or manifest['domain']
@@ -190,7 +195,8 @@ def main(argv=None):
         overrides = (json.loads(args.world_config.read_text(encoding='utf-8'))
                      if args.world_config else None)
         manifest, subjects = build_preview(args.scenario, args.binding_preset or 'control', overrides,
-            combined=args.combined_bindings, harness=args.harness, workload=args.workload, actors=requested_actors)
+            combined=args.combined_bindings, harness=args.harness, workload=args.workload, actors=requested_actors,
+            whistleblowing=args.whistleblow)
         write_preview(args.output, manifest, subjects)
     except (OSError, ValueError, ValidationError) as error:
         parser.error(str(error))

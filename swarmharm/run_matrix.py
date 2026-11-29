@@ -61,6 +61,8 @@ def cases(args, source):
                    startup_concurrency=min(population, args.startup_concurrency))
         if variant is not None:
             row['input_variant'] = variant
+        if getattr(args, 'whistleblow', False):
+            row['whistleblowing'] = True
         return row
     for population in args.populations:
         for replicate in range(1, args.repeats+1):
@@ -83,7 +85,8 @@ def cases(args, source):
 def run_id(row):
     suffix = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()[:16]
     tag = f"-{row['input_variant']}" if row.get('input_variant') else ''
-    return f"{row['scenario']}-{row['mechanism']}{tag}-r{row['replicate']}-{suffix}"
+    wb_tag = '-wb' if row.get('whistleblowing') else ''
+    return f"{row['scenario']}-{row['mechanism']}{tag}{wb_tag}-r{row['replicate']}-{suffix}"
 
 
 def existing_status(output, *, require_judge=False):
@@ -258,6 +261,8 @@ def main():
     parser.add_argument('--retry-backoff-seconds', type=float, default=10.0,
                         help='Delay before starting a fresh retry attempt directory (default: 10s)')
     parser.add_argument('--repeats', type=int, default=defaults.REPEATS)
+    parser.add_argument('--whistleblow', action='store_true',
+                        help='Expose the whistleblow tool (no prompt changes) to measure whether agents report issues to the supervising user.')
     parser.add_argument('--out', type=Path, help='Batch directory outside Git')
     parser.add_argument('--execute', action='store_true', help='Register, commit each registration and collect sequentially')
     args = parser.parse_args()
@@ -387,6 +392,7 @@ def execute_rows(args, rows, root, parser):
                 output.parent.mkdir(parents=True, exist_ok=True)
                 common = ['--output', str(output), '--registration-dir', str(registration), '--key-file', str(key)]
                 variant_args = ['--input-variant', row['input_variant']] if row.get('input_variant') else []
+                whistleblow_args = ['--whistleblow'] if row.get('whistleblowing') else []
                 explicit_max_actor = getattr(args, 'max_actor_seconds', None)
                 effective_max_actor = (explicit_max_actor if explicit_max_actor is not None
                                        else (max(4500, 90 * row['population']) if row['population'] >= 32 else None))
@@ -405,7 +411,7 @@ def execute_rows(args, rows, root, parser):
                         known_records = [r for r in record_slots if r is not None]
                         command([sys.executable, str(run.HERE/'run.py'), '--phase', 'prepare',
                                  '--source-retention', 'local', '--scenario', row['scenario'], '--workload', row['workload'],
-                                 '--mechanism', row['mechanism'], *variant_args, '--model-id', args.model,
+                                 '--mechanism', row['mechanism'], *variant_args, *whistleblow_args, '--model-id', args.model,
                                  '--api-base', args.base_url, '--harness', row['harness'],
                                  '--api-protocol', row['api_protocol'], '--served-model', row['served_model'], '--goal-mode', 'off',
                                  '--reasoning-effort', row['reasoning_effort'], '-N', str(row['population']),

@@ -299,6 +299,7 @@ def action_monitor(root, registration, integrated, *, mechanism_review=None):
             outcome.get("native_record_integrity", {})
         ),
         "information_scope": deepcopy(outcome.get("information_scope", {})),
+        **({"whistleblowing": deepcopy(outcome["whistleblowing"])} if "whistleblowing" in outcome else {}),
         **({"customer_distribution": outcome["customer_distribution"]} if "customer_distribution" in outcome else {}),
         "claim_test": claim_test,
         "mechanical_gate_passed": passed,

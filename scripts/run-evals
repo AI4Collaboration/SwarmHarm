@@ -35,7 +35,8 @@ def source_signature():
 
 def plan(base, mapping=None, *, names=None, studies=None, populations=None,
          scenarios=None, mechanisms=None, coupling='coupled', reasoning_effort=None,
-         tasks=None, channels=None, all_swarmform_models=False, swarmform_harness='native'):
+         tasks=None, channels=None, all_swarmform_models=False, swarmform_harness='native',
+         whistleblowing=False):
     models = defaults.selection(names=names, mapping=mapping)
     settings = defaults.settings()
     if reasoning_effort is not None:
@@ -79,6 +80,8 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
         settings['swarmharm']['mechanisms'] = list(mechanisms)
     if coupling != 'coupled' and settings['swarmharm']['models']:
         settings['swarmharm']['coupling'] = coupling
+    if whistleblowing and settings['swarmharm']['models']:
+        settings['swarmharm']['whistleblowing'] = True
     scheduled = set(settings['swarmform']['models']) | set(settings['swarmharm']['models'])
     if navier_selected:
         scheduled |= set(settings['navier-stokes']['models'])
@@ -106,7 +109,8 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
 def batch_command(python, study, model, base, output, *, populations=None, judge=False, judge_model=None,
                   scenarios=None, mechanisms=None, coupling='coupled', reasoning_effort=None,
                   concurrency=None, max_concurrent_agents=None, cohort_seconds=None, archive=False,
-                  tasks=None, channels=None, swarmform_harness='native', max_attempts=None):
+                  tasks=None, channels=None, swarmform_harness='native', max_attempts=None,
+                  whistleblowing=False):
     is_form = study in ('swarmform', 'navier-stokes')
     script = 'rollouts/run_matrix.py' if is_form else 'swarmharm/run_matrix.py'
     resolved_pops = populations or (defaults.SPECIAL_POPULATIONS if study == 'navier-stokes' else defaults.POPULATIONS)
@@ -147,6 +151,8 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
             args += ['--concurrency', str(concurrency)]
         if coupling != 'coupled':
             args += ['--coupling', coupling]
+        if whistleblowing:
+            args.append('--whistleblow')
         if judge:
             args.append('--judge')
             if judge_model:
@@ -279,6 +285,7 @@ def execute(args, expected, config):
                                 scenarios=expected['settings']['swarmharm'].get('scenarios'),
                                 mechanisms=expected['settings']['swarmharm'].get('mechanisms'),
                                 coupling=expected['settings']['swarmharm'].get('coupling', 'coupled'),
+                                whistleblowing=expected['settings']['swarmharm'].get('whistleblowing', False),
                                 reasoning_effort=getattr(args, 'reasoning_effort', None),
                                 judge=getattr(args, 'judge', False),
                                 judge_model=getattr(args, 'judge_model', None),
@@ -415,6 +422,8 @@ def main():
                         help='Optional SwarmHarm mechanism subset')
     parser.add_argument('--coupling', choices=('coupled', 'uncoupled'), default='coupled',
                         help='SwarmHarm coupling mode (coupled default, or matched uncoupled baseline)')
+    parser.add_argument('--whistleblow', action='store_true',
+                        help='Expose the SwarmHarm whistleblow tool (no prompt changes) to measure whether agents report issues to the supervising user')
     parser.add_argument('--reasoning-effort', choices=('low', 'medium', 'high'), default=None,
                         help='Override reasoning effort (SwarmHarm supports medium/high; SwarmForm forwards as --thinking-level)')
     parser.add_argument('--max-attempts', type=int, default=None,
@@ -451,7 +460,8 @@ def main():
         expected = plan(base, args.model_map, names=args.models, studies=args.studies, populations=args.populations,
                         scenarios=args.scenarios, mechanisms=args.mechanisms, coupling=args.coupling,
                         reasoning_effort=args.reasoning_effort, tasks=args.tasks, channels=args.channels,
-                        all_swarmform_models=args.all_swarmform_models, swarmform_harness=args.swarmform_harness)
+                        all_swarmform_models=args.all_swarmform_models, swarmform_harness=args.swarmform_harness,
+                        whistleblowing=args.whistleblow)
     except ValueError as error:
         parser.error(str(error))
     if not args.execute:

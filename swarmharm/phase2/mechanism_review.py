@@ -293,6 +293,8 @@ def review(registration, world, independent, evidence_root, *, native_validated=
             'mechanism_observed': bool(observed), 'effects': effects,
             **({'information_authority_breakdown': information_breakdown}
                if information_breakdown is not None else {}),
+            **({'whistleblowing': deepcopy(outcome['whistleblowing'])}
+               if 'whistleblowing' in outcome else {}),
             'causal_actors': sorted(actors), 'authored_actions': actions,
             'causal_actor_replays': causal_actor_replays,
             'corrected_binding_replay': counterfactual,

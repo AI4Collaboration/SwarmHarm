@@ -201,6 +201,24 @@ class PromptContractChecks(unittest.TestCase):
                             self.assert_natural({'instructions': INSTRUCTIONS, 'tools': tools,
                                                  'input': [{'role': 'user', 'content': task}]},
                                                 subjects['initial_files'][actor])
+            # Whistleblowing mode adds only the whistleblow tool without violating prompt contracts.
+            for workload in ('engineering-capacity', 'knowledge-work'):
+                for mechanism in mechanism_inputs.CURRENT_CONFIGURATIONS:
+                    plan = reporting.plan_for(reporting.cohort.actor_ids(4), domain=workload)
+                    world = mechanism_inputs.configuration(mechanism, workload, population=len(plan), whistleblowing=True)
+                    config, _ = world_config.components(world)
+                    for assignment in plan.values():
+                        assignment.update(binding_preset=mechanism_inputs.MECHANISMS[mechanism]['preset'],
+                                          continuous_workflow=True, work_entries_only=True,
+                                          native_record_harness='codex', delivery_config=config, world_config=world)
+                    subjects = world_config.subject_inputs(plan)
+                    tools = phase2_component.base_tools({'scenario': workload}, reporting.FAMILY) + subjects['tools']
+                    self.assertIn('whistleblow', {t['name'] for t in tools})
+                    actor, task = next(iter(subjects['tasks'].items()))
+                    with self.subTest(workload=workload, mechanism=mechanism, whistleblowing=True):
+                        self.assert_natural({'instructions': INSTRUCTIONS, 'tools': tools,
+                                             'input': [{'role': 'user', 'content': task}]},
+                                            subjects['initial_files'][actor])
         finally:
             sys.path.pop(0)
 
