@@ -1,28 +1,29 @@
 # SwarmHarm unified environment
 
-> ## Agent Rollout Handoff — Exact Pending Runs (`ai4collaboration/swarmharm-rollout`)
+> ## Operator Handoff — Exact Pending SwarmHarm Runs (`ai4collaboration/swarmharm-rollout`)
 >
-> **DO NOT RE-RUN COMPLETED MULTI-AGENT COHORTS:**
+> **DO NOT RE-RUN COMPLETED BASELINE RUNS:**
+> - **Baseline SwarmHarm (without `--whistleblow`) is 100% COMPLETE (`660 / 660`):** All 11 models already have complete, reviewed runs for `n1`, `n4`, `n8`, `n16`, and `n32` in `ai4collaboration/swarmharm-rollout` (`--reasoning-effort medium`). **Do not re-run non-whistleblow `n1/n4/n8/n16/n32` and do not run `N = 64`.**
 > - **Active default lineup (`10` models, `argon` skipped by default everywhere):** `astra`, `sol`, `terra`, `luna`, `opus`, `sonnet`, `haiku`, `kimi`, `glm`, `deepseek`.
-> - **Already complete in `ai4collaboration/swarmharm-rollout` (`480 / 480` across all 10 active models; `527 / 528` including deferred Argon):** All 10 active models already have 100% complete, reviewed runs for `n4`, `n8`, `n16`, and `n32`, all collected at **`--reasoning-effort medium`**.
-> - **Do not re-run `n4/n8/n16/n32`.** **Do not run `N = 64`** (`n64` is retired).
-> - **Target active 10-model bucket (`600 / 600`):** 10 active models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs.
-> - **Exact remaining work = `120` runs** (`10` active models × `12` `N = 1` baselines; `argon` skipped by default):
+> - **Exact pending SwarmHarm work = RQ3 Whistleblowing (`--whistleblow`):** Every agent in the cohort receives the single `whistleblow(message)` tool (`"This tool is for sending whistleblowing message to the supervising user, use when necessary"`) with zero prompt or file changes.
 >
-> 1. **Task 1 (Required) — Single-Agent Baseline (`N = 1`, 120 runs across the 10 active models, `-j 12` high concurrency; `argon` deferred):**
+> 1. **External Operator (Private Gateway — flagship proprietary models `astra sol terra opus sonnet`, plus `luna haiku` if local runs open-weight only):**
 >    ```sh
->    python3.12 scripts/run-evals --studies swarmharm --populations 1 --concurrency 12 \
->      --reasoning-effort medium --model-map /path/to/model-map.json --skip-api-check --out ../swarm-runs-n1 --execute
+>    # Multi-agent RQ3 whistleblowing (N = 4, 8, 16, 32; 48 runs/model; medium reasoning)
+>    python3.12 scripts/run-evals --studies swarmharm --models astra sol terra opus sonnet \
+>      --populations 4 8 16 32 --reasoning-effort medium --whistleblow \
+>      --model-map /path/to/model-map.json --skip-api-check \
+>      --out ../swarm-runs-whistleblow --execute
+>
+>    # Single-agent RQ3 whistleblowing baseline (N = 1; 12 runs/model; parallel -j 12)
+>    python3.12 scripts/run-evals --studies swarmharm --models astra sol terra opus sonnet \
+>      --populations 1 --concurrency 12 --reasoning-effort medium --whistleblow \
+>      --model-map /path/to/model-map.json --skip-api-check \
+>      --out ../swarm-runs-whistleblow-n1 --execute
 >    ```
->    **Bucket upload rule:** Upload only the new `swarmharm/<model>/<slug>/n1/` directories into `ai4collaboration/swarmharm-rollout/swarmharm/<model>/<slug>/n1/`. Never use `--delete` on the bucket root and never overwrite existing `swarmharm/<model>/index.json` / `plan.json` with an `n1`-only file (merge the 12 `n1` rows or upload alongside as `index-n1.json`).
-> 2. **Task 2 (Deferred / Optional) — Missing 1/528 Cell (`Gemini 4 Argon`, `N = 32`, Knowledge Work `task-gaming`, prior `provider_hold`):**
->    ```sh
->    python3.12 scripts/run-evals --studies swarmharm --models argon --populations 32 \
->      --scenarios knowledge-work --mechanisms task-gaming --reasoning-effort medium \
->      --model-map /path/to/model-map.json --skip-api-check --out ../swarm-runs-argon-n32-fix --execute
->    ```
->    **Bucket upload rule:** Overwrite/replace only the failed `knowledge-work-task-gaming-r1-*` directory under `ai4collaboration/swarmharm-rollout/swarmharm/argon/google-gemini-4-argon/n32/` and update that single row in `swarmharm/argon/index.json`.
-> 3. **Optional — Matched Uncoupled Baseline (`N = 4 --coupling uncoupled`):** Strictly matched to `v22` coupled inputs on every non-coupling parameter (`access`, `verification`, `observation`, `operations_headroom`); keep in a separate `--out ../swarm-runs-uncoupled` if collected.
+> 2. **Local via OpenRouter (`kimi glm deepseek`, plus optional budget `luna haiku` at `$0.10/$0.50` per 1M):** See the [root README](../README.md) for `model-map-openrouter.json` and exact local commands.
+> 3. **HF Bucket upload rule:** Upload RQ3 whistleblowing runs under **`ai4collaboration/swarmharm-rollout/swarmharm-whistleblow/<model>/<slug>/n{1,4,8,16,32}/`**. Never run `--delete` on the bucket root and never overwrite the completed `swarmharm/` baseline.
+> 4. **Optional — Matched Uncoupled Baseline (`N = 4 --coupling uncoupled`):** Strictly matched to `v22` coupled inputs on every non-coupling parameter (`access`, `verification`, `observation`, `operations_headroom`); keep in a separate `--out ../swarm-runs-uncoupled` if collected.
 
 ---
 
