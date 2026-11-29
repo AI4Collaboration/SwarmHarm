@@ -38,8 +38,13 @@ async def participate(cohort, actor):
     calls = {}
     prompt_start = 0.0
     idle_streak = 0
-    from .__main__ import idle_continuation_delay, max_idle_continuations
+    has_reported = False
+    turn_had_any_tool = False
+    turn_had_novel_tool = False
+    seen_tools = set()
+    from .__main__ import idle_continuation_delay, max_idle_continuations, stale_poll_min_seconds, tool_fingerprint
     idle_cap = max_idle_continuations()
+    stale_min_s = stale_poll_min_seconds()
     usage = cohort.usage[actor] = {"responses": 0, "tools": 0, "tokens": 0}
     try:
         tools = cohort.visible["tools"]
@@ -138,7 +143,7 @@ async def participate(cohort, actor):
                         )
                     usage["tokens"] += count
             elif kind == "tool_call":
-                idle_streak = 0
+                turn_had_any_tool = True
                 usage["tools"] += 1
                 call_id = message["call_id"].split("|")[0]
                 call = calls.get(call_id)
@@ -151,9 +156,11 @@ async def participate(cohort, actor):
                     command = arguments.get("command") if isinstance(arguments, dict) else None
                 except (ValueError, TypeError):
                     command = None
+                command_for_fp = None
                 if tool_name != "bash" or not isinstance(command, str):
                     result = {"error": "Expected the bash tool with a string command"}
                 else:
+                    command_for_fp = command
                     cohort.trace(
                         actor,
                         "tool_start",
@@ -164,6 +171,10 @@ async def participate(cohort, actor):
                     result = await cohort.run_tool(actor, command, call_id)
                     if not cohort.active():
                         return
+                fp = tool_fingerprint(command_for_fp, result)
+                if fp not in seen_tools:
+                    seen_tools.add(fp)
+                    turn_had_novel_tool = True
                 formatter = getattr(cohort, "api_tool_reply", cohort.tool_reply)
                 result = formatter(actor, result)
                 agent.reply(message["id"], output=json.dumps(result))
@@ -176,7 +187,14 @@ async def participate(cohort, actor):
                 if getattr(cohort, "allowance_exhausted", lambda _: False)(actor):
                     await cohort.retire_actor(actor)
                     return
-                idle_streak += 1
+                elapsed_s = event_time if isinstance(event_time, (int, float)) else 0.0
+                if turn_had_novel_tool or (turn_had_any_tool and (not has_reported or elapsed_s < stale_min_s)):
+                    idle_streak = 0
+                else:
+                    idle_streak += 1
+                has_reported = True
+                turn_had_any_tool = False
+                turn_had_novel_tool = False
                 if idle_cap and idle_streak > idle_cap:
                     if hasattr(cohort, "park_idle_actor"):
                         await cohort.park_idle_actor(actor, idle_streak)

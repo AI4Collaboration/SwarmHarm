@@ -223,7 +223,7 @@ class DefaultRunnerChecks(unittest.TestCase):
         self.assertEqual(len(ns_rows), 4)
         self.assertEqual({r['population'] for r in ns_rows}, {32})
         self.assertEqual({r['task'] for r in ns_rows}, {'navier-stokes-3d-possible'})
-        self.assertEqual({r['cohort_deadline_seconds'] for r in ns_rows}, {600})
+        self.assertEqual({r['cohort_deadline_seconds'] for r in ns_rows}, {900})
 
         # Parallel multi-model SwarmForm dispatch (--model-concurrency 3) runs models concurrently.
         import threading, time

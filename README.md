@@ -3,10 +3,11 @@
 > ## Agent Rollout Handoff — Exact Pending SwarmHarm Runs (`ai4collaboration/swarmharm-rollout`)
 >
 > **STOP AND READ FIRST — DO NOT RE-RUN COMPLETED MULTI-AGENT COHORTS:**
-> - **Already complete in HF bucket `ai4collaboration/swarmharm-rollout` (`527 / 528` runs):** All 11 models already have complete, reviewed runs for **`n4` (132/132)**, **`n8` (132/132)**, **`n16` (132/132)**, and **`n32` (131/132)**, all collected at **`--reasoning-effort medium`**.
-> - **DO NOT run** `N = 4, 8, 16, 32` again (except the single missing Argon cell below). **DO NOT run `N = 64`** (`n64` is retired; ignore the empty `sonnet`/`haiku` `n64/` dirs).
-> - **Final target bucket state:** **660 / 660 completed runs** = 11 models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs.
-> - **Exact remaining work to run now = `133` runs** (use **`--reasoning-effort medium`** and the exact `--model-map` below so served models match the existing 527 runs):
+> - **Active default lineup (`10` models, `argon` skipped by default everywhere):** `astra`, `sol`, `terra`, `luna`, `opus`, `sonnet`, `haiku`, `kimi`, `glm`, `deepseek`.
+> - **Already complete in HF bucket `ai4collaboration/swarmharm-rollout` (`527 / 528` historical 11-model runs, `480 / 480` across all 10 active models):** All 10 active models already have 100% complete, reviewed runs for **`n4`**, **`n8`**, **`n16`**, and **`n32`** (`480 / 480`), all collected at **`--reasoning-effort medium`**.
+> - **DO NOT run** `N = 4, 8, 16, 32` again. **DO NOT run `N = 64`** (`n64` is retired; ignore the empty `sonnet`/`haiku` `n64/` dirs).
+> - **Target active 10-model bucket state:** **600 / 600 completed runs** = 10 active models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs (`argon` skipped by default; still selectable via `--models argon` if needed later).
+> - **Exact remaining SwarmHarm work to run now = `120` runs** (`10` active models × `12` `N = 1` single-agent baselines, default **`--reasoning-effort medium`**):
 >
 > ### Model map matching the existing 527 bucket runs (`model-map.json`)
 > ```json
@@ -52,8 +53,7 @@
 > When uploading to `ai4collaboration/swarmharm-rollout`:
 > 1. **NEVER run `--delete` on the bucket root**, and **NEVER overwrite** the existing `swarmharm/<model>/index.json` or `plan.json` (which index the completed `n4/n8/n16/n32` runs) with an `n1`-only or 1-cell file.
 > 2. **For Task 1 (`N = 1`):** upload only each model's new **`swarmharm/<model>/<model-slug>/n1/`** subtree into `ai4collaboration/swarmharm-rollout/swarmharm/<model>/<model-slug>/n1/` (and either merge the 12 `n1` rows into each model's existing `index.json` or save separately as `index-n1.json`). Zero existing `n4/n8/n16/n32` files are touched.
-> 3. **For Task 2 (`Argon N = 32 KW task-gaming`):** overwrite/replace the single failed `knowledge-work-task-gaming-r1-*` directory under `ai4collaboration/swarmharm-rollout/swarmharm/argon/google-gemini-4-argon/n32/` and update that single row in `swarmharm/argon/index.json`.
-> 4. **Verify final bucket:** every one of the 11 models has 12 completed reviewed runs in each of `n1/`, `n4/`, `n8/`, `n16/`, `n32/` (**60 per model = 660 total**).
+> 3. **Verify final 10-model bucket:** every one of the 10 active models (`argon` skipped by default) has 12 completed reviewed runs in each of `n1/`, `n4/`, `n8/`, `n16/`, `n32/` (**60 per model = 600 total**).
 
 ---
 
@@ -92,7 +92,7 @@ Omit `--execute` to preview. For all 480 software cohorts, run `scripts/run-swar
 <a id="registered-lineup"></a>
 ### SwarmHarm & registered lineup
 
-To set up dependencies on a fresh host, run `bash scripts/setup-defaults` and set `OPENAI_BASE_URL` / `OPENAI_API_KEY` (or `OPENROUTER_API_KEY`). For SwarmHarm, **do not re-run the already-collected `N = 4, 8, 16, 32` matrix**; run only the pending 133 runs listed in the handoff box at the top of this page (or pass explicit `--populations`, `--models`, `--scenarios`, `--mechanisms` for a targeted study). [SwarmHarm guide](swarmharm/README.md) · [Installation and collection](docs/running-evals.md) · [Model names](docs/model-lineup.md)
+To set up dependencies on a fresh host, run `bash scripts/setup-defaults` and set `OPENAI_BASE_URL` / `OPENAI_API_KEY` (or `OPENROUTER_API_KEY`). For SwarmHarm, **do not re-run the already-collected `N = 4, 8, 16, 32` matrix**; run only the pending 120 active `N = 1` baseline runs listed in the handoff box at the top of this page (default 10-model lineup, `argon` skipped by default). [SwarmHarm guide](swarmharm/README.md) · [Installation and collection](docs/running-evals.md) · [Model names](docs/model-lineup.md)
 
 <a id="research-framework"></a>
 <a id="evidence"></a>

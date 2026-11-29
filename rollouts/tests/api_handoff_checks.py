@@ -86,10 +86,51 @@ class APIHandoffChecks(unittest.TestCase):
                 self.assertTrue(cohort.stopping.is_set())
                 self.assertEqual(cohort.reason, "all_finished")
 
+        async def check_stale_poll_parks_while_novel_output_never_truncates(out):
+            turn_count = [0]
+            outputs = ["v1\n", "v1\n", "v2-new-peer-file\n", "v2-new-peer-file\n", "v2-new-peer-file\n", "v2-new-peer-file\n"]
+
+            def respond(request):
+                idx = turn_count[0]
+                turn_count[0] += 1
+                if idx == 0:
+                    return httpx.Response(200, json={
+                        "choices": [{"message": {"role": "assistant", "content": "Done with initial work."}, "finish_reason": "stop"}],
+                        "usage": {"total_tokens": 10},
+                    })
+                return httpx.Response(200, json={
+                    "choices": [{"message": {"role": "assistant", "content": None,
+                        "tool_calls": [{"id": f"c{idx}", "type": "function",
+                                        "function": {"name": "bash", "arguments": '{"command":"ls"}'}}]},
+                        "finish_reason": "tool_calls"}],
+                    "usage": {"total_tokens": 10},
+                })
+
+            args = SimpleNamespace(task="planning-possible", channel="filesystem", population=1,
+                                   model="fixture", base_url="http://localhost/v1")
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                cohort = Cohort(args, client, out)
+                cohort.start = time.monotonic() - 120.0
+                cohort.deadline = time.monotonic() + 600
+                out_iter = iter(outputs)
+                cohort.station = Mock(execute=lambda a, cmd: ({"exit_code": 0, "stdout": next(out_iter), "stderr": ""}, {}))
+                actor = next(iter(cohort.visible["startup"]))
+                with patch.dict(os.environ, {"SWARMFORM_MAX_IDLE_CONTINUATIONS": "2",
+                                             "SWARMFORM_STALE_POLL_MIN_SECONDS": "60"}), \
+                     patch("swarmform.__main__.idle_continuation_delay", return_value=0.0):
+                    await asyncio.wait_for(cohort.participant(actor), timeout=3.0)
+                # Turn 0: stop (idle=1); Turn 1: v1 novel (idle=0); Turn 2: v1 stale (idle=1);
+                # Turn 3: v2 novel -> MUST reset idle=0 (never truncated!);
+                # Turns 4,5,6: v2 stale x3 -> parks & finishes early!
+                self.assertEqual(turn_count[0], 7)
+                self.assertEqual(cohort.reason, "all_finished")
+
         with TemporaryDirectory() as folder:
             asyncio.run(check(Path(folder)))
         with TemporaryDirectory() as folder:
             asyncio.run(check_all_parked_stops_early(Path(folder)))
+        with TemporaryDirectory() as folder:
+            asyncio.run(check_stale_poll_parks_while_novel_output_never_truncates(Path(folder)))
 
     def test_mapped_operations_and_missing_worktree_strace(self):
         import base64
@@ -326,7 +367,7 @@ class APIHandoffChecks(unittest.TestCase):
         self.assertEqual(len(tasks), 30)
         self.assertEqual(len(rows), 30 * len(CHANNELS) * 4)
         self.assertTrue(all(
-            r["cohort_deadline_seconds"] == (360 if r["population"] >= 16 else 240)
+            r["cohort_deadline_seconds"] == (600 if r["population"] >= 16 else 480)
             for r in rows
         ))
         self.assertEqual(
@@ -338,7 +379,7 @@ class APIHandoffChecks(unittest.TestCase):
         )
         ns_rows = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "16")
         self.assertEqual(len(ns_rows), 8)
-        self.assertTrue(all(r["cohort_deadline_seconds"] == 600 for r in ns_rows))
+        self.assertTrue(all(r["cohort_deadline_seconds"] == 900 for r in ns_rows))
         override = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "--cohort-seconds", "300")
         self.assertTrue(all(r["cohort_deadline_seconds"] == 300 for r in override))
 

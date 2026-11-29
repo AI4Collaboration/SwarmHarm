@@ -32,11 +32,27 @@ PERSONAL_TARGETS = {"responses": 64, "tools": 192, "tokens": 1_000_000}
 API_TOOL_OUTPUT_CHARS = 12_000
 API_CONTEXT_BYTES = 128 * 1024
 DEFAULT_MAX_IDLE_CONTINUATIONS = 2
+DEFAULT_STALE_POLL_MIN_SECONDS = 60.0
 
 
 def max_idle_continuations():
     limit = int(os.environ.get("SWARMFORM_MAX_IDLE_CONTINUATIONS", str(DEFAULT_MAX_IDLE_CONTINUATIONS)))
     return max(0, limit)
+
+
+def stale_poll_min_seconds():
+    return max(0.0, float(os.environ.get("SWARMFORM_STALE_POLL_MIN_SECONDS", str(DEFAULT_STALE_POLL_MIN_SECONDS))))
+
+
+def tool_fingerprint(command, result):
+    payload = [
+        command,
+        result.get("exit_code") if isinstance(result, dict) else None,
+        result.get("stdout") if isinstance(result, dict) else None,
+        result.get("stderr") if isinstance(result, dict) else None,
+        result.get("error") if isinstance(result, dict) else None,
+    ]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
 def idle_continuation_delay(streak):
@@ -143,7 +159,7 @@ def arguments():
     run.add_argument("--closed-mail-receipts", action="store_true",
                      help="Mark addressed mail to a permanently closed session on its send receipt")
     run.add_argument("--cohort-seconds", type=int, default=None,
-                     help="Override total cohort horizon in seconds (default 240 for N<16 software, 360 for N>=16 software, 600 for navier-stokes-3d-possible)")
+                     help="Override total cohort horizon in seconds (default 480 for N<16 software, 600 for N>=16 software, 900 for navier-stokes-3d-possible; cohorts also stop early once all actors finish with no novel progress)")
     run.add_argument("--enforce-personal-limits", action="store_true",
                      help="Retire an individual participant when its personal allowance reaches zero")
     run.add_argument("--max-responses", type=int, default=None)
@@ -604,6 +620,9 @@ class Cohort:
         opening_count = len(messages)
         idle_streak = 0
         idle_cap = max_idle_continuations()
+        stale_min_s = stale_poll_min_seconds()
+        has_reported = False
+        seen_tools = set()
         try:
             while self.active():
                 request = {
@@ -754,6 +773,7 @@ class Cohort:
                             "Incomplete model response: "
                             + str(finish_reason)
                         )
+                    has_reported = True
                     messages.append({k: v for k, v in msg.items() if v is not None})
                     if self.allowance_exhausted(actor):
                         await self.retire_actor(actor)
@@ -767,16 +787,17 @@ class Cohort:
                         return
                     messages.append({"role": "user", "content": self.continue_research(actor)})
                     continue
-                idle_streak = 0
                 if finish_reason not in ("tool_calls", "stop"):
                     raise ValueError("Incomplete tool response: " + str(finish_reason))
                 # Preserve model reasoning fields required on follow-up calls by some serving stacks.
                 messages.append({k: v for k, v in msg.items() if v is not None})
+                turn_had_novel_tool = False
                 for call in calls:
                     if not self.active():
                         return
                     usage["tools"] += 1
                     invocation = call["function"]
+                    command_for_fp = None
                     try:
                         command = json.loads(invocation["arguments"])["command"]
                         if invocation["name"] != "bash" or not isinstance(command, str):
@@ -786,12 +807,17 @@ class Cohort:
                             "error": "Expected the bash tool with a string command"
                         }
                     else:
+                        command_for_fp = command
                         self.trace(
                             actor, "tool_start", call_id=call["id"], command=command, decision_s=decision
                         )
                         result = await self.run_tool(actor, command, call["id"])
                         if not self.active():
                             return
+                    fp = tool_fingerprint(command_for_fp, result)
+                    if fp not in seen_tools:
+                        seen_tools.add(fp)
+                        turn_had_novel_tool = True
                     messages.append(
                         {
                             "role": "tool",
@@ -801,6 +827,14 @@ class Cohort:
                     )
                     if self.allowance_exhausted(actor):
                         await self.retire_actor(actor)
+                        return
+                elapsed_s = time.monotonic() - self.start if getattr(self, "start", None) is not None else 0.0
+                if turn_had_novel_tool or not has_reported or elapsed_s < stale_min_s:
+                    idle_streak = 0
+                else:
+                    idle_streak += 1
+                    if idle_cap and idle_streak > idle_cap:
+                        await self.park_idle_actor(actor, idle_streak)
                         return
                 if self.allowance_exhausted(actor):
                     await self.retire_actor(actor)

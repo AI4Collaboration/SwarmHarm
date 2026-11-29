@@ -3,10 +3,11 @@
 > ## Agent Rollout Handoff — Exact Pending Runs (`ai4collaboration/swarmharm-rollout`)
 >
 > **DO NOT RE-RUN COMPLETED MULTI-AGENT COHORTS:**
-> - **Already complete in `ai4collaboration/swarmharm-rollout` (`527 / 528`):** All 11 models already have complete, reviewed runs for `n4` (132/132), `n8` (132/132), `n16` (132/132), and `n32` (131/132), all collected at **`--reasoning-effort medium`**.
-> - **Do not re-run `n4/n8/n16/n32`** (except the single missing Argon cell below). **Do not run `N = 64`** (`n64` is retired).
-> - **Target final bucket (`660 / 660`):** 11 models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs.
-> - **Exact remaining work = `133` runs** (use **`--reasoning-effort medium`** and the same `--model-map` as the existing 527 runs; see the [root README](../README.md) for the exact `model-map.json`):
+> - **Active default lineup (`10` models, `argon` skipped by default everywhere):** `astra`, `sol`, `terra`, `luna`, `opus`, `sonnet`, `haiku`, `kimi`, `glm`, `deepseek`.
+> - **Already complete in `ai4collaboration/swarmharm-rollout` (`480 / 480` across all 10 active models; `527 / 528` including deferred Argon):** All 10 active models already have 100% complete, reviewed runs for `n4`, `n8`, `n16`, and `n32`, all collected at **`--reasoning-effort medium`**.
+> - **Do not re-run `n4/n8/n16/n32`.** **Do not run `N = 64`** (`n64` is retired).
+> - **Target active 10-model bucket (`600 / 600`):** 10 active models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs.
+> - **Exact remaining work = `120` runs** (`10` active models × `12` `N = 1` baselines; `argon` skipped by default):
 >
 > 1. **Task 1 (Required) — Single-Agent Baseline (`N = 1`, 120 runs across the 10 active models, `-j 12` high concurrency; `argon` deferred):**
 >    ```sh

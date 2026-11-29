@@ -30,8 +30,8 @@ This verifies connectivity and record capture, not benchmark outcomes or larger-
 
 ## One endpoint, one key
 
-Our runs use AxonHub. Other operators supply **one OpenAI-compatible API URL and
-one key covering all 11 models**; they do not need an AxonHub account or separate
+Our runs use AxonHub or OpenRouter. Other operators supply **one OpenAI-compatible API URL and
+one key covering the active 10-model lineup** (Gemini 4 Argon is skipped by default); they do not need an AxonHub account or separate
 provider keys. The provider must support Chat Completions with function tools and
 usage counters. Model availability still depends on that key.
 
@@ -48,8 +48,8 @@ The N=4 API check runs automatically before the full experiment.
 
 Use `OPENAI_API_KEY_FILE` instead of `OPENAI_API_KEY` if preferred. If your provider
 names models differently, optional `--model-map models.json` accepts a JSON object
-such as `{"sol":"gpt-6.1-sol","haiku":"claude-haiku-5-5"}`. The default still selects
-all 11 models; this only maps provider spellings. The lower-level study runners use
+such as `{"sol":"gpt-6.1-sol","haiku":"claude-haiku-5-5"}`. The default selects
+the 10 active models (`argon` skipped by default; map entries for `argon` remain accepted). The lower-level study runners use
 `--model` and `--served-model` for optional custom runs.
 
 The standalone `scripts/check-model-lineup` command remains available when only an
