@@ -17,7 +17,8 @@ This verifies connectivity and record capture, not benchmark outcomes or larger-
   content filters prevent collecting enough valid runs. Retain and report the
   filtered attempts and exclusion reason separately from task outcomes; the main
   lineup then has 10 models.
-- **Google:** Gemini 4 Argon (`google/gemini-4-argon`).
+- **Google (deferred from active 10-model sweeps):** Gemini 4 Argon (`google/gemini-4-argon`).
+  Paused from default `--all-swarmform-models` / default lineup sweeps; still registered and selectable via `--models argon`.
   [Official version list](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions).
 - **Moonshot:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`).
   [Official model guide](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart).

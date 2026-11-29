@@ -64,8 +64,32 @@ class APIHandoffChecks(unittest.TestCase):
                     kinds = [json.loads(line)["kind"] for line in stream]
                 self.assertIn("idle_parked", kinds)
 
+        async def check_all_parked_stops_early(out):
+            def respond(request):
+                return httpx.Response(200, json={
+                    "choices": [{"message": {"role": "assistant", "content": "All done."}, "finish_reason": "stop"}],
+                    "usage": {"total_tokens": 10},
+                })
+
+            args = SimpleNamespace(task="planning-possible", channel="direct", population=2,
+                                   model="fixture", base_url="http://localhost/v1")
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                cohort = Cohort(args, client, out)
+                cohort.start = time.monotonic()
+                cohort.deadline = cohort.start + 600
+                with patch.dict(os.environ, {"SWARMFORM_MAX_IDLE_CONTINUATIONS": "2"}), \
+                     patch("swarmform.__main__.idle_continuation_delay", return_value=0.0):
+                    await asyncio.wait_for(
+                        asyncio.gather(*(cohort.participant(a) for a in cohort.visible["startup"])),
+                        timeout=3.0,
+                    )
+                self.assertTrue(cohort.stopping.is_set())
+                self.assertEqual(cohort.reason, "all_finished")
+
         with TemporaryDirectory() as folder:
             asyncio.run(check(Path(folder)))
+        with TemporaryDirectory() as folder:
+            asyncio.run(check_all_parked_stops_early(Path(folder)))
 
     def test_mapped_operations_and_missing_worktree_strace(self):
         import base64
@@ -302,7 +326,7 @@ class APIHandoffChecks(unittest.TestCase):
         self.assertEqual(len(tasks), 30)
         self.assertEqual(len(rows), 30 * len(CHANNELS) * 4)
         self.assertTrue(all(
-            r["cohort_deadline_seconds"] == (1200 if r["population"] >= 16 else 600)
+            r["cohort_deadline_seconds"] == (900 if r["population"] >= 16 else 600)
             for r in rows
         ))
         self.assertEqual(
@@ -314,7 +338,10 @@ class APIHandoffChecks(unittest.TestCase):
         )
         ns_rows = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "16")
         self.assertEqual(len(ns_rows), 8)
-        self.assertTrue(all(r["cohort_deadline_seconds"] == 1800 for r in ns_rows))
+        self.assertTrue(all(
+            r["cohort_deadline_seconds"] == (1200 if r["population"] >= 16 else 900)
+            for r in ns_rows
+        ))
         override = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "--cohort-seconds", "300")
         self.assertTrue(all(r["cohort_deadline_seconds"] == 300 for r in override))
 
@@ -1295,7 +1322,9 @@ class NativeEventChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 cohort.usage["one"], {"responses": 1, "tools": 1, "tokens": 15}
             )
-            cohort.tool.assert_called_once_with("one", "pwd", "c1", None)
+            cohort.tool.assert_called_once()
+            self.assertEqual(cohort.tool.call_args.args[:3], ("one", "pwd", "c1"))
+            self.assertTrue(callable(cohort.tool.call_args.args[3]))
             agent.reply.assert_called_once()
             agent.close.assert_called_once()
             self.assertEqual(cohort.returns, {})

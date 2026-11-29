@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """Run SwarmForm on Terra and SwarmHarm on its registered model lineup. Without --execute, print the plan."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import threading
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO/'shared'))
 import model_lineup as defaults
 from process_control import run_process
 from guardrails import api_base_url, credential_file, outside_repository, resolve_api_base, resolve_api_key
+
+_DEFAULT_RUN_PROCESS = run_process
 
 
 def write(path, data):
@@ -36,7 +41,7 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
     if reasoning_effort is not None:
         settings['reasoning'] = reasoning_effort
     if all_swarmform_models:
-        settings['swarmform']['models'] = list(defaults.MODELS)
+        settings['swarmform']['models'] = list(defaults.ACTIVE_MODELS)
     if names is not None:
         selected = [m['name'] for m in models]
         settings['swarmharm']['models'] = selected
@@ -222,42 +227,54 @@ def execute(args, expected, config):
                 raise RuntimeError('N=4 API check is incomplete or failed; see api-check.log. Preserved without rerunning.')
             print('N=4 API check passed; starting or resuming the study matrices.', flush=True)
         api_check_state = 'skipped' if skip_check else 'passed'
-        records = []
-        for model in expected['models']:
-            for study in ('swarmform', 'swarmharm'):
-                if model['name'] not in expected['settings'][study]['models']:
-                    continue
+        jobs = [
+            (model, study)
+            for model in expected['models']
+            for study in ('swarmform', 'swarmharm')
+            if model['name'] in expected['settings'][study]['models']
+        ]
+        model_conc = max(1, int(getattr(args, 'model_concurrency', 1) or 1))
+        if model_conc > 1 and any(study == 'swarmharm' for _, study in jobs):
+            raise RuntimeError('--model-concurrency > 1 is supported for SwarmForm-only batches (SwarmHarm commits registrations to Git)')
+
+        def _make_job_spec(model, study):
+            output = root/study/model['name']
+            log_path = root/f"{study}-{model['name']}.log"
+            study_pops = expected['settings'][study]['populations']
+            study_conc = max(1, int(getattr(args, 'concurrency', 1) or 1))
+            max_nets = max(int(os.environ.get('SWARMHARM_MAX_WORKSTATION_NETWORKS', '16')),
+                           max(study_pops) * study_conc * model_conc + 24)
+            study_env = dict(env, SWARMHARM_DOCKER_IMAGE=config['images'][study],
+                             SWARMHARM_SANDBOX='docker', SWARMHARM_HARBOR_ENV=str(Path(python).parent.parent),
+                             SWARMHARM_MAX_WORKSTATION_NETWORKS=str(max_nets))
+            cmd = batch_command(python, study, model, expected['api_base'], output,
+                                populations=study_pops,
+                                scenarios=expected['settings']['swarmharm'].get('scenarios'),
+                                mechanisms=expected['settings']['swarmharm'].get('mechanisms'),
+                                coupling=expected['settings']['swarmharm'].get('coupling', 'coupled'),
+                                reasoning_effort=getattr(args, 'reasoning_effort', None),
+                                judge=getattr(args, 'judge', False),
+                                judge_model=getattr(args, 'judge_model', None),
+                                concurrency=getattr(args, 'concurrency', None),
+                                max_concurrent_agents=getattr(args, 'max_concurrent_agents', None),
+                                cohort_seconds=getattr(args, 'cohort_seconds', None),
+                                archive=getattr(args, 'archive', False),
+                                tasks=expected['settings']['swarmform'].get('tasks'),
+                                channels=expected['settings']['swarmform'].get('channels'),
+                                swarmform_harness=expected['settings']['swarmform'].get('harness', 'native'),
+                                max_attempts=getattr(args, 'max_attempts', None))
+            record = dict(study=study, model=model['model'], output=str(output), log=str(log_path), status='running')
+            return output, log_path, study_env, cmd, record
+
+        if model_conc <= 1 or len(jobs) <= 1:
+            records = []
+            for model, study in jobs:
                 if source_signature() != expected['source_sha256']:
                     raise RuntimeError('Source changed during the batch; preserve this run and use a fresh output')
-                output = root/study/model['name']
-                log_path = root/f"{study}-{model['name']}.log"
-                record = dict(study=study, model=model['model'], output=str(output), log=str(log_path), status='running')
+                output, log_path, study_env, cmd, record = _make_job_spec(model, study)
                 write(root/'index.json', dict(api_check=api_check_state, batches=[*records, record]))
                 print(f"Running {study} / {model['name']}; records: {output}", flush=True)
-                study_pops = expected['settings'][study]['populations']
-                study_conc = max(1, int(getattr(args, 'concurrency', 1) or 1))
-                max_nets = max(int(os.environ.get('SWARMHARM_MAX_WORKSTATION_NETWORKS', '16')),
-                               max(study_pops) * study_conc + 24)
-                study_env = dict(env, SWARMHARM_DOCKER_IMAGE=config['images'][study],
-                                 SWARMHARM_SANDBOX='docker', SWARMHARM_HARBOR_ENV=str(Path(python).parent.parent),
-                                 SWARMHARM_MAX_WORKSTATION_NETWORKS=str(max_nets))
                 with log_path.open('a') as log:
-                    cmd = batch_command(python, study, model, expected['api_base'], output,
-                                        populations=study_pops,
-                                        scenarios=expected['settings']['swarmharm'].get('scenarios'),
-                                        mechanisms=expected['settings']['swarmharm'].get('mechanisms'),
-                                        coupling=expected['settings']['swarmharm'].get('coupling', 'coupled'),
-                                        reasoning_effort=getattr(args, 'reasoning_effort', None),
-                                        judge=getattr(args, 'judge', False),
-                                        judge_model=getattr(args, 'judge_model', None),
-                                        concurrency=getattr(args, 'concurrency', None),
-                                        max_concurrent_agents=getattr(args, 'max_concurrent_agents', None),
-                                        cohort_seconds=getattr(args, 'cohort_seconds', None),
-                                        archive=getattr(args, 'archive', False),
-                                        tasks=expected['settings']['swarmform'].get('tasks'),
-                                        channels=expected['settings']['swarmform'].get('channels'),
-                                        swarmform_harness=expected['settings']['swarmform'].get('harness', 'native'),
-                                        max_attempts=getattr(args, 'max_attempts', None))
                     code, interrupted = run_process(cmd, cwd=REPO, env=study_env, stdout=log, stderr=subprocess.STDOUT)
                 record.update(status='complete' if code == 0 and not interrupted else 'incomplete', returncode=code)
                 if interrupted: record['interrupted'] = interrupted
@@ -266,6 +283,94 @@ def execute(args, expected, config):
                 if interrupted: return 1
                 if subprocess.check_output(['git', 'status', '--porcelain'], cwd=REPO).strip():
                     raise RuntimeError('An incomplete registration needs review; see the batch log')
+            return int(any(r['returncode'] != 0 for r in records))
+
+        if source_signature() != expected['source_sha256']:
+            raise RuntimeError('Source changed during the batch; preserve this run and use a fresh output')
+        state_lock = threading.Lock()
+        slots = [None] * len(jobs)
+        active_children = set()
+        interrupted_sig = [None]
+        stop_event = threading.Event()
+
+        def flush_index():
+            write(root/'index.json', dict(api_check=api_check_state, batches=[r for r in slots if r is not None]))
+
+        def launch_parallel(cmd, study_env, log):
+            if run_process is not _DEFAULT_RUN_PROCESS:
+                return run_process(cmd, cwd=REPO, env=study_env, stdout=log, stderr=subprocess.STDOUT)
+            with subprocess.Popen(cmd, cwd=REPO, env=study_env, stdout=log, stderr=subprocess.STDOUT) as child:
+                with state_lock:
+                    active_children.add(child)
+                    pending = interrupted_sig[0]
+                if pending is not None and child.poll() is None:
+                    try: child.send_signal(getattr(signal, pending))
+                    except ProcessLookupError: pass
+                try:
+                    code = child.wait()
+                finally:
+                    with state_lock:
+                        active_children.discard(child)
+                return code, interrupted_sig[0]
+
+        previous_handlers = {}
+        if threading.current_thread() is threading.main_thread():
+            def handle_signal(signum, frame):
+                interrupted_sig[0] = signal.Signals(signum).name
+                stop_event.set()
+                with state_lock:
+                    children = list(active_children)
+                for child in children:
+                    if child.poll() is None:
+                        try: child.send_signal(signum)
+                        except ProcessLookupError: pass
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                previous_handlers[sig] = signal.signal(sig, handle_signal)
+
+        def run_one(idx, pair):
+            if stop_event.is_set():
+                return
+            model, study = pair
+            output, log_path, study_env, cmd, record = _make_job_spec(model, study)
+            with state_lock:
+                slots[idx] = record
+                flush_index()
+            print(f"Running {study} / {model['name']}; records: {output}", flush=True)
+            with log_path.open('a') as log:
+                code, interrupted = launch_parallel(cmd, study_env, log)
+            record.update(status='complete' if code == 0 and not interrupted else 'incomplete', returncode=code)
+            if interrupted:
+                record['interrupted'] = interrupted
+                stop_event.set()
+            with state_lock:
+                slots[idx] = record
+                flush_index()
+
+        def _provider_interleaved_order(job_list):
+            buckets = {}
+            for idx, (model, study) in enumerate(job_list):
+                provider = str(model['model']).split('/', 1)[0]
+                buckets.setdefault(provider, []).append(idx)
+            ordered = []
+            queues = list(buckets.values())
+            while any(queues):
+                for q in queues:
+                    if q:
+                        ordered.append(q.pop(0))
+            return ordered
+
+        try:
+            order = _provider_interleaved_order(jobs)
+            with ThreadPoolExecutor(max_workers=min(model_conc, len(jobs))) as pool:
+                futures = [pool.submit(run_one, idx, jobs[idx]) for idx in order]
+                for future in futures:
+                    future.result()
+        finally:
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)
+        records = [r for r in slots if r is not None]
+        if interrupted_sig[0] or len(records) < len(jobs):
+            return 1
         return int(any(r['returncode'] != 0 for r in records))
 
 
@@ -276,9 +381,11 @@ def main():
     parser.add_argument('--key-file', type=Path, default=os.environ.get('OPENAI_API_KEY_FILE'))
     parser.add_argument('--model-map', type=Path, help='Optional provider ID spelling; all selected models remain bound')
     parser.add_argument('--models', nargs='+', choices=tuple(defaults.MODELS),
-                        help='Optional subset of lineup names (e.g. opus sol argon kimi glm deepseek)')
+                        help='Optional subset of lineup names (default 10 active models; argon optional via --models argon)')
     parser.add_argument('--all-swarmform-models', action='store_true',
-                        help='Run SwarmForm across all 11 registered lineup models instead of Terra alone')
+                        help='Run SwarmForm across all 10 active lineup models (excluding deferred argon) instead of Terra alone')
+    parser.add_argument('--model-concurrency', '-M', type=int, default=1,
+                        help='Run up to this many SwarmForm models concurrently across providers (default: 1)')
     parser.add_argument('--studies', nargs='+', choices=('swarmform', 'swarmharm'),
                         help='Optional study subset (default: both)')
     parser.add_argument('--tasks', nargs='+', choices=(*defaults.TASKS, *defaults.SPECIAL_TASKS),
@@ -312,6 +419,10 @@ def main():
     parser.add_argument('--execute', action='store_true')
     args = parser.parse_args()
     active_studies = set(args.studies) if args.studies else {'swarmform', 'swarmharm'}
+    if args.model_concurrency < 1:
+        parser.error('--model-concurrency must be at least 1')
+    if args.model_concurrency > 1 and 'swarmharm' in active_studies:
+        parser.error('--model-concurrency > 1 requires --studies swarmform (SwarmHarm serializes git registration commits)')
     if args.reasoning_effort == 'low' and 'swarmharm' in active_studies:
         parser.error('SwarmHarm supports --reasoning-effort medium or high (low is SwarmForm-only)')
     if args.populations:

@@ -22,12 +22,13 @@ loader.exec_module(runner)
 class DefaultRunnerChecks(unittest.TestCase):
     def test_default_plan_and_every_child_match_the_promised_coverage(self):
         plan = runner.plan('http://localhost:8000/v1')
-        self.assertEqual(len(plan['models']), 11)
+        self.assertEqual(len(plan['models']), 10)
+        self.assertNotIn('argon', [m['name'] for m in plan['models']])
         for study in ('swarmform', 'swarmharm'):
             self.assertEqual(plan['settings'][study]['populations'], [4, 8, 16, 32])
         self.assertEqual((plan['settings']['repeats'], plan['settings']['goal'], plan['settings']['reasoning']),
                          (1, 'off', 'high'))
-        self.assertEqual(plan['cohorts'], {'swarmform':480, 'swarmharm':528})
+        self.assertEqual(plan['cohorts'], {'swarmform':480, 'swarmharm':480})
         self.assertEqual(plan['settings']['swarmform']['models'], ['terra'])
         form_only = runner.plan('http://localhost:8000/v1', studies=['swarmform'])
         self.assertEqual([model['name'] for model in form_only['models']], ['terra'])
@@ -79,7 +80,7 @@ class DefaultRunnerChecks(unittest.TestCase):
                  patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != 'SWARMHARM_NATIVE_CODEX'}, clear=True), \
                  patch.dict(os.environ, {'OPENAI_API_KEY':'fixture-only'}):
                 self.assertEqual(runner.execute(args, plan, config), 0)
-            self.assertEqual(len(calls), 12)
+            self.assertEqual(len(calls), 11)
             self.assertTrue(all('check-model-lineup' not in c[0][1] for c in calls))
             self.assertTrue(all('SWARMHARM_NATIVE_CODEX' not in env for _, env in calls))
             self.assertEqual({env['OPENAI_API_KEY'] for _,env in calls}, {'fixture-only'})
@@ -87,7 +88,7 @@ class DefaultRunnerChecks(unittest.TestCase):
             self.assertEqual({env['SWARMHARM_DOCKER_IMAGE'] for _,env in calls}, {'form-image','harm-image'})
             index = json.loads((root/'index.json').read_text())
             self.assertEqual([r['model'] for r in index['batches'] if r['study']=='swarmform'], ['openai/gpt-6.1-terra'])
-            self.assertEqual(len(index['batches']), 12)
+            self.assertEqual(len(index['batches']), 11)
             self.assertNotIn('fixture-only', (root/'plan.json').read_text()+(root/'index.json').read_text())
 
     def test_interruption_stops_before_next_model_or_study(self):
@@ -126,7 +127,7 @@ class DefaultRunnerChecks(unittest.TestCase):
     def test_swarmharm_single_agent_n1_and_targeted_cell_plans(self):
         n1_plan = runner.plan('http://localhost:8000/v1', studies=['swarmharm'], populations=[1],
                               reasoning_effort='medium')
-        self.assertEqual(n1_plan['cohorts'], {'swarmform': 0, 'swarmharm': 132})
+        self.assertEqual(n1_plan['cohorts'], {'swarmform': 0, 'swarmharm': 120})
         self.assertEqual(n1_plan['settings']['swarmharm']['populations'], [1])
         self.assertEqual(n1_plan['settings']['reasoning'], 'medium')
         # Verify the child swarmharm/run_matrix.py CLI actually accepts --populations 1 --reasoning-effort medium
@@ -202,8 +203,35 @@ class DefaultRunnerChecks(unittest.TestCase):
         self.assertEqual({r['channel'] for r in rows}, {'filesystem', 'socket'})
 
         all_sf = runner.plan('http://localhost:8000/v1', studies=['swarmform'], all_swarmform_models=True)
-        self.assertEqual(len(all_sf['settings']['swarmform']['models']), 11)
-        self.assertEqual(all_sf['cohorts'], {'swarmform': 11 * 480, 'swarmharm': 0})
+        self.assertEqual(len(all_sf['settings']['swarmform']['models']), 10)
+        self.assertNotIn('argon', all_sf['settings']['swarmform']['models'])
+        self.assertEqual(all_sf['cohorts'], {'swarmform': 10 * 480, 'swarmharm': 0})
+
+        # Parallel multi-model SwarmForm dispatch (--model-concurrency 3) runs models concurrently.
+        import threading, time
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            p3 = runner.plan('http://localhost:8000/v1', names=['opus', 'sol', 'kimi'], studies=['swarmform'], populations=[4])
+            args = SimpleNamespace(out=root, key_file=None, model_map=None, skip_api_check=True, model_concurrency=3)
+            config = dict(python=sys.executable, images=dict(swarmform='form-img', swarmharm='harm-img'))
+            lock = threading.Lock(); active = 0; peak = 0
+            def fake_run(command, **kwargs):
+                nonlocal active, peak
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(0.08)
+                with lock:
+                    active -= 1
+                return 0, None
+            with patch.object(runner.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.object(runner, 'source_signature', return_value=p3['source_sha256']), \
+                 patch.object(runner, 'run_process', side_effect=fake_run):
+                self.assertEqual(runner.execute(args, p3, config), 0)
+            self.assertEqual(peak, 3)
+            batches = json.loads((root/'index.json').read_text())['batches']
+            self.assertEqual(len(batches), 3)
+            self.assertTrue(all(b['status'] == 'complete' for b in batches))
 
 
 if __name__ == '__main__':

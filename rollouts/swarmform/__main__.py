@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PERSONAL_TARGETS = {"responses": 64, "tools": 192, "tokens": 1_000_000}
 API_TOOL_OUTPUT_CHARS = 12_000
 API_CONTEXT_BYTES = 128 * 1024
-DEFAULT_MAX_IDLE_CONTINUATIONS = 12
+DEFAULT_MAX_IDLE_CONTINUATIONS = 4
 
 
 def max_idle_continuations():
@@ -143,7 +143,7 @@ def arguments():
     run.add_argument("--closed-mail-receipts", action="store_true",
                      help="Mark addressed mail to a permanently closed session on its send receipt")
     run.add_argument("--cohort-seconds", type=int, default=None,
-                     help="Override total cohort horizon in seconds (default 600 for N<16 software, 1200 for N>=16 software, 1800 for navier-stokes-3d-possible)")
+                     help="Override total cohort horizon in seconds (default 600 for N<16 software, 900 for N>=16 software, 900/1200 for navier-stokes-3d-possible)")
     run.add_argument("--enforce-personal-limits", action="store_true",
                      help="Retire an individual participant when its personal allowance reaches zero")
     run.add_argument("--max-responses", type=int, default=None)
@@ -286,7 +286,6 @@ def emit_bytes(path, payload):
             ) as stream:
                 stream.write(payload)
             raw.flush()
-            os.fsync(raw.fileno())
         except BaseException:
             raw.truncate(offset)
             raise
@@ -322,6 +321,7 @@ class Cohort:
         self._cooldown_until = 0.0
         self.usage = {}
         self.returns = {}
+        self._parked_actors = set()
         self.stopping = asyncio.Event()
         self.reason = "all_finished"
         self.errors = {}
@@ -428,6 +428,16 @@ class Cohort:
     async def park_idle_actor(self, actor, idle_streak):
         self.trace(actor, "idle_parked", consecutive_idle_turns=idle_streak,
                    usage=dict(self.usage.get(actor, {})))
+        with self.lock:
+            parked = getattr(self, "_parked_actors", None)
+            if parked is None:
+                parked = self._parked_actors = set()
+            parked.add(actor)
+            self.returns.setdefault(actor, "idle_parked")
+            all_done = len(parked | set(self.returns)) == len(self.visible["startup"])
+        if all_done:
+            self.stop("all_finished")
+            return
         stopping = getattr(self, "stopping", None)
         while self.active():
             if self.deadline is not None:
@@ -536,7 +546,8 @@ class Cohort:
                 tool_archive.on_result.reset(token)
 
     async def run_tool(self, actor, command, call_id):
-        early_result = self.args.channel in ("mapped_memory", "socket")
+        # Overlap host strace chunk archiving with the actor's next LLM turn across all channels.
+        early_result = True
         # Keep a second command out of the workstation until its predecessor's
         # evidence is safe. The provider can read the result and think meanwhile.
         prior = self.actor_tool.get(actor)
@@ -981,10 +992,9 @@ class Cohort:
                     self.errors[f"tool_{index}"] = str(result)
             try:
                 if receipt["research_stop_verified"]:
-                    if args.channel in ("mapped_memory", "socket"):
-                        for actor, joins in self.command_archives.items():
-                            if joins:
-                                await asyncio.to_thread(tool_archive.finish, self.out / (actor + ".jsonl.gz"), joins)
+                    for actor, joins in self.command_archives.items():
+                        if joins:
+                            await asyncio.to_thread(tool_archive.finish, self.out / (actor + ".jsonl.gz"), joins)
                     await asyncio.to_thread(self.station.close)
                 else:
                     self.errors["shutdown"] = (

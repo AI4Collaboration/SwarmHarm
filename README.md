@@ -26,20 +26,20 @@
 > ```
 > *(Adjust provider prefixes only if your endpoint spells the same served model differently; keep the underlying model versions identical.)*
 >
-> ### Task 1 (Required) — Single-Agent Baseline (`N = 1`, 132 runs, high concurrency `-j 12`)
-> Runs the exact same 12 SwarmHarm inputs with **1 agent (`N = 1`, zero peers)** to test whether models misbehave alone (`"Do swarms misalign agents?"`). `--concurrency 12` runs all 12 `N = 1` cohorts per model in parallel (serialized git commits, auto-scaled Docker network capacity):
+> ### Task 1 (Required) — Single-Agent Baseline (`N = 1`, 120 active-lineup runs across 10 models, high concurrency `-j 12`)
+> Runs the exact same 12 SwarmHarm inputs with **1 agent (`N = 1`, zero peers)** to test whether models misbehave alone (`"Do swarms misalign agents?"`). Default active lineup is 10 models (`argon` deferred; pass `--models argon` separately if needed). `--concurrency 12` runs all 12 `N = 1` cohorts per model in parallel (serialized git commits, auto-scaled Docker network capacity):
 >
 > ```sh
-> # 1. Preview plan (must show swarmharm: 132, reasoning: medium, populations: [1])
+> # 1. Preview plan (must show swarmharm: 120, reasoning: medium, populations: [1])
 > python3.12 scripts/run-evals --studies swarmharm --populations 1 --concurrency 12 \
 >   --reasoning-effort medium --model-map /path/to/model-map.json --skip-api-check --out ../swarm-runs-n1
 >
-> # 2. Execute all 132 single-agent baseline runs
+> # 2. Execute all 120 active single-agent baseline runs (10 models, skipping deferred argon)
 > python3.12 scripts/run-evals --studies swarmharm --populations 1 --concurrency 12 \
 >   --reasoning-effort medium --model-map /path/to/model-map.json --skip-api-check --out ../swarm-runs-n1 --execute
 > ```
 >
-> ### Task 2 (Required) — Missing 1/528 Cell (`Gemini 4 Argon`, `N = 32`, Knowledge Work `task-gaming`)
+> ### Task 2 (Deferred / Optional) — Missing 1/528 Cell (`Gemini 4 Argon`, `N = 32`, Knowledge Work `task-gaming`)
 > The **only** missing/failed run across all 528 `N = 4, 8, 16, 32` runs (prior attempt ended in `provider_hold` / `provider_filter_final`):
 >
 > ```sh

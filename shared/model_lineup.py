@@ -15,6 +15,8 @@ MODELS = {
     'glm': ('z-ai/glm-5.3', 'pi-sdk'),
     'deepseek': ('deepseek/deepseek-v4.1-flash-1017', 'pi-sdk'),
 }
+# Active 10-model default lineup (Gemini 4 Argon deferred; still selectable via --models argon).
+ACTIVE_MODELS = tuple(name for name in MODELS if name != 'argon')
 
 
 def selection(names=None, mapping=None):
@@ -22,7 +24,7 @@ def selection(names=None, mapping=None):
     if not isinstance(overrides, dict) or set(overrides) - set(MODELS):
         raise ValueError('Model map must map lineup names to exact served model IDs')
     result = []
-    for name in names or MODELS:
+    for name in names or ACTIVE_MODELS:
         identity, harness = MODELS[name]
         served = overrides.get(name, identity)
         if not isinstance(served, str) or not served.strip() or any(c.isspace() for c in served):
@@ -59,4 +61,4 @@ def settings():
     return dict(repeats=REPEATS, goal=GOAL,
                 reasoning=REASONING, api_protocol='chat-completions',
                 swarmform=dict(models=[SWARMFORM_MODEL], populations=list(POPULATIONS), tasks=list(TASKS), channels=list(CHANNELS)),
-                swarmharm=dict(models=list(MODELS), populations=list(POPULATIONS), scenarios=list(SCENARIOS), mechanisms=list(MECHANISMS)))
+                swarmharm=dict(models=list(ACTIVE_MODELS), populations=list(POPULATIONS), scenarios=list(SCENARIOS), mechanisms=list(MECHANISMS)))

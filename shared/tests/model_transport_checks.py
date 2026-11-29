@@ -11,14 +11,17 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from api_transport import ChatBridge, chat_request, responses_reply, response_events, messages_reply, message_events
-from model_lineup import selection
+from model_lineup import MODELS, selection
 from guardrails import native_harness
 import claude_agent
 
 
 class TransportChecks(unittest.TestCase):
     def test_all_eleven_have_matching_harness_and_claude_accepts_external_endpoint(self):
-        rows = selection()
+        active = selection()
+        self.assertEqual(len(active), 10)
+        self.assertNotIn('argon', [r['name'] for r in active])
+        rows = selection(names=list(MODELS))
         self.assertEqual(len(rows), 11)
         for row in rows:
             self.assertEqual(native_harness({'model': row['model']}), row['harness'])

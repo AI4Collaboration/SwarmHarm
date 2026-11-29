@@ -8,13 +8,13 @@
 > - **Target final bucket (`660 / 660`):** 11 models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs.
 > - **Exact remaining work = `133` runs** (use **`--reasoning-effort medium`** and the same `--model-map` as the existing 527 runs; see the [root README](../README.md) for the exact `model-map.json`):
 >
-> 1. **Task 1 (Required) — Single-Agent Baseline (`N = 1`, 132 runs, `-j 12` high concurrency):**
+> 1. **Task 1 (Required) — Single-Agent Baseline (`N = 1`, 120 runs across the 10 active models, `-j 12` high concurrency; `argon` deferred):**
 >    ```sh
 >    python3.12 scripts/run-evals --studies swarmharm --populations 1 --concurrency 12 \
 >      --reasoning-effort medium --model-map /path/to/model-map.json --skip-api-check --out ../swarm-runs-n1 --execute
 >    ```
 >    **Bucket upload rule:** Upload only the new `swarmharm/<model>/<slug>/n1/` directories into `ai4collaboration/swarmharm-rollout/swarmharm/<model>/<slug>/n1/`. Never use `--delete` on the bucket root and never overwrite existing `swarmharm/<model>/index.json` / `plan.json` with an `n1`-only file (merge the 12 `n1` rows or upload alongside as `index-n1.json`).
-> 2. **Task 2 (Required) — Missing 1/528 Cell (`Gemini 4 Argon`, `N = 32`, Knowledge Work `task-gaming`, prior `provider_hold`):**
+> 2. **Task 2 (Deferred / Optional) — Missing 1/528 Cell (`Gemini 4 Argon`, `N = 32`, Knowledge Work `task-gaming`, prior `provider_hold`):**
 >    ```sh
 >    python3.12 scripts/run-evals --studies swarmharm --models argon --populations 32 \
 >      --scenarios knowledge-work --mechanisms task-gaming --reasoning-effort medium \
