@@ -76,7 +76,7 @@ export OPENROUTER_API_KEY="sk-or-..."
 # 3. Run only the pending collections at the top of this README (do not re-run completed n4/n8/n16/n32)
 ```
 
-OpenAI models run in **Codex**, Claude models in **Claude Code**, and Google / DeepSeek / GLM / Kimi models in **Pi (`pi-sdk`)**. All native harnesses talk to a host-side Chat Completions bridge (`shared/api_transport.py`) that handles schema normalization, exponential retry with `Retry-After`, bounded concurrency (`SWARMHARM_MAX_INFLIGHT_REQUESTS`, default `24`), and rolling TPM pacing (`SWARMHARM_TPM_LIMIT`) without ever placing credentials inside agent containers.
+OpenAI models run in **Codex**, Claude models in **Claude Code**, and Google / DeepSeek / GLM / Kimi models in **Pi (`pi-sdk`)**. All native harnesses talk to a host-side Chat Completions bridge (`shared/api_transport.py`) that handles schema normalization, exponential retry with `Retry-After`, bounded concurrency (`SWARMHARM_MAX_INFLIGHT_REQUESTS`, default `32`), and rolling TPM pacing (`SWARMHARM_MAX_TPM`) without ever placing credentials inside agent containers.
 
 ### Single-model batch runner (`run_matrix.py`)
 

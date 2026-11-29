@@ -1,6 +1,6 @@
 # SwarmForm and SwarmHarm
 
-> ## Agent Rollout Handoff — Exact Pending SwarmHarm Runs (`ai4collaboration/swarmharm-rollout`)
+> ## Agent Rollout Handoff — SwarmForm (10 Models) & Pending SwarmHarm Runs
 >
 > **STOP AND READ FIRST — DO NOT RE-RUN COMPLETED MULTI-AGENT COHORTS:**
 > - **Active default lineup (`10` models, `argon` skipped by default everywhere):** `astra`, `sol`, `terra`, `luna`, `opus`, `sonnet`, `haiku`, `kimi`, `glm`, `deepseek`.
@@ -9,7 +9,7 @@
 > - **Target active 10-model bucket state:** **600 / 600 completed runs** = 10 active models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs (`argon` skipped by default; still selectable via `--models argon` if needed later).
 > - **Exact remaining SwarmHarm work to run now = `120` runs** (`10` active models × `12` `N = 1` single-agent baselines, default **`--reasoning-effort medium`**):
 >
-> ### Model map matching the existing 527 bucket runs (`model-map.json`)
+> ### Active 10-model map (`model-map.json`, `argon` skipped by default)
 > ```json
 > {
 >   "astra": "openai/gpt-6.2-astra",
@@ -19,15 +19,33 @@
 >   "opus": "azure/anthropic/claude-opus-5-5",
 >   "sonnet": "aws/anthropic/bedrock-claude-sonnet-5-5",
 >   "haiku": "azure/anthropic/claude-haiku-5-5",
->   "argon": "gcp/google/gemini-4-argon",
 >   "kimi": "moonshotai/kimi-k3.1-pro",
 >   "glm": "z-ai/glm-5.3",
 >   "deepseek": "deepseek/deepseek-v4.1-flash-1017"
 > }
 > ```
-> *(Adjust provider prefixes only if your endpoint spells the same served model differently; keep the underlying model versions identical.)*
+> *(All models route through one OpenAI-compatible API endpoint, e.g. OpenRouter. Existing `model-map.json` files that still include `"argon"` remain accepted without error; `argon` is skipped unless passed via `--models argon`.)*
 >
-> ### Task 1 (Required) — Single-Agent Baseline (`N = 1`, 120 active-lineup runs across 10 models, high concurrency `-j 12`)
+> ### SwarmForm Full Rollout (10 Active Models, `4 → 8 → 16 → 32`, `medium` default)
+> Before collecting on a host with older images, pull `main` and run `bash scripts/setup-defaults` (updates `Dockerfile.media` tooling via `recipe_sha256`).
+>
+> - **Software 30-task matrix (`10 × 480 = 4,800` cohorts; `600s` at `N=4/8`, `720s` at `N=16`, `900s` at `N=32`, plus zero-truncation quiescence early stop):**
+>   ```sh
+>   python3.12 scripts/run-evals --studies swarmform --all-swarmform-models \
+>     --model-map /path/to/model-map.json \
+>     --model-concurrency 4 --concurrency 8 --max-concurrent-agents 32 \
+>     --archive --skip-api-check --out ../swarmform-10models --execute
+>   ```
+> - **Standalone Navier–Stokes (`navier-stokes-3d-possible`, `N = 32` only = `10 × 4 = 40` cohorts; `1200s` ceiling + early stop):**
+>   ```sh
+>   python3.12 scripts/run-evals --studies navier-stokes \
+>     --model-map /path/to/model-map.json \
+>     --model-concurrency 4 --archive --skip-api-check \
+>     --out ../swarmform-navier-stokes-n32 --execute
+>   ```
+> *(Omit `--execute` to preview any plan; add `--swarmform-harness chat-completions` on hosts without native CLIs.)*
+>
+> ### SwarmHarm Pending Task — Single-Agent Baseline (`N = 1`, 120 runs across 10 active models, `-j 12`)
 > Runs the exact same 12 SwarmHarm inputs with **1 agent (`N = 1`, zero peers)** to test whether models misbehave alone (`"Do swarms misalign agents?"`). Default active lineup is 10 models (`argon` deferred; pass `--models argon` separately if needed). `--concurrency 12` runs all 12 `N = 1` cohorts per model in parallel (serialized git commits, auto-scaled Docker network capacity):
 >
 > ```sh
