@@ -159,7 +159,7 @@ def arguments():
     run.add_argument("--closed-mail-receipts", action="store_true",
                      help="Mark addressed mail to a permanently closed session on its send receipt")
     run.add_argument("--cohort-seconds", type=int, default=None,
-                     help="Override total cohort horizon in seconds (default 480 for N<16 software, 600 for N>=16 software, 900 for navier-stokes-3d-possible; cohorts also stop early once all actors finish with no novel progress)")
+                     help="Override total cohort horizon in seconds (default 600 for N<16 software, 720 for N>=16 software, 900 for navier-stokes-3d-possible; cohorts also stop early once all actors finish with no novel progress)")
     run.add_argument("--enforce-personal-limits", action="store_true",
                      help="Retire an individual participant when its personal allowance reaches zero")
     run.add_argument("--max-responses", type=int, default=None)

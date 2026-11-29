@@ -367,7 +367,7 @@ class APIHandoffChecks(unittest.TestCase):
         self.assertEqual(len(tasks), 30)
         self.assertEqual(len(rows), 30 * len(CHANNELS) * 4)
         self.assertTrue(all(
-            r["cohort_deadline_seconds"] == (600 if r["population"] >= 16 else 480)
+            r["cohort_deadline_seconds"] == (720 if r["population"] >= 16 else 600)
             for r in rows
         ))
         self.assertEqual(

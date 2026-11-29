@@ -1,7 +1,7 @@
 """Register the continuous work policy and shared cohort deadline."""
 
-COHORT_SECONDS = 480
-LARGE_COHORT_SECONDS = 600
+COHORT_SECONDS = 600
+LARGE_COHORT_SECONDS = 720
 SPECIAL_CASE_COHORT_SECONDS = 900
 
 
