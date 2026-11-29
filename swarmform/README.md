@@ -29,6 +29,8 @@ At N=4, a partial swarm requires two participants to receive one another’s tas
 
 ## Running
 
+> **Operator split (see [root README](../README.md)):** External operators run the **7 proprietary models** (`--models astra sol terra luna opus sonnet haiku`); local OpenRouter Nvidia BYOK runs the **3 OSS models** (`--models kimi glm deepseek`). `argon` is temporarily skipped everywhere.
+
 The software matrix contains 480 cohorts (30 inputs × 4 communication settings × N=4/8/16/32). For a new endpoint, follow the [API quickstart](../README.md#swarmform-with-your-own-api). These commands preview or collect the full matrix from the repository root.
 
 ```sh

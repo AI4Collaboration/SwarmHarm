@@ -51,7 +51,7 @@
 >     --model-concurrency 4 --archive --skip-api-check \
 >     --out ../swarmform-navier-stokes-n32 --execute
 >   ```
-> *(Omit `--execute` to preview any plan; omit `--models` to run all 10 active models; add `--swarmform-harness chat-completions` on hosts without native CLIs.)*
+> *(Omit `--execute` to preview any plan; always keep `--models astra sol terra luna opus sonnet haiku` so external operators do not duplicate the 3 OSS models running locally. Add `--swarmform-harness chat-completions` on hosts without native CLIs.)*
 >
 > ### Local OpenRouter Nvidia BYOK Commands (3 OSS Models We Run Locally: `kimi`, `glm`, `deepseek`)
 > Set `export OPENROUTER_API_KEY="sk-or-..."` (or `OPENROUTER_API_KEY_FILE`, auto-routes to `https://openrouter.ai/api/v1`) and save `model-map-openrouter.json`:
@@ -86,7 +86,7 @@
 >   --out ../swarmform-navier-stokes-local --execute
 > ```
 >
-> ### Private Gateway Model Map (`model-map.json` for External Operator)
+> ### Private Gateway Model Map (`model-map.json` for External Operator — 7 Proprietary Models)
 > ```json
 > {
 >   "astra": "openai/gpt-6.2-astra",
@@ -95,12 +95,10 @@
 >   "luna": "openai/gpt-6-luna",
 >   "opus": "azure/anthropic/claude-opus-5-5",
 >   "sonnet": "aws/anthropic/bedrock-claude-sonnet-5-5",
->   "haiku": "azure/anthropic/claude-haiku-5-5",
->   "kimi": "moonshotai/kimi-k3.1-pro",
->   "glm": "z-ai/glm-5.3",
->   "deepseek": "deepseek/deepseek-v4.1-flash-1017"
+>   "haiku": "azure/anthropic/claude-haiku-5-5"
 > }
 > ```
+> *(Existing `model-map.json` files that still include `kimi`, `glm`, `deepseek`, or `argon` remain accepted without error; `--models astra sol terra luna opus sonnet haiku` ensures only the 7 external models run.)*
 >
 > ### HF Bucket Upload Rules (`ai4collaboration/swarmharm-rollout` — CRITICAL)
 > 1. **NEVER run `--delete` on the bucket root** and **NEVER overwrite** the completed 660/660 baseline under `swarmharm/<model>/...`.
