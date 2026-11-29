@@ -39,8 +39,12 @@ def native_session_receipt(case, actor, reg, manifest):
             pending = message["id"]
         elif pending is not None and row["direction"] == "server" and message.get("id") == pending:
             receipt = message.get("result", {})
+            expected_models = {
+                reg["model"].removeprefix("openai/"),
+                (reg.get("served_model") or reg["model"]).removeprefix("openai/").removeprefix("openai/"),
+            }
             if ((manifest is not None and record.relative_to(case).as_posix() not in manifest) or receipt.get("thread", {}).get("id") != thread_id
-                    or receipt.get("model") != reg["model"].removeprefix("openai/")
+                    or receipt.get("model") not in expected_models
                     or reg.get("service_tier") and receipt.get("serviceTier") != reg["service_tier"]):
                 raise ValueError(f"{actor} native thread/start differs from registration or export")
             return dict(thread_id=thread_id, service_tier=receipt.get("serviceTier"),
