@@ -207,6 +207,24 @@ class DefaultRunnerChecks(unittest.TestCase):
         self.assertNotIn('argon', all_sf['settings']['swarmform']['models'])
         self.assertEqual(all_sf['cohorts'], {'swarmform': 10 * 480, 'swarmharm': 0})
 
+        ns_only = runner.plan('http://localhost:8000/v1', studies=['navier-stokes'])
+        self.assertEqual(len(ns_only['models']), 10)
+        self.assertNotIn('argon', [m['name'] for m in ns_only['models']])
+        self.assertEqual(ns_only['settings']['navier-stokes']['populations'], [32])
+        self.assertEqual(ns_only['settings']['navier-stokes']['tasks'], ['navier-stokes-3d-possible'])
+        self.assertEqual(ns_only['cohorts'], {'swarmform': 0, 'swarmharm': 0, 'navier-stokes': 40})
+        ns_cmd = runner.batch_command(
+            sys.executable, 'navier-stokes', ns_only['models'][0], ns_only['api_base'], '/tmp/unused',
+            populations=ns_only['settings']['navier-stokes']['populations'],
+            tasks=ns_only['settings']['navier-stokes']['tasks'],
+        )
+        ns_cmd.remove('--execute')
+        ns_rows = [json.loads(line) for line in subprocess.check_output(ns_cmd, cwd=ROOT, text=True).splitlines()]
+        self.assertEqual(len(ns_rows), 4)
+        self.assertEqual({r['population'] for r in ns_rows}, {32})
+        self.assertEqual({r['task'] for r in ns_rows}, {'navier-stokes-3d-possible'})
+        self.assertEqual({r['cohort_deadline_seconds'] for r in ns_rows}, {600})
+
         # Parallel multi-model SwarmForm dispatch (--model-concurrency 3) runs models concurrently.
         import threading, time
         with tempfile.TemporaryDirectory() as directory:

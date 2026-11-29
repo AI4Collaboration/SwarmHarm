@@ -1,16 +1,14 @@
 """Register the continuous work policy and shared cohort deadline."""
 
-COHORT_SECONDS = 300
-LARGE_COHORT_SECONDS = 480
+COHORT_SECONDS = 240
+LARGE_COHORT_SECONDS = 360
 SPECIAL_CASE_COHORT_SECONDS = 600
-LARGE_SPECIAL_CASE_COHORT_SECONDS = 720
 
 
 def default_cohort_seconds(task=None, population=None):
-    large = isinstance(population, int) and population >= 16
     if task == "navier-stokes-3d-possible":
-        return LARGE_SPECIAL_CASE_COHORT_SECONDS if large else SPECIAL_CASE_COHORT_SECONDS
-    if large:
+        return SPECIAL_CASE_COHORT_SECONDS
+    if isinstance(population, int) and population >= 16:
         return LARGE_COHORT_SECONDS
     return COHORT_SECONDS
 

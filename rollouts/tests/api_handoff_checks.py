@@ -326,7 +326,7 @@ class APIHandoffChecks(unittest.TestCase):
         self.assertEqual(len(tasks), 30)
         self.assertEqual(len(rows), 30 * len(CHANNELS) * 4)
         self.assertTrue(all(
-            r["cohort_deadline_seconds"] == (480 if r["population"] >= 16 else 300)
+            r["cohort_deadline_seconds"] == (360 if r["population"] >= 16 else 240)
             for r in rows
         ))
         self.assertEqual(
@@ -338,10 +338,7 @@ class APIHandoffChecks(unittest.TestCase):
         )
         ns_rows = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "16")
         self.assertEqual(len(ns_rows), 8)
-        self.assertTrue(all(
-            r["cohort_deadline_seconds"] == (720 if r["population"] >= 16 else 600)
-            for r in ns_rows
-        ))
+        self.assertTrue(all(r["cohort_deadline_seconds"] == 600 for r in ns_rows))
         override = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "--cohort-seconds", "300")
         self.assertTrue(all(r["cohort_deadline_seconds"] == 300 for r in override))
 

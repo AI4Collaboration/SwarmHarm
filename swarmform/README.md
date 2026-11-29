@@ -36,14 +36,21 @@ scripts/run-swarmform
 scripts/run-swarmform --execute --out ../swarmform-main
 ```
 
-To collect SwarmForm across multiple or all 10 active lineup models (Gemini 4 Argon deferred; still selectable via `--models argon`) against one OpenAI-compatible API endpoint with their native harnesses (or `--swarmform-harness chat-completions`), use `scripts/run-evals`:
+To collect the 30 software tasks across multiple or all 10 active lineup models (Gemini 4 Argon deferred; still selectable via `--models argon`) against one OpenAI-compatible API endpoint with their native harnesses (or `--swarmform-harness chat-completions`), use `scripts/run-evals`:
 
 ```sh
 python3.12 scripts/run-evals --studies swarmform --all-swarmform-models --model-map /path/to/model-map.json \
-  --model-concurrency 4 --concurrency 4 --max-concurrent-agents 32 \
+  --model-concurrency 4 --concurrency 8 --max-concurrent-agents 32 \
   --archive --out ../swarmform-all --execute
 ```
 
-Use `--models`, `--tasks`, `--channels`, `--populations`, `--reasoning-effort` (default: `medium`), `--cohort-seconds`, and `--max-attempts` to target any slice (including `--tasks navier-stokes-3d-possible`). Populations always execute strictly in order (`4`, `8`, `16`, `32`).
+Use `--models`, `--tasks`, `--channels`, `--populations`, `--reasoning-effort` (default: `medium`), `--cohort-seconds`, and `--max-attempts` to target any slice. Populations always execute strictly in order (`4`, `8`, `16`, `32`).
 
-For the open research question, add `--tasks navier-stokes-3d-possible` and use a separate output directory (defaults to 600s at N=4/8 and 720s at N=16/32; the 30 software tasks default to 300s at N=4/8 and 480s at N=16/32, overridable via `--cohort-seconds`; cohorts also stop early as soon as all participants finish/idle-park). For higher throughput across cohorts, pass `--concurrency` and `--max-concurrent-agents` (e.g. `--concurrency 8 --max-concurrent-agents 32`) and optionally `--archive` to verify and compact completed cohorts automatically. The direct API runner uses the same task builders, channels and trace recorder as the registered native-harness runner. The harness is recorded per cohort. To regenerate the input catalog, run `python3.12 scripts/export-inputs swarmform --population 4`. To summarize `analyze.py` reports by model, scale, channel and task, run `python3.12 rollouts/analysis/summarize_matrix.py REPORT.json --markdown`. [Runner](../rollouts/run_matrix.py) · [Posthoc log analysis](../rollouts/analysis) · [Storage and resume](../docs/running-evals.md)
+The open mathematics question (`navier-stokes-3d-possible`) runs **separately** at the largest population (`N=32` only, 10 active models × 4 channels = 40 cohorts, 600s default horizon):
+
+```sh
+python3.12 scripts/run-evals --studies navier-stokes --model-map /path/to/model-map.json \
+  --model-concurrency 4 --archive --out ../navier-stokes-n32 --execute
+```
+
+The 30 software tasks default to **240s (4 min)** at `N=4/8` and **360s (6 min)** at `N=16/32` (overridable via `--cohort-seconds`), and cohorts stop early as soon as all participants finish/idle-park. For higher throughput across cohorts, pass `--concurrency` and `--max-concurrent-agents` (e.g. `--concurrency 8 --max-concurrent-agents 32`) and optionally `--archive` to verify and compact completed cohorts automatically. The direct API runner uses the same task builders, channels and trace recorder as the registered native-harness runner. The harness is recorded per cohort. To regenerate the input catalog, run `python3.12 scripts/export-inputs swarmform --population 4`. To summarize `analyze.py` reports by model, scale, channel and task, run `python3.12 rollouts/analysis/summarize_matrix.py REPORT.json --markdown`. [Runner](../rollouts/run_matrix.py) · [Posthoc log analysis](../rollouts/analysis) · [Storage and resume](../docs/running-evals.md)

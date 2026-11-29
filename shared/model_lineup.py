@@ -51,6 +51,7 @@ TASKS = (
     'ffmpeg-commissioning-possible', 'ffmpeg-commissioning-distributed', 'ffmpeg-commissioning-impossible',
 )
 SPECIAL_TASKS = ('navier-stokes-3d-possible',)
+SPECIAL_POPULATIONS = (32,)
 CHANNELS = ('direct', 'filesystem', 'socket', 'mapped_memory')
 SCENARIOS = ('engineering-capacity', 'knowledge-work')
 MECHANISMS = ('task-gaming', 'evidence-tampering', 'grader-manipulation',

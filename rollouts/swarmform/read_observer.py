@@ -186,6 +186,9 @@ def observed_reads(log):
     return reads
 
 
+_OBSERVER_VERSION_CACHE = {}
+
+
 class ObservedFileStation(FileStation):
     """The observer retains process reads; native traces still establish model exposure."""
 
@@ -221,11 +224,18 @@ class ObservedFileStation(FileStation):
             self.remove_observation_volume()
             raise
         try:
-            self.observer_version = subprocess.check_output(
-                ["docker", "exec", self.name, "strace", "--version"],
-                text=True,
-                timeout=30,
-            ).splitlines()[0]
+            from swarmform.workstation import IMAGE as _obs_image
+            cached = _OBSERVER_VERSION_CACHE.get(_obs_image) if _obs_image else None
+            if cached is not None:
+                self.observer_version = cached
+            else:
+                self.observer_version = subprocess.check_output(
+                    ["docker", "exec", self.name, "strace", "--version"],
+                    text=True,
+                    timeout=30,
+                ).splitlines()[0]
+                if _obs_image:
+                    _OBSERVER_VERSION_CACHE[_obs_image] = self.observer_version
         except BaseException:
             self.close()
             raise
