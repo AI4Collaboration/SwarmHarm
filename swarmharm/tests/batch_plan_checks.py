@@ -396,6 +396,14 @@ class BatchPlanChecks(unittest.TestCase):
         self.assertTrue(all('-wb-r1-' in batch.run_id(r) for r in wb_rows))
         self.assertFalse(set(map(batch.run_id, base_rows)) & set(map(batch.run_id, wb_rows)))
 
+    def test_run_process_works_from_worker_threads(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import sys
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futs = [pool.submit(batch.run_process, [sys.executable, '-c', 'pass']) for _ in range(2)]
+            results = [f.result() for f in futs]
+        self.assertEqual(results, [(0, None), (0, None)])
+
 
 if __name__ == '__main__':
     unittest.main()

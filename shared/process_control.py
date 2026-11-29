@@ -2,6 +2,7 @@
 
 import signal
 import subprocess
+import threading
 
 
 def run_process(command, **kwargs):
@@ -18,9 +19,11 @@ def run_process(command, **kwargs):
             except ProcessLookupError:
                 pass
 
-    previous = {
-        sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)
-    }
+    previous = (
+        {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+        if threading.current_thread() is threading.main_thread()
+        else {}
+    )
     try:
         with subprocess.Popen(command, **kwargs) as child:
             if interrupted:
