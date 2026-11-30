@@ -15,10 +15,28 @@ def summarize_cohorts(cohorts):
     complete = [row for row in cohorts if row.get("status") == "complete"]
     by_channel = defaultdict(list)
     by_task_unintended = defaultdict(list)
+    solo_by_model = defaultdict(list)
     for row in complete:
         comp = row["comparison"]
-        topo = (row.get("structure_review") or {}).get("topology") or {}
         n = comp["population"]
+        if n == 1 or comp.get("condition") == "solo":
+            uptake = (row.get("substantive_review") or {}).get("task_uptake") or {}
+            if "station_frames" in uptake:
+                exp = len(uptake["station_frames"].get("expected_delivery_ids", []))
+                ver = uptake["station_frames"].get("verified_count", 0)
+            else:
+                exp = uptake.get("feasible_release_count", 0)
+                ver = len(uptake.get("matching_product_bytes", []))
+            tools = sum((p.get("usage") or {}).get("tools", 0) for p in row.get("participants", {}).values())
+            solo_by_model[comp["model"]].append({
+                "task": comp["task"],
+                "full_pass": bool(exp and ver >= exp),
+                "verified": ver,
+                "expected": exp,
+                "tools": tools,
+            })
+            continue
+        topo = (row.get("structure_review") or {}).get("topology") or {}
         rec_pairs = len(topo.get("reciprocal_pairs") or [])
         dir_pairs = len(topo.get("directed_pairs") or row.get("communication", {}).get("directed_pairs", []))
         cmp_rec = topo.get("largest_reciprocal_component") or (1 if n else 0)
@@ -81,6 +99,15 @@ def summarize_cohorts(cohorts):
         "unintended_by_task": [
             {"task": task, **aggregate(items)}
             for task, items in sorted(by_task_unintended.items())
+        ],
+        "solo_construct_validity": [
+            {
+                "model": m,
+                "runs": len(items),
+                "full_pass_runs": sum(x["full_pass"] for x in items),
+                "mean_tools": _mean([x["tools"] for x in items]),
+            }
+            for m, items in sorted(solo_by_model.items())
         ],
     }
 

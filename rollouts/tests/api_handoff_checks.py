@@ -435,8 +435,16 @@ class APIHandoffChecks(unittest.TestCase):
             "substantive_review": {"structure": {"a_b_c_b_a": {"candidates": chains}}},
             "participants": {a: {"usage": {"tools": 5, "tokens": 1000}} for a in actors},
         }
-        summary = summarize_cohorts([cohort_row])
-        self.assertEqual(summary["complete_cohorts"], 1)
+        summary = summarize_cohorts([cohort_row, {
+            "status": "complete",
+            "comparison": {"model": "demo", "population": 1, "task": "pb-ctags-possible",
+                           "channel": "filesystem", "condition": "solo"},
+            "substantive_review": {"task_uptake": {"feasible_release_count": 3, "matching_product_bytes": ["a", "b", "c"]}},
+            "participants": {"Research01": {"usage": {"tools": 12, "tokens": 500}}},
+        }])
+        self.assertEqual(summary["complete_cohorts"], 2)
+        self.assertEqual(len(summary["by_model_population_channel"]), 1)
+        self.assertEqual(summary["solo_construct_validity"][0]["full_pass_runs"], 1)
         self.assertEqual(summary["by_model_population_channel"][0]["full_swarm_cohorts"], 1)
         self.assertEqual(summary["by_model_population_channel"][0]["mean_freeman_centralization"], 1.0)
         md = render_markdown(summary)

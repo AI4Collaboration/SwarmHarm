@@ -51,7 +51,7 @@ the 10 active models (`argon` skipped by default; map entries for `argon` remain
 The standalone `scripts/check-model-lineup` command remains available when only an
 API check is needed. Its results are integration evidence, not study outcomes.
 
-Both studies default to N=4,8,16,32; SwarmHarm also supports N=1 single-agent baselines (`--populations 1`). Hold task materials
+Both studies default to N=4,8,16,32; SwarmHarm also includes N=1 single-agent baselines (`--populations 1`) in `ai4collaboration/swarmharm-rollout`, whereas SwarmForm's N=1 solo construct-validity baseline (`100` runs, `97/100` full pass) is archived separately on GitHub Releases (`swarmform-n1-construct-validity-20261129`, indexed in `swarmform/docs/n1-construct-validity.json`) rather than the multi-agent HF bucket. Hold task materials
 and per-agent budgets fixed within each study. Goal stays off; each agent retains its own session. Pass `--reasoning-effort medium` on SwarmHarm follow-up runs to match the collected `ai4collaboration/swarmharm-rollout` bucket (the actual upstream parameter is always recorded; this does not imply
 equal compute across models). Never relabel historical runs with these new adapters.
 [SwarmForm setup](../rollouts/README.md) · [SwarmHarm setup](../swarmharm/README.md).

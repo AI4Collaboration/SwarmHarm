@@ -103,7 +103,7 @@
 > ### HF Bucket Upload Rules (`ai4collaboration/swarmharm-rollout` — CRITICAL)
 > 1. **NEVER run `--delete` on the bucket root** and **NEVER overwrite** the completed 660/660 baseline under `swarmharm/<model>/...`.
 > 2. **Upload RQ3 whistleblowing runs** into a separate prefix **`swarmharm-whistleblow/<model>/<model-slug>/n{1,4,8,16,32}/`** (keep `index-n1.json` separate from `index.json` if collected in separate commands).
-> 3. **Upload SwarmForm runs** under **`swarmform/<model>/...`** and Navier–Stokes under **`navier-stokes/<model>/...`**.
+> 3. **Upload SwarmForm runs** under **`swarmform/<model>/...`** (`N = 4, 8, 16, 32` **only** — do **not** upload SwarmForm `N = 1` runs to Hugging Face; the 100-run SwarmForm `N = 1` construct-validity baseline is archived separately on GitHub Releases [`swarmform-n1-construct-validity-20261129`](https://github.com/AI4Collaboration/SwarmHarm/releases/tag/swarmform-n1-construct-validity-20261129) via `scripts/migrate-swarmform-n1-to-release`) and Navier–Stokes (`N = 32`) under **`navier-stokes/<model>/...`**.
 
 ---
 
