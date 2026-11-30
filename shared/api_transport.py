@@ -346,7 +346,7 @@ class ChatBridge:
         self.served_model = served_model or model; self.timeout = timeout
         self.fallback = fallback if fallback is not None else resolve_axonhub_fallback(self.upstream, self.key)
         self.max_attempts = max(1, int(max_attempts if max_attempts is not None
-                                       else os.environ.get('SWARMHARM_BRIDGE_MAX_ATTEMPTS', '4')))
+                                       else os.environ.get('SWARMHARM_BRIDGE_MAX_ATTEMPTS', '6')))
         self.retry_backoff = float(retry_backoff)
         self.folder = Path(folder); self.folder.mkdir(parents=True, exist_ok=True)
         self.token = secrets.token_urlsafe(32); self.cache = {}

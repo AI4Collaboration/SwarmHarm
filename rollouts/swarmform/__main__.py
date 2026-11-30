@@ -738,6 +738,10 @@ class Cohort:
                 if not self.active():
                     return
                 finish_reason = choice.get("finish_reason")
+                if finish_reason == "content_filter":
+                    self.errors[actor] = "Provider returned content_filter"
+                    self.stop("provider_hold")
+                    return
                 if finish_reason == "length":
                     self.trace(actor, "response_truncated", had_tool_calls=bool(calls),
                                usage=dict(self.usage[actor]))

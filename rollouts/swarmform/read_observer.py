@@ -110,15 +110,9 @@ def store_chunk(directory, data):
                 ) as compressed:
                     compressed.write(data)
                 temporary.flush()
-                os.fsync(temporary.fileno())
                 temporary_path.replace(destination)
             finally:
                 temporary_path.unlink(missing_ok=True)
-        descriptor = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
     return {"blob": "chunks/" + destination.name, "bytes": len(data), "sha256": digest}
 
 
@@ -292,18 +286,19 @@ class ObservedFileStation(FileStation):
             self.name,
             *getattr(self, "account_view", ()),
             "strace",
+            "--seccomp-bpf",
             "-DDD",
             "-f",
             "-ttt",
             "--relative-timestamps=ns",
             "-yy",
             "-s",
-            "262144",
+            "65536",
             "-xx",
-            # Pathname Unix sockets can cross a shared volume even with
-            # network=none. Keep their actual send/receive operations.
+            # Trace only the exact syscalls consumed by offline attribution
+            # (file I/O, directory reads, renames, execve/chdir, mmap, and Unix/net sends).
             "-e",
-            "trace=%file,%desc,%process,%memory,%network",
+            "trace=read,pread64,readv,write,pwrite64,writev,getdents64,rename,renameat,renameat2,execve,chdir,mmap,sendto,recvfrom,connect",
             "-e",
             "abbrev=!getdents64",
             "-o",

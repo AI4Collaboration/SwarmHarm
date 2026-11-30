@@ -74,7 +74,7 @@ def resume_details(summary):
         for error in summary.get("errors", {}).values()
     ):
         reason = "provider_rejected"
-    if reason not in ("operator_interrupt", "provider_unavailable", "provider_rejected"):
+    if reason not in ("operator_interrupt", "provider_unavailable", "provider_hold", "provider_rejected"):
         return {}
     if set(summary.get("errors", {})) - set(summary.get("usage", {})):
         return {}
@@ -217,8 +217,10 @@ def main():
                         help="Request this tier only on an endpoint that supports it")
     parser.add_argument("--seconds", type=int, default=600, help="Per-request transport timeout")
     parser.add_argument("--repeats", type=int, default=defaults.REPEATS)
-    parser.add_argument("--max-attempts", type=int, default=2,
-                        help="Maximum new attempts per cohort on transient provider failures (default: 2)")
+    parser.add_argument("--max-attempts", type=int, default=3,
+                        help="Maximum new attempts per cohort on transient provider_hold/provider_unavailable failures (default: 3)")
+    parser.add_argument("--retry-backoff-seconds", type=float, default=15.0,
+                        help="Base backoff delay before starting a fresh retry attempt after provider_hold/provider_unavailable (default: 15s)")
     parser.add_argument("--concurrency", "-j", type=int, default=1,
                         help="Run up to this many cohorts concurrently (default: 1)")
     parser.add_argument("--max-concurrent-agents", type=int, default=None,
@@ -316,7 +318,8 @@ def _execute_one(args, row, *, launch, mark_running, stop_event, acquire_agents=
     previous = []
     new_attempts = 0
     interrupted = None
-    max_attempts = getattr(args, "max_attempts", 2)
+    max_attempts = getattr(args, "max_attempts", 3)
+    retry_backoff = float(getattr(args, "retry_backoff_seconds", 0.0) or 0.0)
     while True:
         if previous:
             directory = base.with_name(f"{base.name}-attempt-{len(previous) + 1:03d}")
@@ -337,7 +340,9 @@ def _execute_one(args, row, *, launch, mark_running, stop_event, acquire_agents=
             if stop_event.is_set():
                 return (previous[-1] if previous else None), interrupted
             if previous:
-                delay = previous[-1]["retry_not_before"] - time.time()
+                explicit_delay = previous[-1].get("retry_not_before", 0) - time.time()
+                fallback_delay = min(60.0, retry_backoff * len(previous)) if retry_backoff > 0 else 0.0
+                delay = max(explicit_delay, fallback_delay)
                 if delay > 0 and stop_event.wait(delay):
                     return previous[-1], interrupted
             if acquire_agents is not None:
@@ -402,7 +407,7 @@ def execute_rows(args, rows, parser):
             failures += int(record["status"] not in ("complete", "archived"))
             records.append(record)
             write_json(root / "index.json", {"study": "swarmform", "runs": records})
-            if interrupted or record.get("retry_reason") in ("operator_interrupt", "provider_rejected", "provider_unavailable"):
+            if interrupted or record.get("retry_reason") in ("operator_interrupt", "provider_rejected"):
                 break
         return int(failures != 0)
 
@@ -494,7 +499,7 @@ def execute_rows(args, rows, parser):
             if record is not None:
                 slots[idx] = record
                 flush_index()
-            if interrupted or (record and record.get("retry_reason") in ("operator_interrupt", "provider_rejected", "provider_unavailable")):
+            if interrupted or (record and record.get("retry_reason") in ("operator_interrupt", "provider_rejected")):
                 stop_event.set()
                 budget_cond.notify_all()
 

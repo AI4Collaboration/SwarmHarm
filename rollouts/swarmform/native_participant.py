@@ -28,6 +28,12 @@ def _classify_native_error(error):
         "gateway timeout", "upstream provider error",
     )):
         return "provider_unavailable"
+    if any(marker in text for marker in (
+        "provider_hold", "provider hold", "session held", "context or provider hold",
+        "claude assistant error", "claude result:", "claude superseded", "claude refused",
+        "content_filter", "model_refusal", "refused the request",
+    )):
+        return "provider_hold"
     return "participant_error"
 
 

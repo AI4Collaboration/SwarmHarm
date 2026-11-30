@@ -864,7 +864,54 @@ class APIHandoffChecks(unittest.TestCase):
         self.assertEqual(_classify_native_error(RuntimeError("HTTP Error 429: Too Many Requests")), "provider_unavailable")
         self.assertEqual(_classify_native_error(RuntimeError("HTTP Error 522: Connection timed out")), "provider_unavailable")
         self.assertEqual(_classify_native_error(RuntimeError("Claude provider rate limit reached; session held")), "provider_unavailable")
+        self.assertEqual(_classify_native_error(RuntimeError("Claude assistant error: api_error")), "provider_hold")
+        self.assertEqual(_classify_native_error(RuntimeError("Claude context or provider hold: model_refusal_fallback")), "provider_hold")
+        self.assertEqual(_classify_native_error(RuntimeError("Provider returned content_filter")), "provider_hold")
         self.assertEqual(_classify_native_error(ValueError("Provider must return positive token usage")), "participant_error")
+
+    def test_provider_hold_auto_retries_and_does_not_abort_remaining_cohorts(self):
+        import argparse
+        import hashlib
+        from run_matrix import execute_rows, resume_details
+
+        rows = self.plan("--tasks", "planning-possible", "--populations", "3")[:2]
+        launched = []
+
+        def collect(command, **kwargs):
+            path = Path(command[-1])
+            launched.append(path)
+            path.mkdir()
+            # Cohort 1 fails with provider_hold on attempt 1 & 2, succeeds on attempt 3!
+            # Cohort 2 fails with provider_hold on all 3 attempts — must NOT abort cohort 1 or batch!
+            is_first = rows[0]["channel"] in path.name
+            success = is_first and path.name.endswith("-attempt-003")
+            summary = {
+                "schema": "swarmform-completion-v1",
+                "complete": success,
+                "physical_stop_verified": True,
+                "usage": {"Research01": {"responses": 1, "tools": 0, "tokens": 10}},
+                "errors": {} if success else {"Research01": "Claude assistant error: provider_hold"},
+                "reason": "cohort_deadline" if success else "provider_hold",
+            }
+            if not success:
+                self.assertEqual(resume_details(summary)["retry_reason"], "provider_hold")
+            (path / "summary.json").write_text(json.dumps(summary))
+            return (0 if success else 1), None
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(out=root, model="local-test-model", max_attempts=3, retry_backoff_seconds=0.0)
+            with patch("run_matrix.cohort_command", side_effect=lambda a, r, d: ["fixture", str(d)]), \
+                 patch("run_matrix.run_process", side_effect=collect):
+                code = execute_rows(args, rows, argparse.ArgumentParser())
+            self.assertEqual(code, 1)
+            runs = json.loads((root / "index.json").read_text())["runs"]
+            self.assertEqual(len(runs), 2)
+            self.assertEqual(runs[0]["status"], "complete")
+            self.assertEqual(len(runs[0]["prior_attempts"]), 2)
+            self.assertEqual(runs[1]["status"], "incomplete")
+            self.assertEqual(runs[1]["retry_reason"], "provider_hold")
+            self.assertEqual(len(runs[1]["prior_attempts"]), 2)
 
     def test_finish_reason_length_recovers_without_aborting_cohort(self):
         import time

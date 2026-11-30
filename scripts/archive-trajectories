@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 
 REPO = Path(__file__).resolve().parents[1]
@@ -68,21 +69,44 @@ def archive_run(source, destination=None, *, remove_source=False):
     temporary = archive.with_suffix('.partial')
     # Only the creator may remove this staging file if another invocation races.
     output = temporary.open('xb')
+    pigz = shutil.which('pigz')
     try:
         with output:
-            with gzip.GzipFile(filename='', fileobj=output, mode='wb', compresslevel=1, mtime=0) as compressed:
-                with tarfile.open(fileobj=compressed, mode='w|') as bundle:
-                    for name in files:
-                        bundle.add(source/name, arcname=name, recursive=False)
+            if pigz:
+                threads = str(min(4, max(1, os.cpu_count() or 1)))
+                with subprocess.Popen([pigz, '-1', '-n', '-p', threads],
+                                      stdin=subprocess.PIPE, stdout=output) as comp:
+                    with tarfile.open(fileobj=comp.stdin, mode='w|') as bundle:
+                        for name in files:
+                            bundle.add(source/name, arcname=name, recursive=False)
+                    comp.stdin.close()
+                    if comp.wait() != 0:
+                        raise RuntimeError('pigz compression failed')
+            else:
+                with gzip.GzipFile(filename='', fileobj=output, mode='wb', compresslevel=1, mtime=0) as compressed:
+                    with tarfile.open(fileobj=compressed, mode='w|') as bundle:
+                        for name in files:
+                            bundle.add(source/name, arcname=name, recursive=False)
         # Verify decompressed bytes; a successful write alone is insufficient
         # when the operator asks to delete the much larger raw directory.
         actual = {}
-        with tarfile.open(temporary, 'r:gz') as bundle:
-            for member in bundle:
-                if not member.isfile() or member.name in actual:
-                    raise ValueError('Unexpected archive member')
-                with bundle.extractfile(member) as stream:
-                    actual[member.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if pigz:
+            with subprocess.Popen([pigz, '-dc', str(temporary)], stdout=subprocess.PIPE) as dec:
+                with tarfile.open(fileobj=dec.stdout, mode='r|') as bundle:
+                    for member in bundle:
+                        if not member.isfile() or member.name in actual:
+                            raise ValueError('Unexpected archive member')
+                        with bundle.extractfile(member) as stream:
+                            actual[member.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+                if dec.wait() != 0:
+                    raise RuntimeError('pigz verification failed')
+        else:
+            with tarfile.open(temporary, 'r:gz') as bundle:
+                for member in bundle:
+                    if not member.isfile() or member.name in actual:
+                        raise ValueError('Unexpected archive member')
+                    with bundle.extractfile(member) as stream:
+                        actual[member.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
         if actual != files or inventory(source) != files:
             raise ValueError('Trajectory changed during archival; raw data retained')
         registration = json.loads((source/'registration.json').read_text())

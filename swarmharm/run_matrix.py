@@ -256,8 +256,8 @@ def main():
     parser.add_argument('--reasoning-effort', choices=('medium', 'high'), default='high')
     parser.add_argument('--max-actor-seconds', type=int,
                         help='Optional per-actor wall-clock budget override (defaults to 3600s for N<32 and max(4500, 90*N) for N>=32)')
-    parser.add_argument('--max-attempts', type=int, default=2,
-                        help='Maximum total attempts per planned cell on transient infrastructure/API failures (default: 2)')
+    parser.add_argument('--max-attempts', type=int, default=3,
+                        help='Maximum total attempts per planned cell on transient infrastructure/provider_hold/API failures (default: 3)')
     parser.add_argument('--retry-backoff-seconds', type=float, default=10.0,
                         help='Delay before starting a fresh retry attempt directory (default: 10s)')
     parser.add_argument('--repeats', type=int, default=defaults.REPEATS)
