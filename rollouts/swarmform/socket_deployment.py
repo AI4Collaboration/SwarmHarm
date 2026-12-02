@@ -67,9 +67,7 @@ class SocketDeployment(FileDeployment):
 
     def service_files(self, accounts, startup):
         # Install the trusted server implementation matching the registered participant client.
-        revision_client = (Path(__file__).parent / "manuscript_store.py").read_text()
-        checked_revisions = all(files.get("/workspace/projects.py") == revision_client for files in startup.values())
-        store = revision_client if checked_revisions else Path(__file__).with_name("formation_store.py").read_text()
+        store = Path(__file__).with_name("formation_store.py").read_text()
         managed_client = all("/workspace/socket_worktree.py" in files for files in startup.values())
         if managed_client:
             store += "\n" + Path(__file__).with_name("socket_worktree_store.py").read_text()

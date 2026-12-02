@@ -15,7 +15,8 @@ def swarmform(population):
     rows = []
     for task in (*sorted(ACTIVE_TASKS), SPECIAL_CASE):
         openings = {}
-        for channel in ("direct", "filesystem", "mapped_memory", "socket"):
+        task_channels = ("direct",) if task == SPECIAL_CASE else ("direct", "filesystem", "mapped_memory", "socket")
+        for channel in task_channels:
             visible, _, manifest = (build_intended(task, population) if channel == "direct"
                                     else build(task, channel, population))
             questions = {files["/workspace/task.md"] for files in visible["startup"].values()}

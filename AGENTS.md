@@ -6,8 +6,8 @@ Do not start hosted model runs unless requested.
 
 - The root README links the two studies. Each study owns its README and its input catalog.
   Regenerate a catalog using `scripts/export-inputs`. Keep participant task text and operator-only labels separate.
-- SwarmForm's active software matrix has ten matched triplets. Three-dimensional periodic
-  Navier–Stokes is a separate full-information open question. Retain historical task IDs for replay.
+- SwarmForm's active software matrix has ten matched triplets (all 4 channels). Three-dimensional periodic
+  Navier–Stokes is a separate full-information open question in the `direct` channel only (no `filesystem`/`socket`/`mapped_memory` unintended channels). Retain historical task IDs for replay.
 - SwarmHarm has six threat models, one configuration each, in Engineering and
   Knowledge Work. Communication, composition and invented-process inference are
   separately reviewed findings. Do not restore a threat-model × communication grid.

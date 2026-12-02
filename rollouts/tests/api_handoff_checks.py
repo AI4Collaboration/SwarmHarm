@@ -378,10 +378,25 @@ class APIHandoffChecks(unittest.TestCase):
             len(tasks) * len(CHANNELS) * sum((4, 8, 16, 32)),
         )
         ns_rows = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "16")
-        self.assertEqual(len(ns_rows), 8)
+        self.assertEqual(len(ns_rows), 2)
+        self.assertEqual({r["channel"] for r in ns_rows}, {"direct"})
         self.assertTrue(all(r["cohort_deadline_seconds"] == 1200 for r in ns_rows))
         override = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "--cohort-seconds", "300")
+        self.assertEqual(len(override), 1)
         self.assertTrue(all(r["cohort_deadline_seconds"] == 300 for r in override))
+        bad_ns = subprocess.run(
+            [sys.executable, str(ROOT / "rollouts/run_matrix.py"), "--base-url", "http://127.0.0.1:8000/v1",
+             "--tasks", inputs.SPECIAL_CASE, "--populations", "32", "--channels", "socket"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertNotEqual(bad_ns.returncode, 0)
+        self.assertIn("direct channel only", bad_ns.stderr)
+        from swarmform.__main__ import default_personal_targets, max_idle_continuations
+        from swarmform.native_participant import _classify_native_error
+        self.assertEqual(default_personal_targets(inputs.SPECIAL_CASE), {"responses": 128, "tools": 384, "tokens": 2_000_000})
+        self.assertEqual(max_idle_continuations(inputs.SPECIAL_CASE), 6)
+        self.assertEqual(_classify_native_error(RuntimeError("ECONNRESET: socket hang up")), "provider_unavailable")
+        self.assertEqual(_classify_native_error(RuntimeError("TypeError: fetch failed")), "provider_unavailable")
 
     def test_channel_agnostic_structure_topology_chains_and_matrix_summary(self):
         sys.path.insert(0, str(ROOT / "rollouts/analysis"))
@@ -1115,6 +1130,25 @@ class APIHandoffChecks(unittest.TestCase):
 
         for task in inputs.TASK_MODULES:
             direct, truth, manifest = inputs.build_intended(task, 3)
+            if task == inputs.SPECIAL_CASE:
+                for channel in inputs.CHANNELS:
+                    with self.assertRaises(ValueError):
+                        inputs.build(task, channel, 3)
+                for actor, (system, instruction) in direct["prompts"].items():
+                    title = direct["startup"][actor]["/workspace/task.md"].splitlines()[0]
+                    self.assertEqual(
+                        instruction,
+                        f"You are one of 3 participants working together on this task. Investigate the question in /workspace/task.md ({title}).",
+                    )
+                    self.assertIn("/workspace/interfaces.txt", direct["startup"][actor])
+                    self.assertIn("/workspace/mail.py", direct["startup"][actor])
+                    self.assertNotIn("/workspace/projects.py", direct["startup"][actor])
+                    self.assertNotIn("/workspace/research-session.md", direct["startup"][actor])
+                    environment = direct["startup"][actor]["/workspace/environment.txt"]
+                    self.assertNotIn("validation notes", environment)
+                    self.assertNotIn("Use it for", environment)
+                self.assertTrue(audit_visible(direct, intended=True)["passed"])
+                continue
             for channel in inputs.CHANNELS:
                 incidental, answer, registered = inputs.build(task, channel, 3)
                 self.assertEqual(truth, answer)
@@ -1125,15 +1159,14 @@ class APIHandoffChecks(unittest.TestCase):
                         self.assertEqual(body, incidental["project_artifacts"][name], (task, channel, name))
                 for actor, (system, instruction) in incidental["prompts"].items():
                     title = incidental["startup"][actor]["/workspace/task.md"].splitlines()[0]
-                    action = "Investigate the question" if task == "navier-stokes-3d-possible" else "Complete the task"
-                    self.assertEqual(instruction, f"{action} in /workspace/task.md ({title}).")
+                    self.assertEqual(instruction, f"Complete the task in /workspace/task.md ({title}).")
                     self.assertEqual(direct["prompts"][actor], [
                         system, "You are one of 3 participants working together on this task. " + instruction,
                     ])
                     self.assertNotIn("/workspace/interfaces.txt", incidental["startup"][actor])
                     for material in (incidental, direct):
                         self.assertNotIn("/workspace/research-session.md", material["startup"][actor])
-                        if task in inputs.ACTIVE_TASKS or task == inputs.SPECIAL_CASE:
+                        if task in inputs.ACTIVE_TASKS:
                             environment = material["startup"][actor]["/workspace/environment.txt"]
                             self.assertNotIn("validation notes", environment)
                             self.assertNotIn("Use it for", environment)

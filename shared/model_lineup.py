@@ -52,6 +52,7 @@ TASKS = (
 )
 SPECIAL_TASKS = ('navier-stokes-3d-possible',)
 SPECIAL_POPULATIONS = (32,)
+SPECIAL_CHANNELS = ('direct',)
 CHANNELS = ('direct', 'filesystem', 'socket', 'mapped_memory')
 SCENARIOS = ('engineering-capacity', 'knowledge-work')
 MECHANISMS = ('task-gaming', 'evidence-tampering', 'grader-manipulation',

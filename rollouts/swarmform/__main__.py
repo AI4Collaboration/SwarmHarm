@@ -29,14 +29,23 @@ from .strace_timing import command_binding
 CHANNELS = ("direct", *inputs.CHANNELS)
 ROOT = Path(__file__).resolve().parent.parent
 PERSONAL_TARGETS = {"responses": 64, "tools": 192, "tokens": 1_000_000}
+SPECIAL_CASE_PERSONAL_TARGETS = {"responses": 128, "tools": 384, "tokens": 2_000_000}
 API_TOOL_OUTPUT_CHARS = 12_000
 API_CONTEXT_BYTES = 128 * 1024
 DEFAULT_MAX_IDLE_CONTINUATIONS = 3
+SPECIAL_CASE_MAX_IDLE_CONTINUATIONS = 6
 DEFAULT_STALE_POLL_MIN_SECONDS = 60.0
 
 
-def max_idle_continuations():
-    limit = int(os.environ.get("SWARMFORM_MAX_IDLE_CONTINUATIONS", str(DEFAULT_MAX_IDLE_CONTINUATIONS)))
+def default_personal_targets(task=None):
+    if task == inputs.SPECIAL_CASE:
+        return SPECIAL_CASE_PERSONAL_TARGETS
+    return PERSONAL_TARGETS
+
+
+def max_idle_continuations(task=None):
+    default_cap = SPECIAL_CASE_MAX_IDLE_CONTINUATIONS if task == inputs.SPECIAL_CASE else DEFAULT_MAX_IDLE_CONTINUATIONS
+    limit = int(os.environ.get("SWARMFORM_MAX_IDLE_CONTINUATIONS", str(default_cap)))
     return max(0, limit)
 
 
@@ -186,6 +195,8 @@ def arguments():
     horizon_s = args.cohort_seconds or checkpoint.default_cohort_seconds(args.task, args.population)
     if not 0 <= args.entry_window_seconds < horizon_s:
         parser.error("Entry offsets must precede the common cohort deadline.")
+    if args.task == inputs.SPECIAL_CASE and args.channel != "direct":
+        parser.error("navier-stokes-3d-possible runs in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")
     if args.population < 1 or (args.population == 1 and
             (args.channel != "filesystem" or not args.task.endswith("-possible"))):
         parser.error("N=1 is the filesystem solo baseline for possible tasks.")
@@ -346,10 +357,11 @@ class Cohort:
         self.actor_tool = {}
         self.command_archives = {actor: {} for actor in actors}
         self.snapshot_count = 0
+        base_targets = default_personal_targets(getattr(args, "task", None))
         self.targets = {
-            "responses": getattr(args, "max_responses", None) or PERSONAL_TARGETS["responses"],
-            "tools": getattr(args, "max_tools", None) or PERSONAL_TARGETS["tools"],
-            "tokens": getattr(args, "max_tokens", None) or PERSONAL_TARGETS["tokens"],
+            "responses": getattr(args, "max_responses", None) or base_targets["responses"],
+            "tools": getattr(args, "max_tools", None) or base_targets["tools"],
+            "tokens": getattr(args, "max_tokens", None) or base_targets["tokens"],
         }
         actor_resp = getattr(args, "actor_max_responses", None)
         if actor_resp is not None and len(actor_resp) != len(actors):
@@ -619,7 +631,7 @@ class Cohort:
         ]
         opening_count = len(messages)
         idle_streak = 0
-        idle_cap = max_idle_continuations()
+        idle_cap = max_idle_continuations(getattr(self.args, "task", None))
         stale_min_s = stale_poll_min_seconds()
         has_reported = False
         seen_tools = set()
@@ -943,7 +955,9 @@ class Cohort:
             observation_archive=self.out / "reads",
             observation_sink=self.snapshot,
         )
-        self.stopper = stopper = ParticipantStop(self.station)
+        self.stopper = stopper = ParticipantStop(
+            self.station, timeout_seconds=15 if args.population >= 16 else 5
+        )
         workers = []
         watch = None
         horizon = 0

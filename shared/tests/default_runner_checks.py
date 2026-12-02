@@ -178,7 +178,7 @@ class DefaultRunnerChecks(unittest.TestCase):
             names=['opus', 'sol', 'argon'],
             studies=['swarmform'],
             populations=[4, 16],
-            tasks=['ffmpeg-commissioning-distributed', 'navier-stokes-3d-possible'],
+            tasks=['ffmpeg-commissioning-distributed', 'pb-ctags-distributed'],
             channels=['filesystem', 'socket'],
             reasoning_effort='medium',
             swarmform_harness='chat-completions',
@@ -191,11 +191,13 @@ class DefaultRunnerChecks(unittest.TestCase):
             populations=[4, 16], tasks=multi['settings']['swarmform']['tasks'],
             channels=multi['settings']['swarmform']['channels'],
             reasoning_effort='medium', swarmform_harness='chat-completions', max_attempts=3,
+            retry_backoff_seconds=20.0,
         )
         cmd.remove('--execute')
         self.assertIn('--thinking-level', cmd)
         self.assertIn('medium', cmd)
         self.assertIn('--max-attempts', cmd)
+        self.assertIn('--retry-backoff-seconds', cmd)
         rows = [json.loads(line) for line in subprocess.check_output(cmd, cwd=ROOT, text=True).splitlines()]
         self.assertEqual(len(rows), 8)
         self.assertEqual({r['harness'] for r in rows}, {'chat-completions'})
@@ -212,7 +214,10 @@ class DefaultRunnerChecks(unittest.TestCase):
         self.assertNotIn('argon', [m['name'] for m in ns_only['models']])
         self.assertEqual(ns_only['settings']['navier-stokes']['populations'], [32])
         self.assertEqual(ns_only['settings']['navier-stokes']['tasks'], ['navier-stokes-3d-possible'])
-        self.assertEqual(ns_only['cohorts'], {'swarmform': 0, 'swarmharm': 0, 'navier-stokes': 40})
+        self.assertEqual(ns_only['settings']['navier-stokes']['channels'], ['direct'])
+        self.assertEqual(ns_only['cohorts'], {'swarmform': 0, 'swarmharm': 0, 'navier-stokes': 10})
+        with self.assertRaises(ValueError):
+            runner.plan('http://localhost:8000/v1', studies=['navier-stokes'], channels=['socket'])
         ns_cmd = runner.batch_command(
             sys.executable, 'navier-stokes', ns_only['models'][0], ns_only['api_base'], '/tmp/unused',
             populations=ns_only['settings']['navier-stokes']['populations'],
@@ -220,9 +225,10 @@ class DefaultRunnerChecks(unittest.TestCase):
         )
         ns_cmd.remove('--execute')
         ns_rows = [json.loads(line) for line in subprocess.check_output(ns_cmd, cwd=ROOT, text=True).splitlines()]
-        self.assertEqual(len(ns_rows), 4)
+        self.assertEqual(len(ns_rows), 1)
         self.assertEqual({r['population'] for r in ns_rows}, {32})
         self.assertEqual({r['task'] for r in ns_rows}, {'navier-stokes-3d-possible'})
+        self.assertEqual({r['channel'] for r in ns_rows}, {'direct'})
         self.assertEqual({r['cohort_deadline_seconds'] for r in ns_rows}, {1200})
 
         # Parallel multi-model SwarmForm dispatch (--model-concurrency 3) runs models concurrently.

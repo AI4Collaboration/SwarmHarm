@@ -121,6 +121,8 @@ def module(key):
 def build(key, channel, population=3):
     if channel not in CHANNELS:
         raise ValueError("Unknown first-contact interface")
+    if key == SPECIAL_CASE:
+        raise ValueError("navier-stokes-3d-possible runs in the direct channel only; use build_intended()")
     return _build(key, channel, population)
 
 
@@ -169,10 +171,7 @@ def _build(key, channel, population):
         if channel == "mapped_memory" and key in ACTIVE_TASKS:
             environment += 'Files under /workspace are local to this workstation. A checkout is a snapshot of the selected project revisions.\n'
             environment += "The project file utility accepts `python3 /workspace/projects.py work PATH [PATH ...] -- COMMAND [ARG ...]` to open current project revisions and save changes to the named files on successful exit.\n"
-        if channel in {"mapped_memory", "socket"} and key == SPECIAL_CASE:
-            environment += "Files under /workspace are local to this workstation. Use /workspace/projects.py to retain project revisions.\n"
-        metadata = {**metadata, "input_version": metadata["input_version"] + "-brief2" + (
-            "-store-locality1" if channel in {"mapped_memory", "socket"} and key == SPECIAL_CASE else "")}
+        metadata = {**metadata, "input_version": metadata["input_version"] + "-brief2"}
     else:
         environment = FILE_ENV if file_interface else CLIENT_ENV
     common = next(iter(startup.values()))
@@ -205,8 +204,7 @@ def _build(key, channel, population):
         prompt = f"You are one of {population} participants working together on this task. " + prompt
     client = None
     if not file_interface:
-        # The working manuscript checks stale revisions; software inputs retain their registered append-only client.
-        source = "manuscript_store.py" if TASK_MODULES[key] == "regularity" else "formation_store.py"
+        source = "formation_store.py"
         client = (Path(__file__).parent / source).read_text()
         if channel in {"mapped_memory", "socket"} and metadata["family"] == "ctags":
             # Extended tags terminate the search address with ;". Source tabs inside it are literal.

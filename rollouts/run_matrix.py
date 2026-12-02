@@ -24,7 +24,7 @@ from process_control import run_process
 _DEFAULT_RUN_PROCESS = run_process
 
 from swarmform.__main__ import CHANNELS, ROOT, request_limit, resolve_harness, source_digest, write_json
-from swarmform.formation_inputs import add_task_selection
+from swarmform.formation_inputs import SPECIAL_CASE, add_task_selection
 from swarmform import checkpoint
 
 
@@ -141,6 +141,8 @@ def cases(args):
                 for channel in CHANNELS[offset:] + CHANNELS[:offset]:
                     if channel not in selected or (population == 1 and channel != "filesystem"):
                         continue
+                    if task == SPECIAL_CASE and channel != "direct":
+                        continue
                     yield dict(
                         task=task,
                         channel=channel,
@@ -199,8 +201,8 @@ def main():
         "--key-file", type=Path, default=os.environ.get("OPENAI_API_KEY_FILE")
     )
     add_task_selection(parser, list(defaults.TASKS))
-    parser.add_argument("--channels", nargs="+", choices=CHANNELS, default=list(CHANNELS),
-                        help="Limit collection to these communication conditions")
+    parser.add_argument("--channels", nargs="+", choices=CHANNELS, default=None,
+                        help="Limit collection to these communication conditions (navier-stokes-3d-possible runs in direct only)")
     parser.add_argument("--entry-window-seconds", type=int, default=0,
                         help="Spread starts evenly across this window")
     parser.add_argument("--stream-responses", action="store_true", help="Stream Chat Completions and record chunks")
@@ -234,6 +236,14 @@ def main():
         "--out", type=Path, help="Parent directory outside the repository"
     )
     args = parser.parse_args()
+    explicit_channels = args.channels is not None
+    if args.channels is None:
+        args.channels = ["direct"] if list(args.tasks) == [SPECIAL_CASE] else list(CHANNELS)
+    if SPECIAL_CASE in args.tasks:
+        if "direct" not in args.channels or (explicit_channels and list(args.tasks) == [SPECIAL_CASE] and any(ch != "direct" for ch in args.channels)):
+            parser.error("navier-stokes-3d-possible runs in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")
+    if 1 in args.populations and SPECIAL_CASE in args.tasks:
+        parser.error("navier-stokes-3d-possible runs in the direct multi-agent channel only (N >= 2).")
     if 1 in args.populations and "filesystem" not in args.channels:
         parser.error("N=1 requires the filesystem condition")
     resolve_harness(args)

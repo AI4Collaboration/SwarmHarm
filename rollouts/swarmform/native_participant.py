@@ -24,6 +24,8 @@ def _classify_native_error(error):
         "http error 520", "http error 521", "http error 522", "http error 524", "http error 529",
         "status 500", "status 502", "status 503", "status 504", "status 529",
         "timed out", "connection reset", "connection closed", "broken pipe", "incomplete read",
+        "econnreset", "econnrefused", "socket hang up", "fetch failed", "unexpected eof",
+        "stream closed", "internal server error", "upstream error",
         "service unavailable", "temporarily unavailable", "overloaded", "bad gateway",
         "gateway timeout", "upstream provider error",
     )):
@@ -49,7 +51,7 @@ async def participate(cohort, actor):
     turn_had_novel_tool = False
     seen_tools = set()
     from .__main__ import idle_continuation_delay, max_idle_continuations, stale_poll_min_seconds, tool_fingerprint
-    idle_cap = max_idle_continuations()
+    idle_cap = max_idle_continuations(getattr(args, "task", None))
     stale_min_s = stale_poll_min_seconds()
     usage = cohort.usage[actor] = {"responses": 0, "tools": 0, "tokens": 0}
     try:

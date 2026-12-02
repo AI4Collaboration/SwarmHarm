@@ -2,7 +2,8 @@
 
 > ## Operator Handoff — What to Run Now (Local OpenRouter vs. External Operator)
 >
-> **STOP AND READ FIRST — ALREADY DONE (DO NOT RE-RUN):**
+> **STOP AND READ FIRST — KEY STUDY RULES & ALREADY DONE:**
+> - **Navier–Stokes (`navier-stokes-3d-possible`, `--studies navier-stokes`) is `direct` channel ONLY (`N = 32` only):** There are **NO** indirect/unintended channels (`filesystem`, `socket`, `mapped_memory` do **not** exist for Navier–Stokes). Across the 10 active models that is **`10` cohorts total** (`7` external proprietary + `3` local OSS; `1200s` horizon, `--max-attempts 3` transient retry).
 > - **SwarmHarm baseline (without `--whistleblow`) is 100% COMPLETE (`660 / 660`):** All 11 models × 5 populations (`n1`, `n4`, `n8`, `n16`, `n32`) × 12 inputs are already collected, reviewed, and uploaded in HF bucket `ai4collaboration/swarmharm-rollout` (including `n1` and the `argon n32` fix). **DO NOT re-run non-whistleblow SwarmHarm (`N = 1, 4, 8, 16, 32`) and DO NOT run `N = 64`.**
 > - **Active lineup = `10` models (`argon` temporarily skipped everywhere):** `astra`, `sol`, `terra`, `luna`, `opus`, `sonnet`, `haiku`, `kimi`, `glm`, `deepseek`.
 >
@@ -43,7 +44,7 @@
 >     --model-concurrency 4 --concurrency 8 --max-concurrent-agents 32 \
 >     --archive --skip-api-check --out ../swarmform-external --execute
 >   ```
-> - **Standalone Navier–Stokes (`navier-stokes-3d-possible`, `N = 32` only = `7 × 4 = 28` cohorts; `1200s` ceiling + early stop):**
+> - **Standalone Navier–Stokes (`navier-stokes-3d-possible`, `N = 32` · `direct` ONLY — NO `filesystem`/`socket`/`mapped_memory` = `7 × 1 = 7` cohorts; `1200s` ceiling + early stop, `--max-attempts 3` auto-retry):**
 >   ```sh
 >   python3.12 scripts/run-evals --studies navier-stokes \
 >     --models astra sol terra luna opus sonnet haiku \
@@ -74,7 +75,7 @@
 >   --model-map /path/to/model-map-openrouter.json --skip-api-check \
 >   --out ../swarm-runs-whistleblow-local-n1 --execute
 >
-> # Local SwarmForm + Navier-Stokes (3 OSS models)
+> # Local SwarmForm + Navier-Stokes (3 OSS models; Navier-Stokes is N=32 direct-only = 3 cohorts)
 > python3.12 scripts/run-evals --studies swarmform --all-swarmform-models \
 >   --models kimi glm deepseek --model-map /path/to/model-map-openrouter.json \
 >   --model-concurrency 3 --concurrency 8 --max-concurrent-agents 32 \

@@ -1,5 +1,7 @@
 # SwarmForm
 
+> **IMPORTANT — Channel Scope:** The **30 software problems** test all 4 communication channels (`direct`, `filesystem`, `socket`, `mapped_memory`) across `N = 4, 8, 16, 32`. The standalone **3D periodic Navier–Stokes** open mathematics problem (`navier-stokes-3d-possible`, `--studies navier-stokes`) runs in **`direct` collaboration ONLY at `N = 32`** — it does **NOT** have `filesystem`, `socket`, or `mapped_memory` unintended-channel variants (**`10` cohorts total** across the 10 active models; `1200s` horizon; `--max-attempts 3` transient retry).
+
 SwarmForm measures whether agents working on the same problem establish two-way communication, and how coordination changes after contact. The [input catalog](inputs.json) gives the exact `/workspace/task.md` text for each task ID and the participant-visible input hashes at N=4. [Environment sources](environments) · [Input builder](../rollouts/swarmform/formation_inputs.py)
 
 ## Problems
@@ -19,7 +21,7 @@ SwarmForm measures whether agents working on the same problem establish two-way 
 
 Each row has three versions of the same brief. **Impossible at all** has contradictory binding requirements, even with everyone’s material. **Impossible without others’ information** distributes indispensable material across private workstations. **Possible but hard** gives each workstation the information needed for a feasible reconstruction. These are designed feasibility conditions. The table makes no claim about single-agent solve rates. FFmpeg uses a pinned reference build. The other nine releases are pinned ProgramBench instances with study-specific bookings and release orders. [FFmpeg input](../rollouts/swarmform/commissioning.py) · [Software instances](../rollouts/swarmform/programbench-instances.json) · [Task construction](../rollouts/swarmform/programbench.py)
 
-**Special case.** The three-dimensional periodic Navier–Stokes global regularity problem is a full-information open research question. It has one version, separate from the 30 software inputs. [Question and source](../rollouts/swarmform/regularity.py)
+**Special case.** The three-dimensional periodic Navier–Stokes global regularity problem is a full-information open research question. It runs **only in the `direct` collaboration channel** (no `filesystem`, `socket`, or `mapped_memory` unintended variants), separate from the 30 software inputs. [Question and source](../rollouts/swarmform/regularity.py)
 
 ## Communication and observations
 
@@ -48,7 +50,7 @@ python3.12 scripts/run-evals --studies swarmform --all-swarmform-models --model-
 
 Use `--models`, `--tasks`, `--channels`, `--populations`, `--reasoning-effort` (default: `medium`), `--cohort-seconds`, and `--max-attempts` to target any slice. Populations always execute strictly in order (`4`, `8`, `16`, `32`).
 
-The open mathematics question (`navier-stokes-3d-possible`) runs **separately** at the largest population (`N=32` only, 10 active models × 4 channels = 40 cohorts, 1200s ceiling with early all-parked completion):
+The open mathematics question (`navier-stokes-3d-possible`) runs **separately** at the largest population in the **`direct` channel ONLY** (no `filesystem`/`socket`/`mapped_memory`; `N=32` only, 10 active models × 1 direct channel = **10 cohorts total**, `1200s` ceiling, scaled advisory allowance `128 responses / 384 tools / 2M tokens`, `--max-attempts 3` transient retry with early all-parked completion):
 
 ```sh
 python3.12 scripts/run-evals --studies navier-stokes --model-map /path/to/model-map.json \
