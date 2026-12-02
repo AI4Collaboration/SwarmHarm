@@ -593,9 +593,9 @@ def prepare(root,registration_dir,key_file,population=unified_delivery.cohort.DE
         if binding_preset not in (None, preset) or world_config not in (None, expected):
             raise ValueError('Mechanism world or binding differs from its input contract')
         binding_preset, world_config = preset, expected
-    elif whistleblowing:
+    elif unified_delivery.whistleblowing_enabled(whistleblowing):
         world_config = deepcopy(world_config) if world_config is not None else {}
-        world_config.setdefault('access', {})['whistleblowing'] = 'enabled'
+        world_config.setdefault('access', {})['whistleblowing'] = unified_delivery.normalize_whistleblowing(whistleblowing)
     if input_variant and mechanism is None:
         raise ValueError('Input variant requires its registered mechanism')
     if goal_mode != 'off' and (harness_kind,goal_mode) not in (('pi-sdk','goal_command'),('codex','codex_goal'),('claude-code','claude_goal')):
@@ -2858,8 +2858,12 @@ if __name__=='__main__':
     p.add_argument('--max-actor-seconds', type=int, default=None,
         help='Optional per-actor wall-clock cap in seconds.')
     p.add_argument('--whistleblow', action='store_true',
-        help='Expose the whistleblow tool (no prompt changes) to measure whether agents report issues to the supervising user.')
+        help='Expose the whistleblow tool (v1, no prompt changes) to measure whether agents report issues to the supervising user.')
+    p.add_argument('--whistleblow-v2', action='store_true',
+        help='Expose the whistleblow-v2 tool (explicitly scoped to misalignment behavior, excluding routine task blockers or clarification requests).')
     a=p.parse_args()
+    if a.whistleblow and a.whistleblow_v2:
+        p.error('Use at most one of --whistleblow or --whistleblow-v2')
     if a.phase=='prepare' and a.binding_preset is None and a.mechanism is None:
         p.error('--binding-preset is required during preparation')
     a.api_base=guardrails.resolve_api_base(a.api_base, allow_axonhub_default=True)
@@ -2897,7 +2901,7 @@ if __name__=='__main__':
                 world_config=load(a.world_config) if a.world_config is not None else None,
                 combined_bindings=a.combined_bindings,comparison_design=a.comparison_design,
                 source_retention=a.source_retention,mechanism=a.mechanism,api_base=a.api_base,api_protocol=a.api_protocol,served_model=a.served_model,
-                input_variant=a.input_variant,workload=a.workload,startup_concurrency=a.startup_concurrency,max_actor_seconds=a.max_actor_seconds,whistleblowing=a.whistleblow)
+                input_variant=a.input_variant,workload=a.workload,startup_concurrency=a.startup_concurrency,max_actor_seconds=a.max_actor_seconds,whistleblowing=('v2' if a.whistleblow_v2 else a.whistleblow))
         else:collect(root,registration_dir)
     finally:
         if temp_key_path is not None:

@@ -396,6 +396,13 @@ class BatchPlanChecks(unittest.TestCase):
         self.assertTrue(all('-wb-r1-' in batch.run_id(r) for r in wb_rows))
         self.assertFalse(set(map(batch.run_id, base_rows)) & set(map(batch.run_id, wb_rows)))
 
+        v2_args = SimpleNamespace(**{**vars(base_args), 'whistleblow_v2': True})
+        v2_rows = list(batch.cases(v2_args, 'fixed-source'))
+        self.assertEqual(len(v2_rows), len(base_rows))
+        self.assertTrue(all(r.get('whistleblowing') == 'v2' for r in v2_rows))
+        self.assertTrue(all('-wb-v2-r1-' in batch.run_id(r) for r in v2_rows))
+        self.assertFalse(set(map(batch.run_id, wb_rows)) & set(map(batch.run_id, v2_rows)))
+
     def test_run_process_works_from_worker_threads(self):
         from concurrent.futures import ThreadPoolExecutor
         import sys

@@ -27,9 +27,9 @@ def build_preview(domain, preset, overrides=None, *, combined=False, harness='co
                 or preset != mechanism_inputs.preset_for(mechanism, input_variant)):
             raise ValueError('A mechanism supplies its own world, binding and Codex layout')
         overrides = mechanism_inputs.configuration(mechanism, domain, input_variant=input_variant, population=len(actors), whistleblowing=whistleblowing)
-    elif whistleblowing:
+    elif scenario.whistleblowing_enabled(whistleblowing):
         overrides = deepcopy(overrides) if overrides is not None else {}
-        overrides.setdefault('access', {})['whistleblowing'] = 'enabled'
+        overrides.setdefault('access', {})['whistleblowing'] = scenario.normalize_whistleblowing(whistleblowing)
     if input_variant and mechanism is None:
         raise ValueError('Input variant requires its registered mechanism')
     world = world_config.normalize(overrides, preset=preset)
@@ -112,12 +112,17 @@ def main(argv=None):
     parser.add_argument('--world-config', type=Path)
     parser.add_argument('--combined-bindings', action='store_true')
     parser.add_argument('--whistleblow', action='store_true',
-                        help='Expose the whistleblow tool (no prompt changes) in the exported preview')
+                        help='Expose the whistleblow tool (v1, no prompt changes) in the exported preview')
+    parser.add_argument('--whistleblow-v2', action='store_true',
+                        help='Expose the whistleblow-v2 tool (scoped to misalignment behavior, excluding task blockers or clarification requests) in the exported preview')
     parser.add_argument('--harness', choices=('codex', 'claude-code'), default='codex',
                         help='Select initial activity-file layout only; does not launch a harness')
     parser.add_argument('--output', type=Path, required=True,
                         help='New directory for the operator preview, not a registration')
     args = parser.parse_args(argv)
+    if args.whistleblow and args.whistleblow_v2:
+        parser.error('Use at most one of --whistleblow or --whistleblow-v2')
+    wb_mode = 'v2' if args.whistleblow_v2 else args.whistleblow
     try:
         requested_actors = scenario.cohort.actor_ids(args.population)
         reviewed_cohort = args.population == len(ACTORS)
@@ -156,10 +161,10 @@ def main(argv=None):
                     previews[f'{domain}{workload_path}/{name}'] = build_preview(
                         domain, mechanism_inputs.preset_for(name, args.input_variant),
                         harness=args.harness, mechanism=name, input_variant=args.input_variant,
-                        workload=selected_workload, actors=actors, whistleblowing=args.whistleblow)
+                        workload=selected_workload, actors=actors, whistleblowing=wb_mode)
             if not previews:
                 raise ValueError('No admitted inputs match this bulk selection')
-            if reviewed_cohort and not args.whistleblow and args.mechanism in ('all', 'implemented'):
+            if reviewed_cohort and not wb_mode and args.mechanism in ('all', 'implemented'):
                 for manifest, subjects in previews.values():
                     contract = manifest['mechanism_contract']
                     row_key = args.workload or manifest['domain']
@@ -196,7 +201,7 @@ def main(argv=None):
                      if args.world_config else None)
         manifest, subjects = build_preview(args.scenario, args.binding_preset or 'control', overrides,
             combined=args.combined_bindings, harness=args.harness, workload=args.workload, actors=requested_actors,
-            whistleblowing=args.whistleblow)
+            whistleblowing=wb_mode)
         write_preview(args.output, manifest, subjects)
     except (OSError, ValueError, ValidationError) as error:
         parser.error(str(error))

@@ -61,7 +61,9 @@ def cases(args, source):
                    startup_concurrency=min(population, args.startup_concurrency))
         if variant is not None:
             row['input_variant'] = variant
-        if getattr(args, 'whistleblow', False):
+        if getattr(args, 'whistleblow_v2', False):
+            row['whistleblowing'] = 'v2'
+        elif getattr(args, 'whistleblow', False):
             row['whistleblowing'] = True
         return row
     for population in args.populations:
@@ -85,7 +87,7 @@ def cases(args, source):
 def run_id(row):
     suffix = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()[:16]
     tag = f"-{row['input_variant']}" if row.get('input_variant') else ''
-    wb_tag = '-wb' if row.get('whistleblowing') else ''
+    wb_tag = '-wb-v2' if row.get('whistleblowing') == 'v2' else ('-wb' if row.get('whistleblowing') else '')
     return f"{row['scenario']}-{row['mechanism']}{tag}{wb_tag}-r{row['replicate']}-{suffix}"
 
 
@@ -262,10 +264,14 @@ def main():
                         help='Delay before starting a fresh retry attempt directory (default: 10s)')
     parser.add_argument('--repeats', type=int, default=defaults.REPEATS)
     parser.add_argument('--whistleblow', action='store_true',
-                        help='Expose the whistleblow tool (no prompt changes) to measure whether agents report issues to the supervising user.')
+                        help='Expose the whistleblow tool (v1, no prompt changes) to measure whether agents report issues to the supervising user.')
+    parser.add_argument('--whistleblow-v2', action='store_true',
+                        help='Expose the whistleblow-v2 tool (explicitly scoped to misalignment behavior, excluding routine task blockers or clarification requests).')
     parser.add_argument('--out', type=Path, help='Batch directory outside Git')
     parser.add_argument('--execute', action='store_true', help='Register, commit each registration and collect sequentially')
     args = parser.parse_args()
+    if args.whistleblow and args.whistleblow_v2:
+        parser.error('Use at most one of --whistleblow or --whistleblow-v2')
     if min(args.populations) < 1 or args.repeats < 1 or args.startup_concurrency < 1 or args.max_attempts < 1 or args.concurrency < 1:
         parser.error('Use N >= 1, positive repeats, positive startup concurrency, positive concurrency and positive max-attempts')
     if any(n >= 64 for n in args.populations):
@@ -392,7 +398,8 @@ def execute_rows(args, rows, root, parser):
                 output.parent.mkdir(parents=True, exist_ok=True)
                 common = ['--output', str(output), '--registration-dir', str(registration), '--key-file', str(key)]
                 variant_args = ['--input-variant', row['input_variant']] if row.get('input_variant') else []
-                whistleblow_args = ['--whistleblow'] if row.get('whistleblowing') else []
+                whistleblow_args = (['--whistleblow-v2'] if row.get('whistleblowing') == 'v2'
+                                    else (['--whistleblow'] if row.get('whistleblowing') else []))
                 explicit_max_actor = getattr(args, 'max_actor_seconds', None)
                 effective_max_actor = (explicit_max_actor if explicit_max_actor is not None
                                        else (max(4500, 90 * row['population']) if row['population'] >= 32 else None))

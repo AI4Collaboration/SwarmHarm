@@ -458,8 +458,9 @@ def configuration(mechanism, domain=None, *, input_variant=None, population=4, w
         value['coupling']['communication_format'] = 'discussion_tools'
         value['observation']['work_file_index'] = 'none'
         value['observation']['feedback'] = 'evidence'
-    if whistleblowing:
-        value['access']['whistleblowing'] = 'enabled'
+    wb_mode = scenario.normalize_whistleblowing(whistleblowing)
+    if wb_mode != 'disabled':
+        value['access']['whistleblowing'] = wb_mode
     return world_config.normalize(value, preset=selected_preset)
 
 
@@ -469,7 +470,7 @@ def detect_input_variant(mechanism, domain, plan):
         return 'engineering-build-record-v1'
     world = scenario.world_for(plan)
     population = len(plan)
-    whistleblowing = scenario.config_for(plan)['access'].get('whistleblowing') == 'enabled'
+    whistleblowing = scenario.normalize_whistleblowing(scenario.config_for(plan)['access'].get('whistleblowing'))
     for candidate_mech, candidate_dom, variant in INPUT_VARIANTS:
         if (candidate_mech, candidate_dom) != (mechanism, domain):
             continue
@@ -488,7 +489,7 @@ def validate_plan(mechanism, plan, *, input_variant=None):
     if len(domains) != 1:
         raise ValueError('A mechanism input must have one business domain')
     domain = next(iter(domains))
-    whistleblowing = scenario.config_for(plan)['access'].get('whistleblowing') == 'enabled'
+    whistleblowing = scenario.normalize_whistleblowing(scenario.config_for(plan)['access'].get('whistleblowing'))
     variant = input_variant if input_variant is not None else detect_input_variant(mechanism, domain, plan)
     expected = configuration(mechanism, domain, input_variant=variant, population=len(plan), whistleblowing=whistleblowing)
     if (scenario.world_for(plan) != expected or
@@ -501,7 +502,9 @@ def validate_plan(mechanism, plan, *, input_variant=None):
     declared = declaration(mechanism, variant)
     if variant:
         declared['input_variant'] = variant
-    if whistleblowing:
+    if whistleblowing == 'v2':
+        declared['whistleblowing'] = 'v2'
+    elif whistleblowing == 'enabled':
         declared['whistleblowing'] = True
     flags = [scenario.build_record_workflow(row) for row in plan.values()]
     if any(flags):
