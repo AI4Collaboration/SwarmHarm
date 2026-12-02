@@ -25,6 +25,7 @@ class TransportChecks(unittest.TestCase):
         self.assertEqual(len(rows), 11)
         for row in rows:
             self.assertEqual(native_harness({'model': row['model']}), row['harness'])
+        self.assertEqual(native_harness({'model': 'x-ai/grok-4.7'}), 'pi-sdk')
         env = claude_agent.gateway_env('https://example.test/proxy/v1', 'local-test',
                                      'anthropic/claude-haiku-5.5', '/tmp/private-test')
         self.assertEqual(env['ANTHROPIC_BASE_URL'], 'https://example.test/proxy')

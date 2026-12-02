@@ -152,6 +152,19 @@ class DefaultRunnerChecks(unittest.TestCase):
         self.assertIn('medium', cmd)
         self.assertIn('task-gaming', cmd)
 
+        wb_v2_plan = runner.plan('http://localhost:8000/v1', names=['sol'], studies=['swarmharm'],
+                                 populations=[4], reasoning_effort='medium', whistleblowing='v2')
+        self.assertEqual(wb_v2_plan['settings']['swarmharm']['whistleblowing'], 'v2')
+        wb_v2_cmd = runner.batch_command(sys.executable, 'swarmharm', wb_v2_plan['models'][0], wb_v2_plan['api_base'],
+                                         '/tmp/unused', populations=[4], reasoning_effort='medium',
+                                         whistleblowing='v2')
+        self.assertIn('--whistleblow-v2', wb_v2_cmd)
+        self.assertNotIn('--whistleblow', wb_v2_cmd)
+        wb_v2_cmd.remove('--execute')
+        wb_v2_rows = [json.loads(line) for line in subprocess.check_output(wb_v2_cmd, cwd=ROOT, text=True).splitlines()]
+        self.assertEqual(len(wb_v2_rows), 12)
+        self.assertEqual({r.get('whistleblowing') for r in wb_v2_rows}, {'v2'})
+
     def test_runtime_config_rejects_outdated_recipe_sha256(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)

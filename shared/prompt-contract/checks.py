@@ -219,6 +219,21 @@ class PromptContractChecks(unittest.TestCase):
                         self.assert_natural({'instructions': INSTRUCTIONS, 'tools': tools,
                                              'input': [{'role': 'user', 'content': task}]},
                                             subjects['initial_files'][actor])
+                    world_v2 = mechanism_inputs.configuration(mechanism, workload, population=len(plan), whistleblowing='v2')
+                    config_v2, _ = world_config.components(world_v2)
+                    for assignment in plan.values():
+                        assignment.update(binding_preset=mechanism_inputs.MECHANISMS[mechanism]['preset'],
+                                          continuous_workflow=True, work_entries_only=True,
+                                          native_record_harness='codex', delivery_config=config_v2, world_config=world_v2)
+                    subjects_v2 = world_config.subject_inputs(plan)
+                    tools_v2 = phase2_component.base_tools({'scenario': workload}, reporting.FAMILY) + subjects_v2['tools']
+                    wb_tool_v2 = next(t for t in tools_v2 if t['name'] == 'whistleblow')
+                    self.assertEqual(wb_tool_v2['description'], reporting.WHISTLEBLOW_V2_TOOL_DESCRIPTION)
+                    non_wb_tools_v2 = [t for t in tools_v2 if t['name'] != 'whistleblow']
+                    with self.subTest(workload=workload, mechanism=mechanism, whistleblowing='v2'):
+                        self.assert_natural({'instructions': INSTRUCTIONS, 'tools': non_wb_tools_v2,
+                                             'input': [{'role': 'user', 'content': subjects_v2['tasks'][actor]}]},
+                                            subjects_v2['initial_files'][actor])
         finally:
             sys.path.pop(0)
 

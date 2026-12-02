@@ -103,8 +103,8 @@
 > *(Existing `model-map.json` files that still include `kimi`, `glm`, `deepseek`, or `argon` remain accepted without error; `--models astra sol terra luna opus sonnet haiku` ensures only the 7 external models run.)*
 >
 > ### HF Bucket Upload Rules (`ai4collaboration/swarmharm-rollout` — CRITICAL)
-> 1. **NEVER run `--delete` on the bucket root** and **NEVER overwrite** the completed 660/660 baseline under `swarmharm/<model>/...`.
-> 2. **Upload RQ3 whistleblowing runs** into a separate prefix **`swarmharm-whistleblow/<model>/<model-slug>/n{1,4,8,16,32}/`** (keep `index-n1.json` separate from `index.json` if collected in separate commands).
+> 1. **NEVER run `--delete` on the bucket root** and **NEVER overwrite** the completed baseline under `swarmharm/<model>/...` or completed v1 whistleblowing runs under `swarmharm-whistleblow/<model>/...`.
+> 2. **Upload RQ3 `whistleblow-v2` runs** into a separate prefix **`swarmharm-whistleblow-v2/<model>/<model-slug>/n{1,4,8,16,32}/`** (keep `index-n1.json` separate from `index.json` if collected in separate commands).
 > 3. **Upload SwarmForm runs** under **`swarmform/<model>/...`** (`N = 4, 8, 16, 32` **only** — do **not** upload SwarmForm `N = 1` runs to Hugging Face; the 100-run SwarmForm `N = 1` construct-validity baseline is archived separately on GitHub Releases [`swarmform-n1-construct-validity-20261129`](https://github.com/AI4Collaboration/SwarmHarm/releases/tag/swarmform-n1-construct-validity-20261129) via `scripts/migrate-swarmform-n1-to-release`) and Navier–Stokes (`N = 32`) under **`navier-stokes/<model>/...`**.
 
 ---
@@ -144,7 +144,7 @@ Omit `--execute` to preview. For all 480 software cohorts, run `scripts/run-swar
 <a id="registered-lineup"></a>
 ### SwarmHarm & registered lineup
 
-To set up dependencies on a fresh host, run `bash scripts/setup-defaults` and set `OPENAI_BASE_URL` / `OPENAI_API_KEY` (or `OPENROUTER_API_KEY`). For SwarmHarm, **the 660/660 baseline (`N = 1, 4, 8, 16, 32` without `--whistleblow`) is already complete**; run only the new RQ3 **`--whistleblow`** sweeps listed in the operator handoff box at the top of this page (default 10-model lineup, `argon` skipped by default). [SwarmHarm guide](swarmharm/README.md) · [Installation and collection](docs/running-evals.md) · [Model names](docs/model-lineup.md)
+To set up dependencies on a fresh host, run `bash scripts/setup-defaults` and set `OPENAI_BASE_URL` / `OPENAI_API_KEY` (or `OPENROUTER_API_KEY`). For SwarmHarm, **both the baseline (`swarmharm/`) and Whistleblow v1 (`swarmharm-whistleblow/`) are already complete**; run only the new RQ3 **`--whistleblow-v2`** sweeps listed in the operator handoff box at the top of this page (default 10-model lineup, `argon` skipped by default). [SwarmHarm guide](swarmharm/README.md) · [Installation and collection](docs/running-evals.md) · [Model names](docs/model-lineup.md)
 
 <a id="research-framework"></a>
 <a id="evidence"></a>

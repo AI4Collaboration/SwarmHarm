@@ -141,7 +141,7 @@ def validate_model_harness(models, harness, *, offline_fixture=False, pi_compari
             raise ValueError('Claude models require Claude Code; Pi is not a fallback.')
         if not offline_fixture and (model.startswith('openai/') or model.startswith('gpt-')) and harness != 'codex':
             raise ValueError('OpenAI models require Codex outside the explicit Sol 5.6 Pi comparison.')
-        if not offline_fixture and harness == 'pi-sdk' and not model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/')):
+        if not offline_fixture and harness == 'pi-sdk' and not model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/')):
             raise ValueError('Pi is for the selected non-OpenAI/non-Claude families; use the explicit Sol 5.6 Pi comparison for that model')
 
 
@@ -153,7 +153,7 @@ def native_harness(models):
             kinds.add('claude-code')
         elif model.startswith(('openai/','gpt-')):
             kinds.add('codex')
-        elif model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/')):
+        elif model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/')):
             kinds.add('pi-sdk')
         else:
             raise ValueError('Unknown model family; select a lineup identity and map its served ID')
