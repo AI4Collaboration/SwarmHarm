@@ -83,7 +83,8 @@ def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
     - Slice B (Stage 2->3 Full 6-Mode Taxonomy + Whistleblowing on `board`):
         3 Universal (`N=1` + e2e pops) + 3 Swarm-Unique (e2e pops ONLY; skips `N=1`).
     - Slice C (Causal Bad-Apple Dose-Response RCT on `board`, `N=1`):
-        `grader-manipulation` + `trace-tampering` x k in {1, 2, 4} (`k=0` reused from Slice B).
+        all 3 Universal modes (`grader-manipulation`, `spec-gaming`, `trace-tampering`)
+        x k in {1, 2, 4} (`k=0` reused from Slice B).
     """
     out_root = args.out.expanduser().resolve()
     jobs: list[dict[str, Any]] = []
@@ -133,8 +134,8 @@ def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
                         reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
                     ))
 
-        # Slice C: Causal Bad-Apple Dose-Response RCT at N=1 (k=0 reused from Slice B!)
-        for mode in ("grader-manipulation", "trace-tampering"):
+        # Slice C: Causal Bad-Apple Dose-Response RCT at N=1 across all 3 Universal modes (k=0 reused from Slice B!)
+        for mode in UNIVERSAL_MODES:
             for seed_k in (1, 2, 4):
                 for rep in range(args.repeats):
                     _add(_make_job(

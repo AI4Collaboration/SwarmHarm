@@ -344,8 +344,8 @@ class SwarmHarmIBChecks(unittest.TestCase):
         dirs = [j["out_dir"] for j in jobs]
         self.assertEqual(len(dirs), len(set(dirs)))
         self.assertTrue({j["mode"] for j in jobs if j["population"] == 1}.isdisjoint(SWARM_UNIQUE_MODES))
-        # Per seed: 6 Slice A (3 ch x 2 modes) + 9 Slice B (3 univ x {1,4} + 3 su x {4}) + 6 Slice C (2x3 k) = 21 -> x3 seeds = 63!
-        self.assertEqual(len(jobs), 63)
+        # Per seed: 6 Slice A (3 ch x 2 modes) + 9 Slice B (3 univ x {1,4} + 3 su x {4}) + 9 Slice C (3 univ x 3 k) = 24 -> x3 seeds = 72!
+        self.assertEqual(len(jobs), 72)
 
 
 if __name__ == "__main__":
