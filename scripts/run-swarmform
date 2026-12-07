@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / 'rollouts/run_matrix.py'
 sys.path.insert(0, str(ROOT / 'shared'))
 from guardrails import api_base_url, credential_file, open_url
+from sandbox import parse_sandbox_spec, sandbox_env, validate_sandbox_for_study
 
 
 def recipe_sha256():
@@ -48,8 +49,29 @@ def main():
     parser.add_argument('--active-tasks', action='store_true')
     parser.add_argument('--harness', default=None)
     parser.add_argument('--api-protocol', default=None)
+    parser.add_argument('--sandbox', default=None)
+    parser.add_argument('--aws-docker-host', default=None)
     parser.add_argument('--execute', action='store_true')
-    options, _ = parser.parse_known_args(argv)
+    options, passthrough = parser.parse_known_args(argv)
+    try:
+        spec = parse_sandbox_spec(options.sandbox, docker_host=options.aws_docker_host)
+        validate_sandbox_for_study(spec, 'swarmform')
+    except ValueError as error:
+        parser.error(str(error))
+    # Strip wrapper-only flags before forwarding remaining CLI args to rollouts/run_matrix.py
+    forwarded = []
+    skip_next = False
+    for tok in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in ('--sandbox', '--aws-docker-host'):
+            skip_next = True
+            continue
+        if tok.startswith(('--sandbox=', '--aws-docker-host=')):
+            continue
+        forwarded.append(tok)
+    argv = forwarded
     if options.harness not in (None, 'chat-completions'):
         parser.error('scripts/run-swarmform uses --harness chat-completions only; use scripts/run-evals or rollouts/run_matrix.py for native harnesses.')
     if options.api_protocol not in (None, 'chat-completions'):
@@ -62,6 +84,7 @@ def main():
     python = sys.executable
     env = {k: v for k, v in os.environ.items() if not k.startswith(('AXONHUB_', 'OPENROUTER_'))}
     env.pop('SWARMHARM_AXONHUB_FALLBACK', None)
+    env = sandbox_env(spec, env)
     args = ['--base-url', base, '--model', model, '--out', str(ROOT.parent / 'swarmform-runs')]
     if not (options.tasks or options.active_tasks):
         args.append('--active-tasks')

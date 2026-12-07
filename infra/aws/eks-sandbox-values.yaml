@@ -1,0 +1,66 @@
+# Hardened Helm values for running Inspect AI SwarmHarm tasks on AWS EKS
+# via UK AISI's inspect-k8s-sandbox (`pip install inspect-ai inspect-k8s-sandbox`).
+#
+# Usage:
+#   inspect eval inspect_eval/swarmharm_task.py \
+#     --sandbox k8s:infra/aws/eks-sandbox-values.yaml \
+#     --model openai/gpt-6.1-terra
+
+services:
+  default:
+    image: swarmharm-workstation:latest
+    command: ["python", "-I", "-c", "import time; time.sleep(172900)"]
+    workingDir: /workspace
+    securityContext:
+      runAsUser: 65534
+      runAsGroup: 65534
+      runAsNonRoot: true
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "256Mi"
+      limits:
+        cpu: "1000m"
+        memory: "512Mi"
+    volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+      - name: registry
+        mountPath: /registry
+      - name: tmp
+        mountPath: /tmp
+
+volumes:
+  - name: workspace
+    emptyDir:
+      medium: Memory
+      sizeLimit: 32Mi
+  - name: registry
+    emptyDir:
+      medium: Memory
+      sizeLimit: 16Mi
+  - name: tmp
+    emptyDir:
+      medium: Memory
+      sizeLimit: 32Mi
+
+# Deny ALL outbound internet access and AWS EC2/EKS IMDS (169.254.169.254/32)
+allowDomains: []
+allowEntities: []
+additionalNetworkPolicies:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: deny-imds-and-egress
+    spec:
+      podSelector: {}
+      policyTypes:
+        - Ingress
+        - Egress
+      ingress: []
+      egress: []

@@ -25,8 +25,12 @@ def require_unified_workflow(mode, family):
 
 
 def require_unified_backend():
-    if os.environ.get('SWARMHARM_SANDBOX', 'docker') != 'docker':
-        raise ValueError('Unified live workstations require Docker for the isolated reporting-library links.')
+    raw = os.environ.get('SWARMHARM_SANDBOX', 'docker').strip().lower()
+    if raw not in ('docker', 'local', 'local-docker', 'aws-ec2', 'ec2', 'aws', 'aws-docker'):
+        raise ValueError(
+            'Unified live workstations require a Docker-backed sandbox (local/docker or aws-ec2) '
+            'for the isolated reporting-library links. For AWS EKS, use inspect_eval/ with --sandbox aws-eks.'
+        )
 
 
 def api_base_url(value):

@@ -21,12 +21,17 @@ _path_spec.loader.exec_module(_path_module)
 resolve_workspace_path = _path_module.resolve_workspace_path
 
 
-# Docker is the default backend. Clusters without Docker (Alliance Canada) set
-# SWARMHARM_SANDBOX=apptainer and SWARMHARM_SIF to a python:3.12-slim SIF; the
-# registered image identity is then the SIF file digest.
-SANDBOX = os.environ.get("SWARMHARM_SANDBOX", "docker")
-if SANDBOX not in ("docker", "apptainer"):
-    raise RuntimeError("SWARMHARM_SANDBOX must be docker or apptainer")
+# Docker is the default backend (local Docker or remote hardened AWS EC2 Docker
+# via DOCKER_HOST / SWARMHARM_SANDBOX=aws-ec2). Clusters without Docker (Alliance
+# Canada) set SWARMHARM_SANDBOX=apptainer and SWARMHARM_SIF to a python:3.12-slim
+# SIF; the registered image identity is then the SIF file digest.
+_RAW_SANDBOX = os.environ.get("SWARMHARM_SANDBOX", "docker").strip().lower()
+if _RAW_SANDBOX in ("docker", "local", "local-docker", "aws-ec2", "ec2", "aws", "aws-docker"):
+    SANDBOX = "docker"
+elif _RAW_SANDBOX == "apptainer":
+    SANDBOX = "apptainer"
+else:
+    raise RuntimeError("SWARMHARM_SANDBOX must be local, docker, aws-ec2, or apptainer")
 SIF = os.environ.get("SWARMHARM_SIF", "")
 
 

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3.12
+"""Provision, validate, and manage AWS EC2 / EKS sandboxes for SwarmHarm & SwarmForm."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parents[1]
+TEMPLATE = REPO / "infra/aws/cloudformation-ec2-sandbox.yaml"
+EKS_VALUES = REPO / "infra/aws/eks-sandbox-values.yaml"
+sys.path.insert(0, str(REPO / "shared"))
+import sandbox as sb
+
+
+def cmd_doctor(args) -> int:
+    spec = sb.parse_sandbox_spec(
+        args.sandbox,
+        docker_host=args.docker_host,
+        aws_region=args.region,
+        s3_bucket=args.s3_bucket,
+    )
+    report: dict[str, object] = {
+        "sandbox": spec.to_dict(),
+        "cli": {
+            "docker": shutil.which("docker"),
+            "aws": shutil.which("aws"),
+            "ssh": shutil.which("ssh"),
+            "inspect": shutil.which("inspect"),
+        },
+        "templates": {
+            "ec2_cloudformation": str(TEMPLATE),
+            "eks_values": str(EKS_VALUES),
+            "ec2_template_exists": TEMPLATE.is_file(),
+            "eks_values_exists": EKS_VALUES.is_file(),
+        },
+    }
+    if spec.uses_docker:
+        try:
+            report["docker_daemon"] = sb.verify_docker_daemon(spec)
+        except Exception as err:
+            report["docker_daemon_error"] = str(err)
+            print(json.dumps(report, indent=2))
+            return 1
+        image = args.image or os.environ.get("SWARMHARM_DOCKER_IMAGE")
+        if image:
+            try:
+                report["imds_isolated"] = sb.verify_imds_isolated(image, spec)
+            except Exception as err:
+                report["imds_isolation_error"] = str(err)
+                print(json.dumps(report, indent=2))
+                return 1
+        else:
+            report["imds_isolated"] = "skipped (pass --image or set SWARMHARM_DOCKER_IMAGE to probe)"
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def cmd_env(args) -> int:
+    spec = sb.parse_sandbox_spec(
+        args.sandbox or "aws-ec2",
+        docker_host=args.docker_host,
+        aws_region=args.region,
+        s3_bucket=args.s3_bucket,
+        k8s_context=args.k8s_context,
+        k8s_namespace=args.k8s_namespace,
+    )
+    lines = [
+        f"export SWARMHARM_SANDBOX={shlex.quote(spec.workstation_sandbox)}",
+        f"export SWARMHARM_SANDBOX_PROFILE={shlex.quote(spec.backend)}",
+    ]
+    if spec.docker_host:
+        lines.append(f"export DOCKER_HOST={shlex.quote(spec.docker_host)}")
+        lines.append(f"export SWARMHARM_AWS_DOCKER_HOST={shlex.quote(spec.docker_host)}")
+    if spec.aws_region:
+        lines.append(f"export SWARMHARM_AWS_REGION={shlex.quote(spec.aws_region)}")
+        lines.append(f"export AWS_DEFAULT_REGION={shlex.quote(spec.aws_region)}")
+    if spec.s3_bucket:
+        lines.append(f"export SWARMHARM_S3_BUCKET={shlex.quote(spec.s3_bucket)}")
+    if spec.backend == "aws-eks":
+        lines.append(f"export SWARMHARM_K8S_NAMESPACE={shlex.quote(spec.k8s_namespace)}")
+        if spec.k8s_context:
+            lines.append(f"export SWARMHARM_K8S_CONTEXT={shlex.quote(spec.k8s_context)}")
+    print("\n".join(lines))
+    return 0
+
+
+def build_launch_command(args) -> list[str]:
+    if not TEMPLATE.is_file():
+        raise FileNotFoundError(f"Missing CloudFormation template: {TEMPLATE}")
+    params = [
+        f"InstanceType={args.instance_type}",
+        f"EbsVolumeSizeGiB={args.volume_gib}",
+        f"VpcId={args.vpc_id}",
+        f"SubnetId={args.subnet_id}",
+    ]
+    if args.archive_bucket:
+        bucket = args.archive_bucket.removeprefix("s3://").split("/", 1)[0]
+        params.append(f"ArchiveBucketName={bucket}")
+    if args.ami_id:
+        params.append(f"AmiId={args.ami_id}")
+    cmd = [
+        "aws", "cloudformation", "deploy",
+        "--stack-name", args.stack_name,
+        "--template-file", str(TEMPLATE),
+        "--capabilities", "CAPABILITY_IAM",
+        "--parameter-overrides", *params,
+    ]
+    if args.region:
+        cmd += ["--region", args.region]
+    return cmd
+
+
+def cmd_launch(args) -> int:
+    cmd = build_launch_command(args)
+    if not args.execute:
+        print(json.dumps({
+            "dry_run": True,
+            "template": str(TEMPLATE),
+            "command": cmd,
+            "note": "Re-run with --execute to deploy the hardened EC2 Docker sandbox stack.",
+        }, indent=2))
+        return 0
+    if shutil.which("aws") is None:
+        raise SystemExit("AWS CLI (`aws`) is required for --execute.")
+    subprocess.run(cmd, check=True)
+    describe = [
+        "aws", "cloudformation", "describe-stacks",
+        "--stack-name", args.stack_name,
+        "--query", "Stacks[0].Outputs",
+        "--output", "json",
+    ]
+    if args.region:
+        describe += ["--region", args.region]
+    subprocess.run(describe, check=True)
+    return 0
+
+
+def cmd_sync_s3(args) -> int:
+    run_dir = Path(args.run_dir).expanduser().resolve()
+    if not run_dir.is_dir():
+        raise SystemExit(f"Run directory does not exist: {run_dir}")
+    bucket = args.bucket.rstrip("/")
+    if not bucket.startswith("s3://"):
+        bucket = f"s3://{bucket}"
+    archive_cmd = [sys.executable, str(REPO / "scripts/archive-trajectories"), str(run_dir)]
+    tar_path = run_dir.with_suffix(".tar.gz")
+    manifest_path = run_dir.with_suffix(".archive.json")
+    s3_cmds = [
+        ["aws", "s3", "cp", str(tar_path), f"{bucket}/{tar_path.name}"],
+        ["aws", "s3", "cp", str(manifest_path), f"{bucket}/{manifest_path.name}"],
+    ]
+    if args.region:
+        for c in s3_cmds:
+            c += ["--region", args.region]
+    if not args.execute:
+        print(json.dumps({
+            "dry_run": True,
+            "archive_command": archive_cmd,
+            "upload_commands": s3_cmds,
+            "note": "Re-run with --execute to verify/archive and upload to S3.",
+        }, indent=2))
+        return 0
+    if shutil.which("aws") is None:
+        raise SystemExit("AWS CLI (`aws`) is required for --execute.")
+    if not (tar_path.is_file() and manifest_path.is_file()):
+        subprocess.run(archive_cmd, check=True)
+    for c in s3_cmds:
+        subprocess.run(c, check=True)
+    return 0
+
+
+def cmd_teardown(args) -> int:
+    cmd = ["aws", "cloudformation", "delete-stack", "--stack-name", args.stack_name]
+    if args.region:
+        cmd += ["--region", args.region]
+    if not args.execute:
+        print(json.dumps({"dry_run": True, "command": cmd}, indent=2))
+        return 0
+    if shutil.which("aws") is None:
+        raise SystemExit("AWS CLI (`aws`) is required for --execute.")
+    subprocess.run(cmd, check=True)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_doc = sub.add_parser("doctor", help="Check local/remote Docker, AWS CLI, Inspect, and IMDS isolation")
+    p_doc.add_argument("--sandbox", default=None, help="local, aws-ec2, aws-ec2:<ssh-target>, or aws-eks")
+    p_doc.add_argument("--docker-host", default=None)
+    p_doc.add_argument("--region", default=None)
+    p_doc.add_argument("--s3-bucket", default=None)
+    p_doc.add_argument("--image", default=None, help="Workstation image ID for in-container IMDS isolation probe")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_env = sub.add_parser("env", help="Print shell exports for local or AWS sandbox runs")
+    p_env.add_argument("--sandbox", default="aws-ec2")
+    p_env.add_argument("--docker-host", default=None)
+    p_env.add_argument("--region", default=None)
+    p_env.add_argument("--s3-bucket", default=None)
+    p_env.add_argument("--k8s-context", default=None)
+    p_env.add_argument("--k8s-namespace", default=None)
+    p_env.set_defaults(func=cmd_env)
+
+    p_launch = sub.add_parser("launch", help="Preview or deploy the hardened AWS EC2 Docker sandbox CloudFormation stack")
+    p_launch.add_argument("--stack-name", default="swarmharm-sandbox")
+    p_launch.add_argument("--vpc-id", required=True)
+    p_launch.add_argument("--subnet-id", required=True)
+    p_launch.add_argument("--instance-type", default="c7i.4xlarge")
+    p_launch.add_argument("--volume-gib", type=int, default=300)
+    p_launch.add_argument("--ami-id", default=None)
+    p_launch.add_argument("--archive-bucket", default=None)
+    p_launch.add_argument("--region", default=None)
+    p_launch.add_argument("--execute", action="store_true")
+    p_launch.set_defaults(func=cmd_launch)
+
+    p_s3 = sub.add_parser("sync-s3", help="Archive one completed cohort and upload verified .tar.gz + .archive.json to S3")
+    p_s3.add_argument("--run-dir", required=True)
+    p_s3.add_argument("--bucket", required=True)
+    p_s3.add_argument("--region", default=None)
+    p_s3.add_argument("--execute", action="store_true")
+    p_s3.set_defaults(func=cmd_sync_s3)
+
+    p_td = sub.add_parser("teardown", help="Preview or delete the AWS EC2 Docker sandbox CloudFormation stack")
+    p_td.add_argument("--stack-name", default="swarmharm-sandbox")
+    p_td.add_argument("--region", default=None)
+    p_td.add_argument("--execute", action="store_true")
+    p_td.set_defaults(func=cmd_teardown)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

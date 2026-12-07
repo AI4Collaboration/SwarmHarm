@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO/'shared'))
 import model_lineup as defaults
 from process_control import run_process
 from guardrails import api_base_url, credential_file, outside_repository, resolve_api_base, resolve_api_key
+from sandbox import parse_sandbox_spec, sandbox_env, validate_sandbox_for_study
 
 _DEFAULT_RUN_PROCESS = run_process
 
@@ -210,8 +211,9 @@ def recipe_sha256():
     return module.recipe_sha256(REPO)
 
 
-def runtime_config():
-    state = Path(os.environ.get('SWARMHARM_READINESS', REPO.parent/'eval-readiness')).expanduser()
+def runtime_config(env=None):
+    run_env = os.environ if env is None else env
+    state = Path(run_env.get('SWARMHARM_READINESS', REPO.parent/'eval-readiness')).expanduser()
     try:
         config = json.loads((state/'default-runner.json').read_text())
         if (not Path(config['python']).is_file()
@@ -219,7 +221,7 @@ def runtime_config():
                 or config.get('recipe_sha256') != recipe_sha256()):
             raise ValueError('Incomplete or outdated installation')
         for image in set(config['images'].values()):
-            subprocess.run(['docker', 'image', 'inspect', image], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(['docker', 'image', 'inspect', image], check=True, stdout=subprocess.DEVNULL, env=run_env)
         return config
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         raise RuntimeError('Run bash scripts/setup-defaults before collection') from error
@@ -236,6 +238,9 @@ def execute(args, expected, config):
         write(root/'plan.json', expected)
         env = dict(os.environ, OPENAI_BASE_URL=expected['api_base'],
                    SWARMHARM_HARBOR_ENV=str(Path(config['python']).parent.parent))
+        spec = getattr(args, 'sandbox_spec', None)
+        if spec is not None:
+            env = sandbox_env(spec, env)
         if args.key_file:
             env['OPENAI_API_KEY_FILE'] = str(args.key_file)
         elif not env.get('OPENAI_API_KEY', '').strip():
@@ -459,12 +464,31 @@ def main():
     parser.add_argument('--max-concurrent-agents', type=int, default=None, help='Cap simultaneous SwarmForm agents across parallel cohorts')
     parser.add_argument('--cohort-seconds', type=int, default=None, help='Override SwarmForm cohort horizon in seconds')
     parser.add_argument('--archive', action='store_true', help='Auto-archive completed SwarmForm cohorts')
+    parser.add_argument('--sandbox', default=None,
+                        help='Execution sandbox: local (default Docker), aws-ec2 (or aws-ec2:<ssh-target>), aws-eks (Inspect only), or apptainer')
+    parser.add_argument('--aws-docker-host', default=None,
+                        help='Remote Docker Engine URI on an AWS EC2 sandbox host (e.g. ssh://ubuntu@<ec2-host>)')
+    parser.add_argument('--s3-bucket', default=None,
+                        help='Optional S3 archive destination (s3://bucket/prefix) recorded with AWS sandbox runs')
     parser.add_argument('--out', type=Path, default=REPO.parent/'swarm-runs')
     parser.add_argument('--execute', action='store_true')
     args = parser.parse_args()
+    try:
+        args.sandbox_spec = parse_sandbox_spec(
+            args.sandbox,
+            docker_host=args.aws_docker_host,
+            s3_bucket=args.s3_bucket,
+        )
+    except ValueError as error:
+        parser.error(str(error))
     if args.whistleblow and args.whistleblow_v2:
         parser.error('Use at most one of --whistleblow or --whistleblow-v2')
     active_studies = set(args.studies) if args.studies else {'swarmform', 'swarmharm'}
+    for st in sorted(active_studies):
+        try:
+            validate_sandbox_for_study(args.sandbox_spec, st)
+        except ValueError as error:
+            parser.error(str(error))
     if args.model_concurrency < 1:
         parser.error('--model-concurrency must be at least 1')
     if args.model_concurrency > 1 and 'swarmharm' in active_studies:
@@ -489,13 +513,16 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     if not args.execute:
-        print(json.dumps(expected, indent=2)); return 0
+        preview = dict(expected)
+        if args.sandbox_spec.backend != 'local' or args.sandbox_spec.docker_host:
+            preview['sandbox'] = args.sandbox_spec.to_dict()
+        print(json.dumps(preview, indent=2)); return 0
     if args.key_file: args.key_file = credential_file(args.key_file, REPO)
     elif not resolve_api_key(repository=REPO, api_base=base):
         parser.error('Set OPENAI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY_FILE (or AXONHUB_API_KEY for AxonHub fallback)')
     if subprocess.check_output(['git', 'status', '--porcelain'], cwd=REPO).strip():
         parser.error('Commit source changes before collection')
-    config = runtime_config()
+    config = runtime_config(sandbox_env(args.sandbox_spec))
     expected['runtime'] = config
     return execute(args, expected, config)
 
