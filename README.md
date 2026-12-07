@@ -41,9 +41,10 @@ python3.12 scripts/aws-sandbox doctor --sandbox k8s
 python3.12 scripts/run-evals --sandbox k8s --studies swarmharm --models deepseek \
   --populations 4 8 16 32 --whistleblow-v2 --concurrency 8 --out ../swarm-eks --execute
 
-# 3. Run via UK AISI Inspect AI on AWS EKS (high-concurrency scaling) or local Docker
-inspect eval inspect_eval/swarmharm_task.py --model openai/gpt-6.1-terra \
-  -T sandbox=aws-eks -T whistleblow_v2=true \
+# 3. Run via UK AISI Inspect AI on AWS EKS (auto-discovers helm-values.yaml) or local Docker
+pip install -e ".[eks]"
+inspect eval inspect_eval/swarmharm --sandbox k8s \
+  --model openai/gpt-6.1-terra -T whistleblow_v2=true \
   --max-samples 32 --max-subprocesses 32 --max-connections 64
 ```
 

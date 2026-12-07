@@ -15,8 +15,22 @@ TEMPLATE = REPO / "infra/aws/cloudformation-ec2-sandbox.yaml"
 EKS_CLUSTER = REPO / "infra/aws/eks-cluster.yaml"
 EKS_POLICY = REPO / "infra/aws/k8s-namespace-policy.yaml"
 EKS_VALUES = REPO / "infra/aws/eks-sandbox-values.yaml"
+EKS_CILIUM_VALUES = REPO / "infra/aws/eks-sandbox-values-cilium.yaml"
 sys.path.insert(0, str(REPO / "shared"))
 import sandbox as sb
+
+
+def _docker_compose_version(env: dict[str, str]) -> str | None:
+    if shutil.which("docker") is None:
+        return None
+    proc = subprocess.run(
+        ["docker", "compose", "version", "--short"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env=env,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
 def cmd_doctor(args) -> int:
@@ -32,6 +46,7 @@ def cmd_doctor(args) -> int:
         "sandbox": spec.to_dict(),
         "cli": {
             "docker": shutil.which("docker"),
+            "docker_compose_v2": _docker_compose_version(sb.sandbox_env(spec)),
             "kubectl": shutil.which("kubectl"),
             "helm": shutil.which("helm"),
             "eksctl": shutil.which("eksctl"),
@@ -43,10 +58,12 @@ def cmd_doctor(args) -> int:
             "eks_cluster": str(EKS_CLUSTER),
             "eks_policy": str(EKS_POLICY),
             "eks_values": str(EKS_VALUES),
+            "eks_cilium_values": str(EKS_CILIUM_VALUES),
             "ec2_cloudformation": str(TEMPLATE),
             "eks_cluster_exists": EKS_CLUSTER.is_file(),
             "eks_policy_exists": EKS_POLICY.is_file(),
             "eks_values_exists": EKS_VALUES.is_file(),
+            "eks_cilium_values_exists": EKS_CILIUM_VALUES.is_file(),
             "ec2_template_exists": TEMPLATE.is_file(),
         },
     }

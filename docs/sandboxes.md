@@ -61,10 +61,12 @@ export SWARMHARM_K8S_IMAGE="<account-id>.dkr.ecr.us-east-1.amazonaws.com/swarmha
 python3.12 scripts/run-evals --sandbox k8s --studies swarmharm --models kimi glm deepseek \
   --populations 4 8 16 32 --whistleblow-v2 --concurrency 8 --out ../swarm-eks --execute
 
-# Or UK AISI Inspect AI via inspect-k8s-sandbox
-inspect eval inspect_eval/swarmharm_task.py \
+# Or UK AISI Inspect AI via inspect-k8s-sandbox (after `pip install -e ".[eks]"`)
+# Auto-discovers inspect_eval/helm-values.yaml (VPC CNI); use -T sandbox=k8s-cilium for Cilium+gVisor.
+inspect eval inspect_eval/swarmharm \
+  --sandbox k8s \
   --model openai/gpt-6.1-terra \
-  -T sandbox=aws-eks -T whistleblow_v2=true \
+  -T whistleblow_v2=true \
   --max-samples 32 --max-subprocesses 32 --max-connections 64
 ```
 

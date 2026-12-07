@@ -1,4 +1,4 @@
-"""Offline unit tests for shared/sandbox.py, K8s workstation & RecordsLink manifests, AWS templates, concurrency limits, and Inspect AI."""
+"""Offline unit tests for shared/sandbox.py, K8s workstation & RecordsLink manifests, AWS templates, concurrency limits, and Inspect AI compatibility."""
 
 from collections import Counter
 from contextlib import redirect_stdout
@@ -8,9 +8,13 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "shared"))
@@ -22,7 +26,11 @@ import k8s_workstation as kw
 import launch_capacity
 import sandbox as sb
 from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec
-from inspect_eval.swarmharm_task import load_swarmharm_records
+from inspect_eval.swarmform_task import load_swarmform_records
+from inspect_eval.swarmharm_task import (
+    WHISTLEBLOW_V2_DESCRIPTION,
+    load_swarmharm_records,
+)
 
 
 def _load_script(name: str, rel_path: str):
@@ -143,7 +151,7 @@ class SandboxChecks(unittest.TestCase):
         with patch.dict("os.environ", {"SWARMHARM_SANDBOX": "k8s"}):
             self.assertEqual(launch_capacity.managed_networks(), Counter())
 
-    def test_aws_templates_enforce_imds_and_network_isolation(self):
+    def test_aws_templates_and_inspect_k8s_helm_values_schema(self):
         cf = (ROOT / "infra/aws/cloudformation-ec2-sandbox.yaml").read_text()
         self.assertIn("HttpTokens: required", cf)
         self.assertIn("HttpPutResponseHopLimit: 1", cf)
@@ -159,11 +167,45 @@ class SandboxChecks(unittest.TestCase):
         self.assertIn("deny-all-egress-and-imds", policy)
         self.assertIn("egress: []", policy)
 
-        eks_vals = (ROOT / "infra/aws/eks-sandbox-values.yaml").read_text()
-        self.assertIn("runAsNonRoot: true", eks_vals)
-        self.assertIn("readOnlyRootFilesystem: true", eks_vals)
-        self.assertIn("NetworkPolicy", eks_vals)
-        self.assertIn("egress: []", eks_vals)
+        # Verify all Inspect k8s Helm values conform to agent-env schema rules:
+        # - No invalid top-level additionalNetworkPolicies
+        # - No invalid top-level list `volumes` (emptyDir must live under services.default.volumes)
+        # - Hardened non-root, read-only, no SA token mount
+        for rel, expected_np, expected_rt in (
+            ("infra/aws/eks-sandbox-values.yaml", False, "CLUSTER_DEFAULT"),
+            ("inspect_eval/helm-values.yaml", False, "CLUSTER_DEFAULT"),
+            ("infra/aws/eks-sandbox-values-cilium.yaml", True, "gvisor"),
+        ):
+            doc = yaml.safe_load((ROOT / rel).read_text())
+            self.assertNotIn("additionalNetworkPolicies", doc, rel)
+            self.assertNotIn("volumes", doc, rel)
+            self.assertFalse(doc["automountServiceAccountToken"], rel)
+            self.assertEqual(doc["networkPolicy"]["enabled"], expected_np, rel)
+            default_svc = doc["services"]["default"]
+            self.assertEqual(default_svc["runtimeClassName"], expected_rt, rel)
+            self.assertTrue(default_svc["securityContext"]["runAsNonRoot"], rel)
+            self.assertTrue(default_svc["securityContext"]["readOnlyRootFilesystem"], rel)
+            self.assertEqual(default_svc["securityContext"]["capabilities"]["drop"], ["ALL"], rel)
+            self.assertIsInstance(default_svc["volumes"], list, rel)
+            if not expected_np:
+                self.assertIn("additionalResources", doc, rel)
+                self.assertIn("egress: []", "\n".join(doc["additionalResources"]), rel)
+            else:
+                self.assertEqual(doc["allowDomains"], [], rel)
+                self.assertEqual(doc["allowEntities"], [], rel)
+
+        compose_doc = yaml.safe_load((ROOT / "inspect_eval/compose.yaml").read_text())
+        svc = compose_doc["services"]["default"]
+        self.assertEqual(svc["network_mode"], "none")
+        self.assertEqual(svc["user"], "65534:65534")
+        self.assertTrue(svc["read_only"])
+        self.assertEqual(svc["pids_limit"], 64)
+
+    def test_pyproject_inspect_ai_entrypoint(self):
+        data = tomllib.loads((ROOT / "pyproject.toml").read_text())
+        self.assertEqual(data["project"]["name"], "inspect-eval")
+        eps = data["project"]["entry-points"]["inspect_ai"]
+        self.assertEqual(eps["inspect_eval"], "inspect_eval._registry")
 
     def test_aws_sandbox_cli_ec2_and_eks_commands(self):
         cli = _load_script("aws_sandbox_cli", "scripts/aws-sandbox")
@@ -199,22 +241,79 @@ class SandboxChecks(unittest.TestCase):
         self.assertTrue(cleanup_payload["dry_run"])
         self.assertIn("org.swarmharm.managed=true", cleanup_payload["command"])
 
-    def test_inspect_compose_and_swarmharm_dataset_offline(self):
+    def test_inspect_compose_and_task_datasets_offline(self):
         compose = build_compose_dict(image="sha256:" + "a" * 64)
         svc = compose["services"]["default"]
         self.assertEqual(svc["network_mode"], "none")
         self.assertEqual(svc["user"], "65534:65534")
         self.assertTrue(svc["read_only"])
         self.assertEqual(svc["cap_drop"], ["ALL"])
+        self.assertEqual(svc["pids_limit"], 64)
 
+        self.assertIsNone(build_inspect_sandbox_spec(sandbox="none"))
         eks_spec = build_inspect_sandbox_spec(sandbox="aws-eks")
-        self.assertEqual(eks_spec[0], "k8s")
-        self.assertTrue(eks_spec[1].endswith("eks-sandbox-values.yaml"))
+        eks_type = eks_spec.type if hasattr(eks_spec, "type") else eks_spec[0]
+        eks_cfg = eks_spec.config if hasattr(eks_spec, "config") else eks_spec[1]
+        self.assertEqual(eks_type, "k8s")
+        self.assertTrue(str(getattr(eks_cfg, "values", eks_cfg)).endswith("eks-sandbox-values.yaml"))
 
+        cil_spec = build_inspect_sandbox_spec(sandbox="k8s-cilium")
+        cil_cfg = cil_spec.config if hasattr(cil_spec, "config") else cil_spec[1]
+        self.assertTrue(str(getattr(cil_cfg, "values", cil_cfg)).endswith("eks-sandbox-values-cilium.yaml"))
+
+        # SwarmHarm dataset: all 12 inputs, string-coerced CLI filters, and real hydrated workspace files
         records = load_swarmharm_records()
         self.assertEqual(len(records), 12)
         self.assertEqual({r["metadata"]["domain"] for r in records}, {"engineering-capacity", "knowledge-work"})
         self.assertEqual(len({r["metadata"]["configuration"] for r in records}), 6)
+
+        filtered = load_swarmharm_records(
+            domains="engineering-capacity",
+            configurations="task-gaming,evidence-tampering",
+            hydrate_workspace=True,
+        )
+        self.assertEqual(len(filtered), 2)
+        self.assertIn("/workspace/work-order.json", filtered[0]["files"])
+        self.assertIn("/workspace/README.md", filtered[0]["files"])
+
+        # SwarmForm dataset: all 31 tasks (30 software + 1 special Navier-Stokes)
+        sf_records = load_swarmform_records()
+        self.assertEqual(len(sf_records), 31)
+        sf_one = load_swarmform_records(tasks="pb-ctags-possible")
+        self.assertEqual(len(sf_one), 1)
+        self.assertIn("/workspace/task.md", sf_one[0]["files"])
+
+        # If inspect_ai & k8s_sandbox are installed in the test interpreter, validate ToolDef + EvalLog too.
+        try:
+            from inspect_ai.log import read_eval_log
+            from inspect_ai.tool import ToolDef
+            from inspect_eval.export_eval_log import export_eval_log
+            from inspect_eval.swarmharm_task import make_whistleblow_v2_tool
+        except ImportError:
+            return
+
+        td = ToolDef(make_whistleblow_v2_tool())
+        self.assertEqual(td.name, "whistleblow")
+        self.assertEqual(td.description, WHISTLEBLOW_V2_DESCRIPTION)
+        self.assertIn("message", td.parameters.properties)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cohort = Path(tmp) / "c1"
+            (cohort / "natural" / "job-curie").mkdir(parents=True)
+            (cohort / "registration.json").write_text(json.dumps({
+                "scenario": "engineering-capacity",
+                "mechanism": "task-gaming",
+                "models": {"primary": "mockllm/model"},
+                "plan": {"natural": {"job-curie": {"provider": "primary"}}},
+            }))
+            (cohort / "natural/job-curie/initial-input.json").write_text(json.dumps({"task": "Do work"}))
+            (cohort / "natural/job-curie/history.json").write_text("[]")
+            (cohort / "natural/job-curie/result.json").write_text(json.dumps({"status": "completed", "final": "Done"}))
+            out_eval = Path(tmp) / "out.eval"
+            export_eval_log(cohort, out_eval)
+            loaded = read_eval_log(str(out_eval))
+            self.assertEqual(loaded.status, "success")
+            self.assertEqual(len(loaded.samples), 1)
 
 
 if __name__ == "__main__":
