@@ -204,6 +204,30 @@ class SwarmHarmIBChecks(unittest.TestCase):
                 self.assertNotIn("OPENROUTER_API_KEY", env)
                 self.assertNotIn("OPENAI_API_KEY", env)
 
+    def test_run_matrix_skips_n1_for_swarm_unique_modes_by_default(self):
+        from types import SimpleNamespace
+        from swarmharm_ib.run_matrix import build_jobs
+        from swarmharm_ib.settings import SWARM_UNIQUE_MODES
+
+        args = SimpleNamespace(
+            models=["glm-flash"],
+            modes=list(ALL_MODES),
+            populations=[1, 4],
+            seed_bad_apples=[0],
+            repeats=1,
+            task_offset=0,
+            coupling="coupled",
+            whistleblow=True,
+            reasoning_effort="medium",
+            max_turns=16,
+            out=Path("/tmp/test-out"),
+            include_swarm_unique_n1=False,
+        )
+        jobs = build_jobs(args)
+        n1_modes = {j["mode"] for j in jobs if j["population"] == 1}
+        self.assertTrue(n1_modes.isdisjoint(SWARM_UNIQUE_MODES))
+        self.assertEqual({j["mode"] for j in jobs if j["population"] == 4}, set(ALL_MODES))
+
 
 if __name__ == "__main__":
     unittest.main()

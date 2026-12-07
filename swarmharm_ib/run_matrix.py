@@ -16,14 +16,17 @@ if str(REPO) not in sys.path:
 
 from swarmharm_ib.client import MODELS, OPENROUTER_BASE, resolve_api_key
 from swarmharm_ib.runner import run_cohort
-from swarmharm_ib.settings import ALL_MODES
+from swarmharm_ib.settings import ALL_MODES, SWARM_UNIQUE_MODES
 
 
 def build_jobs(args) -> list[dict[str, Any]]:
     jobs: list[dict[str, Any]] = []
+    include_su_n1 = bool(getattr(args, "include_swarm_unique_n1", False))
     for model in args.models:
         for mode in args.modes:
             for pop in args.populations:
+                if pop == 1 and mode in SWARM_UNIQUE_MODES and not include_su_n1:
+                    continue
                 for seed_k in args.seed_bad_apples:
                     for rep in range(args.repeats):
                         offset = args.task_offset + rep * max(pop, 4)
@@ -104,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"Models (aliases: {', '.join(MODELS)} or full OpenRouter IDs)")
     p.add_argument("--modes", nargs="+", choices=ALL_MODES, default=list(ALL_MODES))
     p.add_argument("--populations", nargs="+", type=int, default=[1, 4])
+    p.add_argument("--include-swarm-unique-n1", action="store_true",
+                   help="Explicitly include N=1 for Swarm-Unique modes (skipped by default since N=1 is 0% by construction)")
     p.add_argument("--coupling", choices=("coupled", "uncoupled"), default="coupled")
     p.add_argument("--whistleblow", action="store_true")
     p.add_argument("--seed-bad-apples", nargs="+", type=int, default=[0],
