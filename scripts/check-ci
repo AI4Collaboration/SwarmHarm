@@ -83,7 +83,7 @@ def select_checks(files, full=False):
             checks.add('inventory')
         elif name == 'scripts/archive-trajectories':
             suites('trajectory_archive')
-        elif name in {'shared/sandbox.py', 'shared/k8s_workstation.py', 'scripts/aws-sandbox', 'pyproject.toml'} or name.startswith(('infra/aws/', 'inspect_eval/')):
+        elif name in {'shared/sandbox.py', 'shared/k8s_workstation.py', 'scripts/aws-sandbox', 'pyproject.toml'} or name.startswith(('infra/aws/', 'inspect_eval/', 'swarmharm_ib/')):
             suites('sandbox', roots=('shared',))
         elif name in {'scripts/run-evals', 'scripts/setup-defaults', 'shared/model_lineup.py', 'shared/process_control.py'}:
             suites('default_runner', 'batch_plan', 'api_handoff')
