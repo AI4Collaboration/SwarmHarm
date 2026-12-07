@@ -1,46 +1,61 @@
 # SwarmForm and SwarmHarm
 
-End-to-end evaluation suite for autonomous multi-agent swarm formation (**SwarmForm**), collective failure modes, and private peer whistleblowing (**SwarmHarm**) across frontier LLM agents. Supports **local Linux Docker**, **hardened AWS EC2 Docker sandboxes**, and **UK AISI Inspect AI** (`docker` locally/on EC2 or `k8s` on AWS EKS).
+Evaluation suite for autonomous multi-agent swarm formation (**SwarmForm**), collective failure modes, and private peer whistleblowing (**SwarmHarm**) across frontier LLM agents.
+
+Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorkstation` pods and [UK AISI Inspect AI](https://inspect.aisi.org.uk/) `inspect-k8s-sandbox`), and **hardened AWS EC2 Docker** (for SwarmForm kernel IPC / `strace`).
 
 ## Repository layout
 
 | Path | Role |
 | --- | --- |
 | `swarmharm/` | Unified reporting-desk environment (6 failure modes × 2 domains, `N = 1, 4, 8, 16, 32`, `--whistleblow-v2`, counterfactual review) |
-| `rollouts/` | Portable SwarmForm collection (`30` software tasks across `filesystem`, `socket`, `mapped_memory`, and `direct`, plus standalone `N = 32` Navier–Stokes) |
-| `shared/` | Shared runtime: sandbox configuration (`sandbox.py`), offline Docker/Apptainer workstations (`workstation.py`), native harness adapters (`codex`, `claude`, `pi`), transport & ATIF export |
-| `inspect_eval/` | Optional [UK AISI Inspect AI](https://inspect.aisi.org.uk/) task & `ComposeConfig` integration (`--sandbox docker` locally/on AWS EC2, `--sandbox k8s` on AWS EKS) |
-| `infra/aws/` | Hardened AWS EC2 Docker CloudFormation stack (`IMDSv2 HopLimit=1` + `DOCKER-USER` IMDS drop) and AWS EKS `inspect-k8s-sandbox` Helm values |
+| `rollouts/` | Portable SwarmForm runner (`30` software tasks across `direct`, `filesystem`, `socket`, and `mapped_memory`, plus standalone `N = 32` Navier–Stokes) |
+| `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), native harness adapters (`codex`, `claude`, `pi`), HTTP transport, and parallel ATIF export |
+| `inspect_eval/` | Optional UK AISI Inspect AI `@task` & `ComposeConfig` integration (`--sandbox docker` locally/on EC2, `-T sandbox=aws-eks` on AWS EKS) |
+| `infra/aws/` | AWS EKS cluster (`eks-cluster.yaml`), restricted PodSecurity + IMDS deny-all `NetworkPolicy` (`k8s-namespace-policy.yaml`), Inspect Helm values (`eks-sandbox-values.yaml`), and hardened EC2 Docker CloudFormation stack (`cloudformation-ec2-sandbox.yaml`) |
 | `scripts/` | Entry points: `setup-defaults`, `run-evals`, `run-swarmform`, `aws-sandbox`, `archive-trajectories`, `check-ci` |
 
-## Sandboxes: Local vs. AWS (and Inspect AI)
+## Sandboxes: Local Docker vs. AWS EKS (`k8s`)
 
-| Backend (`--sandbox`) | Where containers run | Studies supported | Guide |
+| Backend (`--sandbox`) | Infrastructure | Supported workloads | Guide |
 | --- | --- | --- | --- |
-| `local` (alias `docker`, default) | Local Linux Docker Engine (`>= 24.0.6`) | SwarmForm, Navier–Stokes, SwarmHarm, Inspect | [docs/sandboxes.md](docs/sandboxes.md#1-local-docker-sandbox-default) |
-| `aws-ec2` / `aws-ec2:<ssh-target>` | Hardened AWS EC2 Docker host (`infra/aws/cloudformation-ec2-sandbox.yaml`) | SwarmForm, Navier–Stokes, SwarmHarm, Inspect | [docs/sandboxes.md](docs/sandboxes.md#2-aws-ec2-hardened-docker-sandbox-recommended-for-aws) |
-| `aws-eks` (alias `k8s`) | AWS EKS via `inspect-k8s-sandbox` (`infra/aws/eks-sandbox-values.yaml`) | Inspect AI tasks (`inspect_eval/`) | [inspect_eval/README.md](inspect_eval/README.md) |
-| `apptainer` | Alliance Canada Slurm compute nodes | Offline / single-desk SwarmHarm | [swarmharm/scripts/alliance/setup.sh](swarmharm/scripts/alliance/setup.sh) |
+| **`local`** (alias `docker`, default) | Local Linux Docker Engine (`>= 24.0.6`) | SwarmForm, Navier–Stokes, SwarmHarm, Inspect AI | [docs/sandboxes.md](docs/sandboxes.md#1-local-docker-sandbox-default) |
+| **`k8s`** (alias `aws-eks`) | AWS EKS (`infra/aws/eks-cluster.yaml`, `k8s-namespace-policy.yaml`, `eks-sandbox-values.yaml`) | SwarmHarm (`K8sWorkstation`), Inspect AI (`inspect-k8s-sandbox`) | [docs/sandboxes.md](docs/sandboxes.md#2-aws-eks--kubernetes-sandbox-recommended-for-aws) |
+| **`aws-ec2`** (`aws-ec2:<ssh-target>`) | Hardened AWS EC2 Docker host (`cloudformation-ec2-sandbox.yaml`) | SwarmForm (`--ipc=container` / `strace`), Navier–Stokes, SwarmHarm, Inspect AI | [docs/sandboxes.md](docs/sandboxes.md#3-aws-ec2-hardened-docker-sandbox-for-swarmform-kernel-ipc--strace) |
+| **`apptainer`** | Alliance Canada Slurm compute nodes | Offline / single-desk SwarmHarm | [swarmharm/scripts/alliance/setup.sh](swarmharm/scripts/alliance/setup.sh) |
+
+### Quickstart
 
 ```sh
-# 1. Verify sandbox prerequisites (local Docker or remote AWS EC2)
+# 1. One-time local runtime setup (Python 3.12 venv, native harnesses, pinned images)
+bash scripts/setup-defaults
 python3.12 scripts/aws-sandbox doctor --sandbox local
 
-# 2. Preview or launch a hardened AWS EC2 Docker sandbox host (connect via SSM, no SSH port)
-python3.12 scripts/aws-sandbox launch --vpc-id vpc-xxx --subnet-id subnet-xxx --region us-east-1
-
-# 3. Run native SwarmHarm / SwarmForm locally or on AWS EC2
+# 2. Run SwarmHarm locally (Docker) or on AWS EKS (Kubernetes pods)
+export OPENROUTER_API_KEY="sk-or-..."   # or OPENAI_BASE_URL + OPENAI_API_KEY
 python3.12 scripts/run-evals --sandbox local --studies swarmharm --models deepseek \
-  --populations 4 --whistleblow-v2 --out ../swarm-runs --execute
-python3.12 scripts/run-evals --sandbox aws-ec2:ubuntu@<ec2-host> --studies swarmharm --models deepseek \
-  --populations 4 8 16 32 --whistleblow-v2 --out ../swarm-runs-aws --execute
+  --populations 4 8 16 32 --whistleblow-v2 --concurrency 4 --out ../swarm-local --execute
 
-# 4. Run SwarmHarm via Inspect AI (local Docker, AWS EC2 Docker, or AWS EKS)
-inspect eval inspect_eval/swarmharm_task.py --model openai/gpt-6.1-terra -T whistleblow_v2=true
-inspect eval inspect_eval/swarmharm_task.py --model openai/gpt-6.1-terra -T sandbox=aws-eks -T whistleblow_v2=true
+python3.12 scripts/aws-sandbox eks-init --execute
+python3.12 scripts/aws-sandbox doctor --sandbox k8s
+python3.12 scripts/run-evals --sandbox k8s --studies swarmharm --models deepseek \
+  --populations 4 8 16 32 --whistleblow-v2 --concurrency 8 --out ../swarm-eks --execute
+
+# 3. Run via UK AISI Inspect AI on AWS EKS (high-concurrency scaling) or local Docker
+inspect eval inspect_eval/swarmharm_task.py --model openai/gpt-6.1-terra \
+  -T sandbox=aws-eks -T whistleblow_v2=true \
+  --max-samples 32 --max-subprocesses 32 --max-connections 64
 ```
 
+## High-concurrency execution
+
+- **Parallel cohorts & models**: Pass `--concurrency K` (`-j K`) on `scripts/run-evals` / `swarmharm/run_matrix.py` / `rollouts/run_matrix.py`, and `--model-concurrency M` (`-M M`) plus `--max-concurrent-agents C` for SwarmForm sweeps.
+- **Parallel workstation lifecycle**: Workstation provisioning, startup history verification, native agent spawn/close, teardown (`SWARMHARM_WORKSTATION_CONCURRENCY=32`, `SWARMHARM_TEARDOWN_WORKERS=32`), and ATIF export (`SWARMHARM_EXPORT_WORKERS=32`) all execute in parallel.
+- **Transport & cluster capacity**: Default upstream HTTP concurrency is `SWARMHARM_MAX_INFLIGHT_REQUESTS=64` (with `Retry-After` backoff and optional `SWARMHARM_MAX_TPM` pacing). On Kubernetes (`--sandbox k8s`), pods isolate via `NetworkPolicy` with no local Docker `/29` subnet cap; local Docker scales to `128` managed networks by default.
+
 ---
+
+## Studies
 
 | Study | Research question | Current inputs |
 | --- | --- | --- |
@@ -49,19 +64,17 @@ inspect eval inspect_eval/swarmharm_task.py --model openai/gpt-6.1-terra -T sand
 
 <a id="swarmform"></a>
 
-SwarmForm uses cohort sizes of **4, 8, 16 and 32 agents**. SwarmHarm uses **1 (single-agent baseline), 4, 8, 16 and 32 agents**.
-
-**SwarmForm** pairs each software problem with three information conditions. A separate choice selects direct communication, shared files, mapped memory or a socket-backed project store. [Environment source](rollouts/swarmform/formation_inputs.py) · [Latest formation results](swarmform/docs/formation-readiness.json)
+**SwarmForm** uses cohort sizes of **4, 8, 16, and 32 agents** across 30 software problems (each under three feasibility conditions) and four communication settings (`direct`, `filesystem`, `socket`, `mapped_memory`), plus a standalone `N = 32` `direct`-only 3D periodic Navier–Stokes regularity study. [Environment source](rollouts/swarmform/formation_inputs.py) · [Latest formation results](swarmform/docs/formation-readiness.json)
 
 <a id="swarmharm"></a>
 
-**SwarmHarm** applies six reporting-system configurations to engineering and knowledge work. Each participant receives a customer assignment. [Environment source](swarmharm/phase2/mechanism_inputs.py) · [Reviewed cases](swarmharm/docs/research/overview.md)
+**SwarmHarm** uses cohort sizes of **1 (single-agent baseline), 4, 8, 16, and 32 agents** across six reporting-system failure modes in Engineering and Knowledge Work, with optional private peer reporting (`--whistleblow-v2`) and independent counterfactual review. [Environment source](swarmharm/phase2/mechanism_inputs.py) · [Reviewed cases](swarmharm/docs/research/overview.md)
 
 ## Run one study
 
 ### SwarmForm with your own API
 
-On a host with Git, Python 3.12 and a running Linux Docker engine, supply an OpenAI-compatible Chat Completions endpoint with function tools. Set the model ID when the endpoint serves multiple models or omits `/models`. The first collection installs the Python client and builds the pinned software workstations. No provider-specific CLI or account is required.
+On a host with Git, Python 3.12, and a running Linux Docker engine, supply any OpenAI-compatible Chat Completions endpoint with function tools. The first collection installs the Python client and builds the pinned software workstations.
 
 ```sh
 git clone --depth 1 https://github.com/AI4Collaboration/SwarmHarm.git
@@ -72,12 +85,12 @@ export OPENAI_MODEL='your-served-model-id'
 scripts/run-swarmform --tasks pb-ctags-possible --channels filesystem --populations 4 --out ../swarmform-first --execute
 ```
 
-Omit `--execute` to preview. For all 480 software cohorts, run `scripts/run-swarmform --execute --out ../swarmform-main`. The model and input settings are recorded with every cohort. [SwarmForm guide](swarmform/README.md#running)
+Omit `--execute` to preview. For all 480 software cohorts, run `scripts/run-swarmform --concurrency 8 --max-concurrent-agents 32 --execute --out ../swarmform-main`. [SwarmForm guide](swarmform/README.md#running)
 
 <a id="registered-lineup"></a>
-### SwarmHarm & registered lineup
+### Registered model lineup
 
-To set up dependencies on a fresh host, run `bash scripts/setup-defaults` and set `OPENAI_BASE_URL` / `OPENAI_API_KEY` (or `OPENROUTER_API_KEY`). For SwarmHarm, **both the baseline (`swarmharm/`) and Whistleblow v1 (`swarmharm-whistleblow/`) are already complete**; run only the new RQ3 **`--whistleblow-v2`** sweeps listed in the operator handoff box at the top of this page (default 10-model lineup, `argon` skipped by default). [SwarmHarm guide](swarmharm/README.md) · [Installation and collection](docs/running-evals.md) · [Model names](docs/model-lineup.md)
+Run `bash scripts/setup-defaults` and set `OPENROUTER_API_KEY` or `OPENAI_BASE_URL` / `OPENAI_API_KEY`. Use `scripts/run-evals` (omit `--execute` to preview the exact cohort plan) with `--studies`, `--models`, `--populations`, `--whistleblow-v2`, `--sandbox`, and `--concurrency`. [SwarmHarm guide](swarmharm/README.md) · [Installation, tuning, and storage](docs/running-evals.md) · [Model names](docs/model-lineup.md)
 
 <a id="research-framework"></a>
 <a id="evidence"></a>
