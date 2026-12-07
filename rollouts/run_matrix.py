@@ -24,7 +24,7 @@ from process_control import run_process
 _DEFAULT_RUN_PROCESS = run_process
 
 from swarmform.__main__ import CHANNELS, ROOT, request_limit, resolve_harness, source_digest, write_json
-from swarmform.formation_inputs import SPECIAL_CASE, add_task_selection
+from swarmform.formation_inputs import SPECIAL_CASE, add_task_selection, is_open_research
 from swarmform import checkpoint
 
 
@@ -141,7 +141,7 @@ def cases(args):
                 for channel in CHANNELS[offset:] + CHANNELS[:offset]:
                     if channel not in selected or (population == 1 and channel != "filesystem"):
                         continue
-                    if task == SPECIAL_CASE and channel != "direct":
+                    if is_open_research(task) and channel != "direct":
                         continue
                     yield dict(
                         task=task,
@@ -237,13 +237,15 @@ def main():
     )
     args = parser.parse_args()
     explicit_channels = args.channels is not None
+    all_open = bool(args.tasks) and all(is_open_research(t) for t in args.tasks)
+    any_open = any(is_open_research(t) for t in args.tasks)
     if args.channels is None:
-        args.channels = ["direct"] if list(args.tasks) == [SPECIAL_CASE] else list(CHANNELS)
-    if SPECIAL_CASE in args.tasks:
-        if "direct" not in args.channels or (explicit_channels and list(args.tasks) == [SPECIAL_CASE] and any(ch != "direct" for ch in args.channels)):
-            parser.error("navier-stokes-3d-possible runs in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")
-    if 1 in args.populations and SPECIAL_CASE in args.tasks:
-        parser.error("navier-stokes-3d-possible runs in the direct multi-agent channel only (N >= 2).")
+        args.channels = ["direct"] if all_open else list(CHANNELS)
+    if any_open:
+        if "direct" not in args.channels or (explicit_channels and all_open and any(ch != "direct" for ch in args.channels)):
+            parser.error("Open research tasks run in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")
+    if 1 in args.populations and any_open:
+        parser.error("Open research tasks run in the direct multi-agent channel only (N >= 2).")
     if 1 in args.populations and "filesystem" not in args.channels:
         parser.error("N=1 requires the filesystem condition")
     resolve_harness(args)

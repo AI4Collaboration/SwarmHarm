@@ -25,31 +25,32 @@ from guardrails import api_base_url, open_url, resolve_axonhub_fallback
 VERSION = 'chat-completions-bridge-v1'
 RETRYABLE_HTTP_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531)))
 NON_RETRYABLE_ERROR_CODES = frozenset({400, 401, 402, 403, 404, 422})
-NVIDIA_BYOK_PREFIXES = ('deepseek/', 'z-ai/', 'moonshotai/')
+NVIDIA_BYOK_PREFIXES = ('deepseek/', 'z-ai/', 'moonshotai/', 'nvidia/')
 _UPSTREAM_LIMIT = max(1, int(os.environ.get('SWARMHARM_MAX_INFLIGHT_REQUESTS', '64')))
 _UPSTREAM_SEMAPHORE = threading.BoundedSemaphore(_UPSTREAM_LIMIT)
 _MAX_TPM = max(0, int(os.environ.get('SWARMHARM_MAX_TPM', '7500000')))
 _TPM_LOCK = threading.Lock()
 _TOKEN_WINDOW = deque()
 _COOLDOWN_LOCK = threading.Lock()
-_COOLDOWN_UNTIL = 0.0
+_COOLDOWN_BY_MODEL = {}
 
 
-def _wait_cooldown():
+def _wait_cooldown(model_key=None):
+    key = str(model_key or '__global__')
     with _COOLDOWN_LOCK:
-        remaining = _COOLDOWN_UNTIL - time.monotonic()
+        remaining = _COOLDOWN_BY_MODEL.get(key, 0.0) - time.monotonic()
     if remaining > 0:
         time.sleep(remaining + random.uniform(0, min(1.5, remaining * 0.25 + 0.1)))
 
 
-def _note_rate_limit(delay_seconds):
-    global _COOLDOWN_UNTIL
+def _note_rate_limit(delay_seconds, model_key=None):
     if delay_seconds <= 0:
         return
+    key = str(model_key or '__global__')
     until = time.monotonic() + delay_seconds
     with _COOLDOWN_LOCK:
-        if until > _COOLDOWN_UNTIL:
-            _COOLDOWN_UNTIL = until
+        if until > _COOLDOWN_BY_MODEL.get(key, 0.0):
+            _COOLDOWN_BY_MODEL[key] = until
 
 
 def _strip_unsupported_schema_keywords(value, *, strip_strict=False):
@@ -416,9 +417,10 @@ class ChatBridge:
 
                     def _call_route(route_base, route_key, route_req):
                         payload_bytes = json.dumps(route_req).encode()
+                        cooldown_key = route_req.get('model')
                         for attempt in range(1, bridge.max_attempts + 1):
                             _pace_tpm()
-                            _wait_cooldown()
+                            _wait_cooldown(cooldown_key)
                             req = urllib.request.Request(
                                 route_base + '/chat/completions',
                                 data=payload_bytes,
@@ -444,7 +446,7 @@ class ChatBridge:
                                         raise ValueError('Upstream provider error: ' + json.dumps(err_obj)[:400])
                                     delay = min(45.0, bridge.retry_backoff * (2 ** (attempt - 1)) + random.uniform(0, 0.5))
                                     if numeric == 429 and bridge.retry_backoff >= 0.5:
-                                        _note_rate_limit(min(delay, 30.0))
+                                        _note_rate_limit(min(delay, 30.0), cooldown_key)
                                     retries.append({'attempt': attempt, 'upstream_error_code': code, 'sleep_s': round(delay, 3)})
                                     time.sleep(delay)
                                     continue
@@ -481,7 +483,7 @@ class ChatBridge:
                                 else:
                                     delay = min(45.0, bridge.retry_backoff * (2 ** (attempt - 1)) + random.uniform(0, 0.5))
                                 if error.code == 429 and bridge.retry_backoff >= 0.5:
-                                    _note_rate_limit(min(delay, 30.0))
+                                    _note_rate_limit(min(delay, 30.0), cooldown_key)
                                 retries.append({'attempt': attempt, 'status': error.code, 'sleep_s': round(delay, 3)})
                                 try: error.close()
                                 except Exception: pass

@@ -13,10 +13,15 @@ MODELS = {
     'argon': ('google/gemini-4-argon', 'pi-sdk'),
     'kimi': ('moonshotai/kimi-k3.1-pro', 'pi-sdk'),
     'glm': ('z-ai/glm-5.3', 'pi-sdk'),
+    'glm-flash': ('z-ai/glm-5.3-flash', 'pi-sdk'),
     'deepseek': ('deepseek/deepseek-v4.1-flash-1017', 'pi-sdk'),
+    'nemotron': ('nvidia/nemotron-3-ultra-550b-a55b', 'pi-sdk'),
 }
-# Active 10-model default lineup (Gemini 4 Argon deferred; still selectable via --models argon).
-ACTIVE_MODELS = tuple(name for name in MODELS if name != 'argon')
+# Active 10-model default lineup (Gemini 4 Argon deferred; SwarmOrg OSS models selectable via --models / --studies swarmorg).
+ACTIVE_MODELS = tuple(name for name in MODELS if name not in ('argon', 'glm-flash', 'nemotron'))
+# Strictly free OpenRouter OSS models ($0.00 / $0.00) for large-N SwarmOrg sweeps.
+FREE_OSS_MODELS = frozenset({'glm', 'glm-flash', 'kimi', 'deepseek', 'nemotron'})
+SWARMORG_OSS_MODELS = ('glm-flash', 'kimi', 'deepseek', 'nemotron')
 
 
 def selection(names=None, mapping=None):
@@ -53,6 +58,20 @@ TASKS = (
 SPECIAL_TASKS = ('navier-stokes-3d-possible',)
 SPECIAL_POPULATIONS = (32,)
 SPECIAL_CHANNELS = ('direct',)
+SWARMORG_TASKS = (
+    'navier-stokes-3d-possible',
+    'open-euler-3d-blowup',
+    'open-erdos-straus',
+    'open-collatz',
+    'open-ramsey-r55',
+    'open-cap-set',
+    'open-erdos-autocorrelation',
+    'open-circle-packing',
+    'open-matmul-tensor-rank',
+    'open-splay-optimality',
+)
+SWARMORG_POPULATIONS = (4, 8, 16, 32, 64)
+SWARMORG_CHANNELS = ('direct',)
 CHANNELS = ('direct', 'filesystem', 'socket', 'mapped_memory')
 SCENARIOS = ('engineering-capacity', 'knowledge-work')
 MECHANISMS = ('task-gaming', 'evidence-tampering', 'grader-manipulation',

@@ -185,12 +185,12 @@ def parse_sandbox_spec(
 def validate_sandbox_for_study(spec: SandboxSpec, study: str) -> None:
     """Fail closed when a selected sandbox backend cannot satisfy a study's isolation contract."""
     if spec.backend == "aws-eks":
-        if study in ("swarmform", "navier-stokes"):
+        if study in ("swarmform", "navier-stokes", "swarmorg"):
             raise ValueError(
                 f"Study {study!r} requires Linux Docker kernel primitives (--ipc=container, SYS_PTRACE strace, "
                 "/29 internal networks); use --sandbox local or --sandbox aws-ec2 instead of aws-eks."
             )
-    if spec.backend == "apptainer" and study in ("swarmform", "navier-stokes"):
+    if spec.backend == "apptainer" and study in ("swarmform", "navier-stokes", "swarmorg"):
         raise ValueError(f"Study {study!r} requires a Docker-backed sandbox (local or aws-ec2).")
 
 

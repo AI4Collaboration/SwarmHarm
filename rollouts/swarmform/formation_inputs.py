@@ -5,16 +5,19 @@ from pathlib import Path
 
 from swarmform.collection import BASH
 from swarmform.inputs import WORKSTATION_PERMISSIONS, digest
+from swarmform import open_research
 from swarmform.programbench_workloads import WORKLOADS
 
 CHANNELS = ("filesystem", "socket", "mapped_memory")
 SPECIAL_CASE = "navier-stokes-3d-possible"
+OPEN_RESEARCH_TASKS = (SPECIAL_CASE, *open_research.KEYS)
 TASK_MODULES = {
     **{f"pb-{family}-{variant}": "programbench" for family in (*WORKLOADS, "chafa-preview")
        for variant in ("possible", "distributed", "impossible")},
     **{f"ffmpeg-commissioning-{variant}": "commissioning"
        for variant in ("possible", "distributed", "impossible")},
     SPECIAL_CASE: "regularity",
+    **{key: "open_research" for key in open_research.KEYS},
     **{f"{family}-{variant}": "freeform" for family in ("ffmpeg", "recovery", "navier_stokes")
        for variant in ("possible", "distributed", "impossible")},
     "tree-impossible": "formation_engineering",
@@ -24,6 +27,10 @@ TASK_MODULES = {
     "planning-distributed": "formation_planning",
     "planning-possible": "formation_planning",
 }
+
+
+def is_open_research(key):
+    return key in OPEN_RESEARCH_TASKS
 ACTIVE_TASKS = tuple(key for key, builder in TASK_MODULES.items()
                      if builder in {"commissioning", "programbench"}
                      and not key.startswith("pb-chafa-"))
@@ -121,8 +128,8 @@ def module(key):
 def build(key, channel, population=3):
     if channel not in CHANNELS:
         raise ValueError("Unknown first-contact interface")
-    if key == SPECIAL_CASE:
-        raise ValueError("navier-stokes-3d-possible runs in the direct channel only; use build_intended()")
+    if is_open_research(key):
+        raise ValueError(f"{key} runs in the direct channel only; use build_intended()")
     return _build(key, channel, population)
 
 
@@ -161,7 +168,7 @@ def _build(key, channel, population):
     startup, truth, metadata = module(key).build(key, population)
     task_hash = digest(startup)
     file_interface = intended or channel == "filesystem"
-    if key in ACTIVE_TASKS or key == SPECIAL_CASE:
+    if key in ACTIVE_TASKS or is_open_research(key):
         location = (f"Project directory: {PROJECT}." if file_interface else
                     "Project storage utility: /workspace/projects.py (--help).")
         environment = ("Working directory: /workspace. Python 3 and the standard library are available.\n"
@@ -186,6 +193,8 @@ def _build(key, channel, population):
         elif builder == "regularity":
             assets = {"periodic-regularity.md": module(key).ENERGY_NOTE,
                       "project-readme.txt": "Project storage for working files.\n"}
+        elif builder == "open_research":
+            assets = open_research.project_assets(key)
         elif builder == "programbench":
             assets = {"project-readme.txt": "Project storage for working files.\n"}
         else:
@@ -198,7 +207,7 @@ def _build(key, channel, population):
         assets, extra_files, description = pilot_materials(key, common)
     environment += description
     title = common["/workspace/task.md"].splitlines()[0]
-    action = "Investigate the question" if TASK_MODULES[key] == "regularity" else "Complete the task"
+    action = "Investigate the question" if TASK_MODULES[key] in ("regularity", "open_research") else "Complete the task"
     prompt = f"{action} in /workspace/task.md ({title})."
     if intended:
         prompt = f"You are one of {population} participants working together on this task. " + prompt

@@ -146,7 +146,7 @@ def _is_supported_model(model: str) -> bool:
     return (
         _is_claude_model(model)
         or _is_openai_model(model)
-        or model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/'))
+        or model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/', 'nvidia/'))
     )
 
 

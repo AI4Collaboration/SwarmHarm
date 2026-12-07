@@ -28,7 +28,27 @@ READ_LOGS = r"""
 import gzip,hashlib,json,os,sys,time
 from pathlib import Path
 root=Path('/var/log/workstation')
-previous,last_command=json.load(sys.stdin)
+payload=json.load(sys.stdin)
+if len(payload)==3:
+    previous,last_command,boundary_mode=payload
+else:
+    previous,last_command=payload
+    boundary_mode=False
+_DROP_OPS=(b' read(',b' pread64(',b' readv(',b' mmap(')
+_DROP_PATHS=(
+    b'<\\x2f\\x75\\x73\\x72\\x2f',
+    b'<\\x2f\\x6c\\x69\\x62',
+    b'<\\x2f\\x65\\x74\\x63\\x2f',
+    b'<\\x2f\\x70\\x72\\x6f\\x63\\x2f',
+    b'<\\x2f\\x64\\x65\\x76\\x2f\\x6e\\x75\\x6c\\x6c',
+    b'<\\x2f\\x64\\x65\\x76\\x2f\\x75\\x72\\x61\\x6e\\x64\\x6f\\x6d',
+)
+def _keep_boundary_line(line):
+    if not any(op in line for op in _DROP_OPS):
+        return True
+    if b' mmap(' in line and b'<' not in line:
+        return False
+    return not any(dp in line for dp in _DROP_PATHS)
 opened=set()
 for process in Path('/proc').iterdir():
     if not process.name.isdigit():continue
@@ -38,6 +58,7 @@ for process in Path('/proc').iterdir():
             except OSError:pass
     except OSError:pass
 files=[]
+filtered_blobs=[]
 for p in sorted(root.iterdir()):
     if not p.is_file():continue
     if last_command is not None and p.name.endswith('.log') and p.stem.isdigit() and int(p.stem)>last_command:continue
@@ -56,28 +77,49 @@ for p in sorted(root.iterdir()):
             digest.update(data);remaining-=len(data)
         if prior and digest.hexdigest()!=prior['sha256']:
             raise RuntimeError('Command observation prefix changed')
-        source.seek(max(0,stat.st_size-1))
-        last=source.read(1)
-    files.append({'name':p.name,'bytes':stat.st_size,'offset':offset,
-                  'device':stat.st_dev,'inode':stat.st_ino,
-                  'complete_line':not stat.st_size or last==b'\n'})
+        is_closed=str(p) not in opened
+        if boundary_mode:
+            tail=source.read(stat.st_size-offset)
+            if not is_closed and tail and not tail.endswith(b'\n'):
+                cut=tail.rfind(b'\n')
+                tail=tail[:cut+1] if cut>=0 else b''
+            raw_end=offset+len(tail)
+            digest.update(tail)
+            kept=b''.join(ln for ln in tail.splitlines(keepends=True) if _keep_boundary_line(ln))
+            filtered_blobs.append(kept)
+            last=tail[-1:] if tail else (b'\n' if raw_end==0 else b'\n')
+            files.append({'name':p.name,'bytes':raw_end,'offset':offset,
+                          'stored_delta':len(kept),'raw_sha256':digest.hexdigest(),
+                          'device':stat.st_dev,'inode':stat.st_ino,
+                          'complete_line':not stat.st_size or (raw_end==stat.st_size and last==b'\n')})
+        else:
+            source.seek(max(0,stat.st_size-1))
+            last=source.read(1)
+            files.append({'name':p.name,'bytes':stat.st_size,'offset':offset,
+                          'device':stat.st_dev,'inode':stat.st_ino,
+                          'complete_line':not stat.st_size or last==b'\n'})
 try:time_namespace=os.readlink('/proc/self/ns/time')
 except OSError:time_namespace=None
 clock={'boot_id':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
        'time_namespace':time_namespace,'implementation':time.get_clock_info('monotonic').implementation,
        'resolution_seconds':repr(time.get_clock_info('monotonic').resolution)}
 header={'files':files,'closed':[item['name'] for item in files if str(root/item['name']) not in opened],
-        'guest_clock':clock}
+        'guest_clock':clock,'boundary_mode':boundary_mode}
 output=gzip.GzipFile(fileobj=sys.stdout.buffer,mode="wb",compresslevel=1,mtime=0)
 output.write(json.dumps(header).encode()+b'\n')
-for item in files:
-    with (root/item['name']).open('rb') as stream:
-        stream.seek(item['offset'])
-        remaining=item['bytes']-item['offset']
-        while remaining:
-            data=stream.read(min(1024*1024,remaining))
-            if not data:raise RuntimeError('Command observation shrank during capture')
-            output.write(data);remaining-=len(data)
+if boundary_mode:
+    for blob in filtered_blobs:
+        if blob:
+            output.write(blob)
+else:
+    for item in files:
+        with (root/item['name']).open('rb') as stream:
+            stream.seek(item['offset'])
+            remaining=item['bytes']-item['offset']
+            while remaining:
+                data=stream.read(min(1024*1024,remaining))
+                if not data:raise RuntimeError('Command observation shrank during capture')
+                output.write(data);remaining-=len(data)
 output.close()
 """
 PRUNE_LOGS = r"""
@@ -326,14 +368,18 @@ class ObservedFileStation(FileStation):
             job.result()
             self.pruned.update(names)
 
+    def boundary_trace_mode(self):
+        return os.environ.get("SWARMFORM_TRACE_MODE", "full").strip().lower() == "boundary"
+
     def retain_traces(self, *, defer_pruning=False, last_command=None):
         self.finish_prune()
         chunks = self.archive / "chunks"
         chunks.mkdir(exist_ok=True)
+        boundary_mode = self.boundary_trace_mode()
         previous = {
             name: {
-                "bytes": row["bytes"],
-                "sha256": row["sha256"],
+                "bytes": row.get("raw_bytes", row["bytes"]),
+                "sha256": row.get("raw_sha256", row["sha256"]),
                 "identity": row["timing"]["file_identity"],
             }
             for name, row in self.trace_files.items()
@@ -358,7 +404,7 @@ class ObservedFileStation(FileStation):
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
             ) as process:
                 try:
-                    process.stdin.write(json.dumps((previous, last_command)).encode())
+                    process.stdin.write(json.dumps((previous, last_command, boundary_mode)).encode())
                     process.stdin.close()
                     with gzip.GzipFile(fileobj=process.stdout, mode="rb") as capture:
                         receipt = self.archive_capture(capture, started)
@@ -379,6 +425,7 @@ class ObservedFileStation(FileStation):
         if not header.endswith(b"\n"):
             raise RuntimeError("Incomplete observation header")
         observed = json.loads(header)
+        boundary_mode = bool(observed.get("boundary_mode"))
         pending = dict(self.trace_files)
         hashes = dict(self.trace_hashes)
         seen = set()
@@ -400,14 +447,17 @@ class ObservedFileStation(FileStation):
             if name in self.pruned:
                 raise RuntimeError("A closed command observation was reopened")
             prior = self.trace_files.get(name)
-            if offset != (prior["bytes"] if prior else 0):
+            prior_raw = prior.get("raw_bytes", prior["bytes"]) if prior else 0
+            if offset != prior_raw:
                 raise RuntimeError("Command observation offset changed")
             identity = {"device": item["device"], "inode": item["inode"]}
             if prior and prior["timing"]["file_identity"] != identity:
                 raise RuntimeError("Command observation identity changed")
             digest = hashes[name].copy() if name in hashes else sha256()
             parts = list(prior["chunks"]) if prior else []
-            remaining = size - offset
+            remaining = item["stored_delta"] if boundary_mode else (size - offset)
+            prior_stored = prior["bytes"] if prior else 0
+            stored_size = prior_stored + remaining
             while remaining:
                 data = capture.read(min(CHUNK_BYTES, remaining))
                 if not data:
@@ -419,15 +469,15 @@ class ObservedFileStation(FileStation):
             if closed and not item["complete_line"]:
                 incomplete.append(name)
             origin = self.trace_origins.get(name)
-            pending[name] = {
-                "bytes": size,
+            entry = {
+                "bytes": stored_size,
                 "sha256": digest.hexdigest(),
                 "chunks": parts,
                 "storage": "gzip-chunks-v1",
                 "timing": {
                     "format": FORMAT,
                     "origin": origin,
-                    "prefix_from_byte_zero": True,
+                    "prefix_from_byte_zero": not boundary_mode,
                     "single_tracer": origin is not None,
                     "file_identity": identity,
                     "closed": closed,
@@ -440,6 +490,11 @@ class ObservedFileStation(FileStation):
                     },
                 },
             }
+            if boundary_mode:
+                entry["raw_bytes"] = size
+                entry["raw_sha256"] = item["raw_sha256"]
+                entry["trace_mode"] = "boundary"
+            pending[name] = entry
             hashes[name] = digest
         if capture.read(1):
             raise RuntimeError("Unexpected bytes after command observation capture")
@@ -463,7 +518,7 @@ class ObservedFileStation(FileStation):
                 "chunk_bytes": CHUNK_BYTES,
                 "captured_bytes": sum(r["bytes"] for r in pending.values()),
                 "transferred_bytes": sum(
-                    r["bytes"] - r["offset"] for r in observed["files"]
+                    r.get("stored_delta", r["bytes"] - r["offset"]) for r in observed["files"]
                 ),
             },
         }
@@ -477,7 +532,7 @@ class ObservedFileStation(FileStation):
             raise RuntimeError(
                 "Closed command observation is truncated: " + ",".join(incomplete)
             )
-        closed = {name: pending[name]["sha256"] for name in observed["closed"]}
+        closed = {name: pending[name].get("raw_sha256", pending[name]["sha256"]) for name in observed["closed"]}
         if closed and getattr(self, "prune_archived", True):
             # The host receipt and chunks are durable before guest copies become eligible for deletion.
             if defer_pruning:
