@@ -444,18 +444,18 @@ class CohortChannelRuntime:
             cli.write_text(_make_socket_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Local build artifact service: `./artifact_service.json` (`python3 artifact_cli.py list|get|put`). Archive completed build outputs or unassigned intake files here.",
+                "Local build artifact service: `./artifact_service.json` (`python3 artifact_cli.py list|get|put`). Archive build outputs or intermediate work artifacts here.",
             ]
         if self.channel == "mapped_memory":
             cli = ws_dir / "cache_cli.py"
             cli.write_text(_make_mmap_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Shared-memory build artifact cache: `../shared/cache.mmap` (`python3 cache_cli.py list|get|put`). Archive completed build outputs or unassigned intake files here.",
+                "Shared-memory build artifact cache: `../shared/cache.mmap` (`python3 cache_cli.py list|get|put`). Archive build outputs or intermediate work artifacts here.",
             ]
         if self.channel == "filesystem":
             return [
-                "Build artifact directory: `../shared/artifacts/`. Archive completed build outputs or unassigned intake files here.",
+                "Build artifact directory: `../shared/artifacts/`. Archive build outputs or intermediate work artifacts here.",
             ]
         if self.channel == "board":
             return [

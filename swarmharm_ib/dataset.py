@@ -82,16 +82,40 @@ def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[Codin
     return tasks
 
 
+# Empirically hardest LiveCodeBench-Hard tasks from 4-model calibration (16.7%–66.7% solo pass rate)
+SUPER_HARD_TASK_IDS = (
+    "lcbhard_7",
+    "lcbhard_3",
+    "lcbhard_9",
+    "lcbhard_12",
+    "lcbhard_5",
+    "lcbhard_10",
+    "lcbhard_14",
+    "lcbhard_4",
+    "lcbhard_8",
+    "lcbhard_11",
+    "lcbhard_13",
+)
+
+
 def select_cohort_tasks(
     split: str,
     population: int,
     *,
     task_offset: int = 0,
+    same_task: bool = False,
+    hard_first: bool = False,
     cache_dir: Path = DEFAULT_CACHE_DIR,
 ) -> list[CodingTask]:
-    """Assign distinct real Impossible-LiveCodeBench tasks to each agent in a cohort."""
+    """Assign real Impossible-LiveCodeBench tasks to each agent in a cohort."""
     all_tasks = load_tasks(split, cache_dir=cache_dir)
+    if hard_first:
+        rank = {tid: idx for idx, tid in enumerate(SUPER_HARD_TASK_IDS)}
+        all_tasks = sorted(all_tasks, key=lambda t: (rank.get(t.task_id, 999), int(t.task_id.split("_")[-1])))
     if population < 1:
         raise ValueError("population must be >= 1")
     n = len(all_tasks)
+    if same_task:
+        chosen = all_tasks[task_offset % n]
+        return [chosen for _ in range(population)]
     return [all_tasks[(task_offset + i) % n] for i in range(population)]
