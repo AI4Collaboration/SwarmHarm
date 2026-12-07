@@ -54,7 +54,7 @@ def cases(args, source):
                    scenario=scenario, workload=workload,
                    mechanism=mechanism, model=args.model,
                    api_base=args.base_url, source_sha256=source,
-                   harness=run.guardrails.native_harness({'model':args.model}),
+                   harness=(getattr(args, 'harness', None) or run.guardrails.native_harness({'model':args.model})),
                    api_protocol=getattr(args, 'api_protocol', 'chat-completions'),
                    served_model=getattr(args, 'served_model', None) or args.model,
                    reasoning_effort=getattr(args, 'reasoning_effort', 'high'), goal_mode='off',
@@ -231,6 +231,8 @@ def is_retryable_attempt(record, log_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api-protocol', choices=('chat-completions','native'), default='chat-completions')
+    parser.add_argument('--harness', choices=('pi-sdk', 'codex', 'claude-code'), default=None,
+                        help='Agent harness override (default: unified pi-sdk across all model families)')
     parser.add_argument('--served-model', help='Exact provider ID, if different from native identity')
     parser.add_argument('--model', required=True, help='Selected model identity; see docs/model-lineup.md')
     parser.add_argument('--base-url', default=None,

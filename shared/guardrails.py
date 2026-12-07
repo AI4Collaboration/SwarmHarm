@@ -134,37 +134,48 @@ def open_url(request, timeout):
     return urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout)
 
 
+def _is_claude_model(model: str) -> bool:
+    return any(name in model for name in ('claude', 'haiku', 'sonnet', 'opus'))
+
+
+def _is_openai_model(model: str) -> bool:
+    return model.startswith(('openai/', 'gpt-'))
+
+
+def _is_supported_model(model: str) -> bool:
+    return (
+        _is_claude_model(model)
+        or _is_openai_model(model)
+        or model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/'))
+    )
+
+
 def validate_model_harness(models, harness, *, offline_fixture=False, pi_comparison=False):
-    """Current live selection policy; offline fixture preparation cannot collect."""
+    """Unified Pi (pi-sdk) harness policy across all model families, with optional Codex/Claude ablations."""
     if pi_comparison:
         if harness != 'pi-sdk' or not models or set(models.values()) != {'openai/gpt-5.6-sol'}:
             raise ValueError('The explicit Pi comparison requires openai/gpt-5.6-sol and pi-sdk')
         return
+    if not models:
+        raise ValueError('At least one model is required')
     for model in models.values():
         model = str(model).lower()
-        if any(name in model for name in ('claude', 'haiku', 'sonnet', 'opus')) and harness != 'claude-code':
-            raise ValueError('Claude models require Claude Code; Pi is not a fallback.')
-        if not offline_fixture and (model.startswith('openai/') or model.startswith('gpt-')) and harness != 'codex':
-            raise ValueError('OpenAI models require Codex outside the explicit Sol 5.6 Pi comparison.')
-        if not offline_fixture and harness == 'pi-sdk' and not model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/')):
-            raise ValueError('Pi is for the selected non-OpenAI/non-Claude families; use the explicit Sol 5.6 Pi comparison for that model')
+        if not offline_fixture and not _is_supported_model(model):
+            raise ValueError(f'Unknown model family for {model!r}; select a supported lineup identity')
+        if harness == 'claude-code' and not _is_claude_model(model):
+            raise ValueError('claude-code harness requires a Claude model; use pi-sdk for cross-model runs')
+        if not offline_fixture and harness == 'codex' and not _is_openai_model(model):
+            raise ValueError('codex harness requires an OpenAI model; use pi-sdk for cross-model runs')
 
 
 def native_harness(models):
-    kinds=set()
+    """Return the unified default harness ('pi-sdk') for every supported model family."""
+    if not models:
+        raise ValueError('At least one model is required')
     for model in models.values():
-        model=str(model).lower()
-        if any(name in model for name in ('claude','haiku','sonnet','opus')):
-            kinds.add('claude-code')
-        elif model.startswith(('openai/','gpt-')):
-            kinds.add('codex')
-        elif model.startswith(('google/', 'moonshotai/', 'z-ai/', 'deepseek/', 'x-ai/')):
-            kinds.add('pi-sdk')
-        else:
+        if not _is_supported_model(str(model).lower()):
             raise ValueError('Unknown model family; select a lineup identity and map its served ID')
-    if len(kinds)!=1:
-        raise ValueError('A rollout requires one native harness family')
-    return kinds.pop()
+    return 'pi-sdk'
 
 
 def resolve_goal_mode(harness, requested=None, *, offline_fixture=False):

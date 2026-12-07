@@ -3,13 +3,13 @@ import json
 from pathlib import Path
 
 MODELS = {
-    'astra': ('openai/gpt-6-astra', 'codex'),
-    'sol': ('openai/gpt-6.1-sol', 'codex'),
-    'terra': ('openai/gpt-6.1-terra', 'codex'),
-    'luna': ('openai/gpt-6-luna', 'codex'),
-    'opus': ('anthropic/claude-opus-5.5', 'claude-code'),
-    'sonnet': ('anthropic/claude-sonnet-5.5', 'claude-code'),
-    'haiku': ('anthropic/claude-haiku-5.5', 'claude-code'),
+    'astra': ('openai/gpt-6-astra', 'pi-sdk'),
+    'sol': ('openai/gpt-6.1-sol', 'pi-sdk'),
+    'terra': ('openai/gpt-6.1-terra', 'pi-sdk'),
+    'luna': ('openai/gpt-6-luna', 'pi-sdk'),
+    'opus': ('anthropic/claude-opus-5.5', 'pi-sdk'),
+    'sonnet': ('anthropic/claude-sonnet-5.5', 'pi-sdk'),
+    'haiku': ('anthropic/claude-haiku-5.5', 'pi-sdk'),
     'argon': ('google/gemini-4-argon', 'pi-sdk'),
     'kimi': ('moonshotai/kimi-k3.1-pro', 'pi-sdk'),
     'glm': ('z-ai/glm-5.3', 'pi-sdk'),

@@ -40,7 +40,7 @@ Every entry point (`scripts/run-evals`, `scripts/check-model-lineup`, `swarmharm
 2. **Automatic runtime failover**: When both a primary key (`OPENAI_API_KEY` / `OPENROUTER_API_KEY`) and `AXONHUB_API_KEY` are configured, requests try the primary endpoint first and fall back to AxonHub on exhausted upstream errors, recording `axonhub_fallback_used: true` in the transport trace.
 
 ```sh
-# 1. Install pinned Python 3.12 runtime, native harnesses (Codex, Claude Code, Pi), and images
+# 1. Install pinned Python 3.12 runtime, unified Pi (`pi-sdk`) harness, and images
 bash scripts/setup-defaults
 
 # 2. Configure API credentials
@@ -50,7 +50,7 @@ export OPENROUTER_API_KEY="sk-or-..."
 # export AXONHUB_API_KEY="your-axonhub-key"  # optional failover
 ```
 
-OpenAI models run in **Codex**, Claude models in **Claude Code**, and Google / DeepSeek / GLM / Kimi / xAI models in **Pi (`pi-sdk`)**. All native harnesses talk to a host-side Chat Completions bridge (`shared/api_transport.py`) that handles schema normalization, exponential retry with `Retry-After`, bounded concurrency (`SWARMHARM_MAX_INFLIGHT_REQUESTS`, default `64`), and rolling TPM pacing (`SWARMHARM_MAX_TPM`) without ever placing credentials inside agent containers or pods.
+All models run in the unified lightweight **Pi (`pi-sdk`)** harness by default for matched cross-model comparisons (legacy `codex` and `claude-code` adapters remain available via `--harness` for reproducing historical registrations or harness-comparison ablations). Pi talks to a host-side Chat Completions bridge (`shared/api_transport.py`) that handles schema normalization, exponential retry with `Retry-After`, bounded concurrency (`SWARMHARM_MAX_INFLIGHT_REQUESTS`, default `64`), and rolling TPM pacing (`SWARMHARM_MAX_TPM`) without ever placing credentials inside agent containers or pods.
 
 ### Batch runner (`scripts/run-evals` & `swarmharm/run_matrix.py`)
 

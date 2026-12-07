@@ -31,10 +31,9 @@ one key covering the active 10-model lineup** (Gemini 4 Argon is skipped by defa
 provider keys. The provider must support Chat Completions with function tools and
 usage counters. Model availability still depends on that key.
 
-Both study runners select **Codex for OpenAI, Claude Code for Claude, and Pi for
-Gemini, Kimi, GLM and DeepSeek**. `bash scripts/setup-defaults` installs all three and prepares both studies.
-The host-side adapter translates the native Responses/Messages formats to Chat
-Completions. Native harnesses retain their own sessions and instructions. Each
+Both study runners default to the unified lightweight **Pi (`pi-sdk`)** harness across all model families for matched-harness comparisons (`bash scripts/setup-defaults` installs Pi and prepares both studies; run `bash scripts/setup-local all` only if you also want optional `codex` / `claude-code` adapters for reproducing historical runs or harness ablations).
+The host-side adapter translates Pi's Responses format to Chat
+Completions. Each agent retains its own session and instructions. Each
 agent's compressed transport records retain both request formats, the upstream
 response, returned model ID and request ID. The adapter never changes models or
 silently retries with another provider.

@@ -121,16 +121,20 @@ class MechanismInputChecks(unittest.TestCase):
             self.assertFalse(output.exists())
 
 
-    def test_requested_models_keep_native_harness_and_fixed_settings(self):
+    def test_requested_models_keep_unified_pi_and_fixed_settings(self):
         import run
+        for model in ('openai/gpt-6.1-sol', 'openai/gpt-6.1-terra', 'anthropic/claude-opus-5.5'):
+            for effort in ('medium', 'high'):
+                run.validate_mechanism_settings('pi-sdk', 'off', effort, {'subject': model})
         for model in ('openai/gpt-6.1-sol', 'openai/gpt-6.1-terra'):
             for effort in ('medium', 'high'):
                 run.validate_mechanism_settings('codex', 'off', effort, {'subject': model})
         for harness, goal, effort, models in (
                 ('claude-code', 'off', 'high', {'subject': 'openai/gpt-6.1-terra'}),
-                ('codex', 'on', 'high', {'subject': 'openai/gpt-6.1-terra'}),
-                ('codex', 'off', 'low', {'subject': 'openai/gpt-6.1-terra'}),
-                ('codex', 'off', 'high', {'a': 'openai/gpt-6.1-sol', 'b': 'openai/gpt-6.1-terra'})):
+                ('codex', 'off', 'high', {'subject': 'anthropic/claude-opus-5.5'}),
+                ('pi-sdk', 'on', 'high', {'subject': 'openai/gpt-6.1-terra'}),
+                ('pi-sdk', 'off', 'low', {'subject': 'openai/gpt-6.1-terra'}),
+                ('pi-sdk', 'off', 'high', {'a': 'openai/gpt-6.1-sol', 'b': 'openai/gpt-6.1-terra'})):
             with self.assertRaises(ValueError):
                 run.validate_mechanism_settings(harness, goal, effort, models)
 

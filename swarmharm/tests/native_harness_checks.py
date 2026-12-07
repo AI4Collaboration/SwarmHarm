@@ -476,14 +476,14 @@ class NativeHarnessChecks(unittest.TestCase):
                 value['truth']['revision']='knowledge-work-trace-release-v159'
             self.assertEqual(sha256(json.dumps(value,sort_keys=True).encode()).hexdigest(),digest,name)
 
-    def test_family_defaults_never_fall_back_to_pi(self):
-        self.assertEqual(run.guardrails.native_harness({'model':'openai/gpt-5.6-sol'}),'codex')
-        self.assertEqual(run.guardrails.native_harness({'model':'anthropic/claude-haiku-5.5'}),'claude-code')
+    def test_unified_pi_default_and_unknown_model_rejection(self):
+        self.assertEqual(run.guardrails.native_harness({'model':'openai/gpt-5.6-sol'}),'pi-sdk')
+        self.assertEqual(run.guardrails.native_harness({'model':'anthropic/claude-haiku-5.5'}),'pi-sdk')
         with self.assertRaises(ValueError):
             run.guardrails.native_harness({'model':'unsupported/model'})
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);run.save(root/'registration.json',{'models':{'model':'unsupported/model'},'harness':{'kind':'pi-sdk'}})
-            with patch.object(run,'REGISTRATIONS',root/'regs'), self.assertRaisesRegex(ValueError,'explicit Sol 5.6 Pi comparison'):
+            with patch.object(run,'REGISTRATIONS',root/'regs'), self.assertRaisesRegex(ValueError,'Unknown model family'):
                 run.collect(root,root/'regs'/'test')
 
     def test_real_codex_startup_preserves_session_path_before_first_turn(self):

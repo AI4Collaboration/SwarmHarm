@@ -40,7 +40,7 @@ scripts/run-swarmform
 scripts/run-swarmform --concurrency 8 --max-concurrent-agents 32 --execute --out ../swarmform-main
 ```
 
-To collect the 30 software tasks across multiple or all 10 active lineup models (Gemini 4 Argon deferred; still selectable via `--models argon`) against one OpenAI-compatible API endpoint with their native harnesses (or `--swarmform-harness chat-completions`), use `scripts/run-evals`:
+To collect the 30 software tasks across multiple or all 10 active lineup models (Gemini 4 Argon deferred; still selectable via `--models argon`) against one OpenAI-compatible API endpoint under the unified Pi (`pi-sdk`) harness (or `--swarmform-harness chat-completions`), use `scripts/run-evals`:
 
 ```sh
 python3.12 scripts/run-evals --sandbox local --studies swarmform --all-swarmform-models \

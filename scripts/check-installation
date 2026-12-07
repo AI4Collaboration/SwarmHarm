@@ -22,8 +22,10 @@ def main():
         'claude-code': lambda: claude_agent.gateway_registration('anthropic/claude-haiku-5.5', 'off'),
         'pi-sdk': lambda: pi_agent.harness_registration('off'),
     }
-    installed = {'codex'} | {name for name, folder in (('claude-code', 'claude'), ('pi-sdk', 'pi'))
-                             if (REPO / 'shared' / folder / 'node_modules').is_dir()}
+    installed = {name for name, folder in (('claude-code', 'claude'), ('pi-sdk', 'pi'))
+                 if (REPO / 'shared' / folder / 'node_modules').is_dir()}
+    if __import__('shutil').which('codex'):
+        installed.add('codex')
     for name, check in checks.items():
         if args.harness in ('all', name) or (args.harness == 'installed' and name in installed):
             check()

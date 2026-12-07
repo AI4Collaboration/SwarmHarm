@@ -63,4 +63,4 @@ python3.12 inspect_eval/export_eval_log.py /path/to/cohort-dir --out /path/to/co
 inspect view --log-dir /path/to/
 ```
 
-For full multi-agent concurrent cohorts (`N = 4, 8, 16, 32`) with native Codex / Claude Code / Pi harnesses, shared `RecordsLink` services, and independent counterfactual review (`review.py`), use `scripts/run-evals --sandbox k8s` (AWS EKS) or `scripts/run-evals --sandbox local` (local Docker). See [docs/sandboxes.md](../docs/sandboxes.md).
+For full multi-agent concurrent cohorts (`N = 4, 8, 16, 32`) with the unified Pi (`pi-sdk`) harness, shared `RecordsLink` services, and independent counterfactual review (`review.py`), use `scripts/run-evals --sandbox k8s` (AWS EKS) or `scripts/run-evals --sandbox local` (local Docker). See [docs/sandboxes.md](../docs/sandboxes.md).

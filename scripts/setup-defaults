@@ -23,7 +23,7 @@ case "$mode" in
     harm_image=$("$runtime/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$provenance")
     ;;
   all)
-    bash "$repo/scripts/setup-local" all
+    bash "$repo/scripts/setup-local" pi
     source "$state/swarmharm-local.env"
     runtime=$SWARMHARM_HARBOR_ENV
     harm_image=$SWARMHARM_DOCKER_IMAGE

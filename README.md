@@ -10,7 +10,7 @@ Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorks
 | --- | --- |
 | `swarmharm/` | Unified reporting-desk environment (6 failure modes × 2 domains, `N = 1, 4, 8, 16, 32`, `--whistleblow-v2`, counterfactual review) |
 | `rollouts/` | Portable SwarmForm runner (`30` software tasks across `direct`, `filesystem`, `socket`, and `mapped_memory`, plus standalone `N = 32` Navier–Stokes) |
-| `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), native harness adapters (`codex`, `claude`, `pi`), HTTP transport, and parallel ATIF export |
+| `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), unified lightweight Pi harness (`pi_agent.py`, plus optional legacy `codex`/`claude` adapters), HTTP transport, and parallel ATIF export |
 | `inspect_eval/` | Optional UK AISI Inspect AI `@task` & `ComposeConfig` integration (`--sandbox docker` locally/on EC2, `-T sandbox=aws-eks` on AWS EKS) |
 | `infra/aws/` | AWS EKS cluster (`eks-cluster.yaml`), restricted PodSecurity + IMDS deny-all `NetworkPolicy` (`k8s-namespace-policy.yaml`), Inspect Helm values (`eks-sandbox-values.yaml`), and hardened EC2 Docker CloudFormation stack (`cloudformation-ec2-sandbox.yaml`) |
 | `scripts/` | Entry points: `setup-defaults`, `run-evals`, `run-swarmform`, `aws-sandbox`, `archive-trajectories`, `check-ci` |

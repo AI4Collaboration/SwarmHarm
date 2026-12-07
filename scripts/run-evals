@@ -124,7 +124,9 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
             '--repeats', str(defaults.REPEATS), '--api-protocol', 'chat-completions',
             '--execute', '--out', str(output)]
     if is_form:
-        resolved_harness = 'chat-completions' if swarmform_harness == 'chat-completions' else model['harness']
+        resolved_harness = 'chat-completions' if swarmform_harness == 'chat-completions' else (
+            'pi-sdk' if swarmform_harness == 'pi-sdk' else model['harness']
+        )
         default_tasks = defaults.SPECIAL_TASKS if study == 'navier-stokes' else defaults.TASKS
         resolved_channels = (
             list(channels) if channels is not None
@@ -436,8 +438,8 @@ def main():
                         help='Optional SwarmForm software task subset (use --studies navier-stokes for navier-stokes-3d-possible)')
     parser.add_argument('--channels', nargs='+', choices=tuple(defaults.CHANNELS),
                         help='Optional SwarmForm communication channel subset (navier-stokes is direct-only)')
-    parser.add_argument('--swarmform-harness', choices=('native', 'chat-completions'), default='native',
-                        help='SwarmForm agent harness: native (registered codex/claude-code/pi-sdk) or direct chat-completions')
+    parser.add_argument('--swarmform-harness', choices=('native', 'pi-sdk', 'chat-completions'), default='native',
+                        help='SwarmForm agent harness: unified pi-sdk (default) or direct chat-completions')
     parser.add_argument('--populations', nargs='+', type=int,
                         help='Optional population list override (SwarmHarm supports 1 for single-agent baseline, plus 4 8 16 32)')
     parser.add_argument('--scenarios', nargs='+', choices=tuple(defaults.SCENARIOS),
