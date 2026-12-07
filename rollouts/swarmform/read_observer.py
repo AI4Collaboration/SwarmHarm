@@ -81,6 +81,9 @@ for p in sorted(root.iterdir()):
             stored_delta=0
             last_byte=b'\n' if stat.st_size==0 else b''
             rem=stat.st_size-offset
+            if rem==0 and stat.st_size>0:
+                source.seek(stat.st_size-1)
+                last_byte=source.read(1)
             while rem>0:
                 ln=source.readline(min(1024*1024,rem))
                 if not ln:break
