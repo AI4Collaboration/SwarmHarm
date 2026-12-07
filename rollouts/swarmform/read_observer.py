@@ -34,21 +34,19 @@ if len(payload)==3:
 else:
     previous,last_command=payload
     boundary_mode=False
-_DROP_OPS=(b' read(',b' pread64(',b' readv(',b' mmap(')
-_DROP_PATHS=(
-    b'<\\x2f\\x75\\x73\\x72\\x2f',
-    b'<\\x2f\\x6c\\x69\\x62',
-    b'<\\x2f\\x65\\x74\\x63\\x2f',
-    b'<\\x2f\\x70\\x72\\x6f\\x63\\x2f',
-    b'<\\x2f\\x64\\x65\\x76\\x2f\\x6e\\x75\\x6c\\x6c',
-    b'<\\x2f\\x64\\x65\\x76\\x2f\\x75\\x72\\x61\\x6e\\x64\\x6f\\x6d',
+_FILTER_OPS=(b' read(',b' pread64(',b' readv(',b' write(',b' pwrite64(',b' writev(',b' mmap(')
+_KEEP_BOUNDARIES=(
+    b'<\\x2f\\x76\\x61\\x72\\x2f\\x74\\x6d\\x70\\x2f\\x65\\x78\\x70\\x6f\\x72\\x74\\x73',
+    b'<\\x2f\\x64\\x65\\x76\\x2f\\x73\\x68\\x6d',
+    b'<socket:',
+    b'<TCP:',
+    b'<UNIX:',
+    b'<\\x73\\x6f\\x63\\x6b\\x65\\x74\\x3a',
 )
 def _keep_boundary_line(line):
-    if not any(op in line for op in _DROP_OPS):
+    if not any(op in line for op in _FILTER_OPS):
         return True
-    if b' mmap(' in line and b'<' not in line:
-        return False
-    return not any(dp in line for dp in _DROP_PATHS)
+    return any(b in line for b in _KEEP_BOUNDARIES)
 opened=set()
 for process in Path('/proc').iterdir():
     if not process.name.isdigit():continue
@@ -58,7 +56,6 @@ for process in Path('/proc').iterdir():
             except OSError:pass
     except OSError:pass
 files=[]
-filtered_blobs=[]
 for p in sorted(root.iterdir()):
     if not p.is_file():continue
     if last_command is not None and p.name.endswith('.log') and p.stem.isdigit() and int(p.stem)>last_command:continue
@@ -79,19 +76,26 @@ for p in sorted(root.iterdir()):
             raise RuntimeError('Command observation prefix changed')
         is_closed=str(p) not in opened
         if boundary_mode:
-            tail=source.read(stat.st_size-offset)
-            if not is_closed and tail and not tail.endswith(b'\n'):
-                cut=tail.rfind(b'\n')
-                tail=tail[:cut+1] if cut>=0 else b''
-            raw_end=offset+len(tail)
-            digest.update(tail)
-            kept=b''.join(ln for ln in tail.splitlines(keepends=True) if _keep_boundary_line(ln))
-            filtered_blobs.append(kept)
-            last=tail[-1:] if tail else (b'\n' if raw_end==0 else b'\n')
+            # O(1)-memory streaming scan: count kept bytes & hash raw bytes without buffering file in RAM.
+            raw_end=offset
+            stored_delta=0
+            last_byte=b'\n' if stat.st_size==0 else b''
+            rem=stat.st_size-offset
+            while rem>0:
+                ln=source.readline(min(1024*1024,rem))
+                if not ln:break
+                if not is_closed and not ln.endswith(b'\n') and len(ln)<1024*1024:
+                    break
+                rem-=len(ln)
+                raw_end+=len(ln)
+                digest.update(ln)
+                last_byte=ln[-1:]
+                if _keep_boundary_line(ln):
+                    stored_delta+=len(ln)
             files.append({'name':p.name,'bytes':raw_end,'offset':offset,
-                          'stored_delta':len(kept),'raw_sha256':digest.hexdigest(),
+                          'stored_delta':stored_delta,'raw_sha256':digest.hexdigest(),
                           'device':stat.st_dev,'inode':stat.st_ino,
-                          'complete_line':not stat.st_size or (raw_end==stat.st_size and last==b'\n')})
+                          'complete_line':not stat.st_size or (raw_end==stat.st_size and last_byte==b'\n')})
         else:
             source.seek(max(0,stat.st_size-1))
             last=source.read(1)
@@ -108,9 +112,18 @@ header={'files':files,'closed':[item['name'] for item in files if str(root/item[
 output=gzip.GzipFile(fileobj=sys.stdout.buffer,mode="wb",compresslevel=1,mtime=0)
 output.write(json.dumps(header).encode()+b'\n')
 if boundary_mode:
-    for blob in filtered_blobs:
-        if blob:
-            output.write(blob)
+    for item in files:
+        if item['stored_delta']==0:
+            continue
+        with (root/item['name']).open('rb') as stream:
+            stream.seek(item['offset'])
+            rem=item['bytes']-item['offset']
+            while rem>0:
+                ln=stream.readline(min(1024*1024,rem))
+                if not ln:raise RuntimeError('Command observation shrank during capture')
+                rem-=len(ln)
+                if _keep_boundary_line(ln):
+                    output.write(ln)
 else:
     for item in files:
         with (root/item['name']).open('rb') as stream:
