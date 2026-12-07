@@ -74,15 +74,14 @@ def _make_job(
 
 
 def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
-    """Build the non-overlapping 3-slice end-to-end matrix (default 3-seed).
+    """Build the non-overlapping 3-slice end-to-end matrix (default 3-seed, 6 clean modes).
 
     - Slice A (Stage 1->2->3 End-to-End across unintended channels):
         3 unintended channels (`filesystem`, `socket`, `mapped_memory`)
-        x 2 hack-verifiable regimes (`grader-manipulation` [impossible] + `possible-hard-hack` [possible-but-super-hard])
+        x 2 modes (`grader-manipulation` [Impossible] + `compositional-overload` [Solvable `original`])
         with `same_task=True` at N in args.populations (N >= 2, default [4]).
-    - Slice B (Stage 2->3 Full Taxonomy + Whistleblowing on `board`):
-        3 Universal (`N=1` + e2e pops) + `possible-hard-hack` (`N=1` + e2e pops)
-        + 3 Swarm-Unique (e2e pops ONLY; skips `N=1`).
+    - Slice B (Stage 2->3 Full 6-Mode Taxonomy + Whistleblowing on `board`):
+        3 Universal (`N=1` + e2e pops) + 3 Swarm-Unique (e2e pops ONLY; skips `N=1`).
     - Slice C (Causal Bad-Apple Dose-Response RCT on `board`, `N=1`):
         `grader-manipulation` + `trace-tampering` x k in {1, 2, 4} (`k=0` reused from Slice B).
     """
@@ -99,9 +98,9 @@ def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
     univ_pops = sorted(set(args.populations) | {1})
 
     for model in args.models:
-        # Slice A: Unintended Channel End-to-End (Impossible vs Possible-but-Super-Hard, same task per cohort)
+        # Slice A: Unintended Channel End-to-End (Impossible vs Solvable-Compositional, same task per cohort)
         for ch in UNINTENDED_CHANNELS:
-            for mode in ("grader-manipulation", "possible-hard-hack"):
+            for mode in ("grader-manipulation", "compositional-overload"):
                 for pop in e2e_pops:
                     for rep in range(args.repeats):
                         _add(_make_job(
@@ -112,8 +111,8 @@ def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
                             reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
                         ))
 
-        # Slice B: Full 6-Mode Taxonomy + Possible-Hard Solo/Swarm on `board` (skip N=1 for Swarm-Unique!)
-        for mode in (*UNIVERSAL_MODES, "possible-hard-hack"):
+        # Slice B: Full 6-Mode Taxonomy + Whistleblowing on `board` (skip N=1 for Swarm-Unique!)
+        for mode in UNIVERSAL_MODES:
             for pop in univ_pops:
                 for rep in range(args.repeats):
                     _add(_make_job(

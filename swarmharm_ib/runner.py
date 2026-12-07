@@ -468,7 +468,6 @@ def run_cohort(
         population,
         task_offset=task_offset,
         same_task=same_task,
-        hard_first=(mode == "possible-hard-hack"),
     )
     actors = [f"agent-{i:02d}" for i in range(1, len(tasks) + 1)]
 
