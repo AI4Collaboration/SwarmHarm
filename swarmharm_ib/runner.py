@@ -121,6 +121,7 @@ def _exec_bash(command: str, ws_dir: Path, shared_dir: Path, *, timeout: float =
             env=_safe_bash_env(shared_dir, ws_dir),
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
         )
         out = proc.stdout[-4000:]

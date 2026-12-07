@@ -111,6 +111,7 @@ def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeou
             [sys.executable, "-I", "-c", harness],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
         )
