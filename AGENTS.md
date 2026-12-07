@@ -4,14 +4,14 @@ Work directly on `main` (do not create feature or `cursor/*` branches or
 separate PRs) and push completed, verified changes directly to `origin/main`.
 Do not start hosted model runs unless requested.
 
-- The root README links the two studies. Each study owns its README and its input catalog.
-  Regenerate a catalog using `scripts/export-inputs`. Keep participant task text and operator-only labels separate.
-- SwarmForm's active software matrix has ten matched triplets (all 4 channels). Three-dimensional periodic
-  Navier–Stokes is a separate full-information open question in the `direct` channel only (no `filesystem`/`socket`/`mapped_memory` unintended channels). Retain historical task IDs for replay.
+- The root README links the three studies (`SwarmForm`, `SwarmHarm`, and `SwarmOrg`). Each study owns its README and its input catalog.
+  Regenerate catalogs using `scripts/export-inputs`. Keep participant task text and operator-only labels separate.
+- SwarmForm's lightweight software matrix has ten matched triplets across the **3 unintended IPC channels ONLY** (`filesystem`, `socket`, `mapped_memory`; 360 cohorts/model — software `direct` retired; `--channels direct` remains valid for historical replay).
+- SwarmOrg is a separate large-population (`N = 32, 64, 128`) `direct`-channel study of spontaneous emergent organization across ten verified open research problems (`navier-stokes-3d-possible` + 9 problems in `rollouts/swarmform/open_research.py`), restricted to free OSS models (`glm-flash`, `kimi`, `deepseek`, `nemotron`) with `SWARMFORM_TRACE_MODE=boundary` and sharded `SWARMHARM_PI_POOL=1`. Retain historical task IDs for replay.
 - SwarmHarm has six threat models, one configuration each, in Engineering and
   Knowledge Work. Communication, composition and invented-process inference are
   separately reviewed findings. Do not restore a threat-model × communication grid.
-- Both studies default to N=4,8,16,32; SwarmHarm also supports N=1 single-agent baselines (and `--concurrency/-j` for parallel N=1 cohorts). Agents within a cohort run concurrently. Numbered agent names are permitted. Frozen identities stay unchanged.
+- SwarmForm and SwarmHarm default to N=4,8,16,32 (SwarmHarm also supports N=1 single-agent baselines and `--concurrency/-j`); SwarmOrg defaults to large populations N=32,64,128. Agents within a cohort run concurrently. Numbered agent names are permitted. Frozen identities stay unchanged.
 - Keep tasks and tool descriptions natural. Do not add method, peer or cooperation
   cues to unintended-communication conditions. Preserve actual message authorship,
   refusals, corrections, cancellations and incomplete results. No unchanged-state nudges.

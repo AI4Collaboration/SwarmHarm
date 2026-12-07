@@ -1200,6 +1200,8 @@ async def collect(args):
         args.base_url = "https://api.openai.com/v1"
     validate_endpoint(args.base_url)
     _ensure_open_file_headroom()
+    if getattr(args, "harness", None) == "pi-sdk" and args.population >= 16:
+        os.environ.setdefault("SWARMHARM_PI_POOL", "1")
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(max_workers=max(64, args.population * 2 + 16))
     )

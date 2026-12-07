@@ -77,7 +77,7 @@ def select_checks(files, full=False):
                 name.startswith(('docs/', 'swarmform/docs/', 'swarmharm/docs/')) or '/registrations/' in name or (
                 path.suffix == '.md' and not name.startswith(('swarmharm/', 'shared/')))):
             continue
-        elif name in {'swarmform/inputs.json', 'scripts/export-inputs'}:
+        elif name in {'swarmform/inputs.json', 'swarmorg/inputs.json', 'scripts/export-inputs'}:
             checks.add('catalog')
         elif name == 'scripts/check_dataset_admission_contract.py':
             checks.add('inventory')
@@ -224,7 +224,7 @@ def main(argv=None):
         parser.error('Selected checks need these harnesses: scripts/setup-local ' + ' '.join(missing))
     commands = {
         'inventory': ['scripts/check_dataset_admission_contract.py'],
-        'catalog': ['scripts/export-inputs', 'swarmform', '--check'],
+        'catalog': ['scripts/export-inputs', 'all', '--check'],
         'wording': ['shared/prompt-contract/checks.py'],
         'balanced': ['swarmharm/scripts/check_balanced_study.py'],
         'format': ['scripts/check_format_contract.py', LAB],

@@ -15,6 +15,7 @@ import threading
 HERE = Path(__file__).resolve().parent
 PI_DIR = HERE / 'pi'
 AGENT = PI_DIR / 'agent.mjs'
+POOL = PI_DIR / 'pool.mjs'
 PI_VERSION = '1.5.0'
 GOAL_PACKAGE = '@narumitw/pi-goal'
 GOAL_VERSION = '0.54.15'
@@ -123,6 +124,157 @@ def goal_prompt(task):
     return '/goal ' + shlex.quote(task)
 
 
+class _PiPoolShard:
+    """One shared Node.js process multiplexing up to ~32 isolated Pi SDK sessions."""
+
+    def __init__(self, shard_id):
+        self.shard_id = shard_id
+        self.lock = threading.Lock()
+        self.slots = {}
+        self.closed_events = {}
+        env = {
+            'PATH': os.environ.get('PATH', ''),
+            'HOME': os.environ.get('HOME', '/tmp'),
+            'PI_OFFLINE': '1',
+            'PI_TELEMETRY': '0',
+            'PI_SKIP_VERSION_CHECK': '1',
+        }
+        self.process = subprocess.Popen(
+            [node_binary(), str(POOL)], cwd=PI_DIR, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.err_reader = threading.Thread(target=self._drain_stderr, daemon=True)
+        self.reader.start()
+        self.err_reader.start()
+
+    def _drain_stderr(self):
+        for _ in self.process.stderr:
+            pass
+
+    def _read(self):
+        for raw in self.process.stdout:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if message.get('type') == 'pool_closed':
+                break
+            slot_id = message.pop('slot', None)
+            if not slot_id:
+                continue
+            with self.lock:
+                entry = self.slots.get(slot_id)
+                closed_ev = self.closed_events.get(slot_id)
+            if message.get('type') == 'closed':
+                if closed_ev is not None:
+                    closed_ev.set()
+                continue
+            if entry is not None:
+                actor, events = entry
+                events.put((actor, message))
+        rc = self.process.wait()
+        with self.lock:
+            remaining = list(self.slots.items())
+            self.slots.clear()
+            for ev in self.closed_events.values():
+                ev.set()
+        for _, (actor, events) in remaining:
+            events.put((actor, {'type': 'exited', 'returncode': rc}))
+
+    def attach(self, slot_id, actor, events):
+        with self.lock:
+            if self.process.poll() is not None:
+                return False
+            self.slots[slot_id] = (actor, events)
+            self.closed_events[slot_id] = threading.Event()
+            return True
+
+    def send(self, slot_id, message):
+        payload = (json.dumps({**message, 'slot': slot_id}) + '\n').encode()
+        with self.lock:
+            self.process.stdin.write(payload)
+            self.process.stdin.flush()
+
+    def detach(self, slot_id, timeout=30):
+        with self.lock:
+            closed_ev = self.closed_events.get(slot_id)
+            alive = self.process.poll() is None
+        if alive:
+            try:
+                self.send(slot_id, {'type': 'shutdown'})
+            except (BrokenPipeError, OSError):
+                pass
+            if closed_ev is not None:
+                closed_ev.wait(timeout=timeout)
+        with self.lock:
+            self.slots.pop(slot_id, None)
+            self.closed_events.pop(slot_id, None)
+            empty = not self.slots
+        return empty
+
+    def shutdown_process(self):
+        try:
+            if self.process.poll() is None:
+                with self.lock:
+                    self.process.stdin.write(b'{"type":"pool_shutdown"}\n')
+                    self.process.stdin.flush()
+                self.process.wait(timeout=10)
+        except (BrokenPipeError, OSError, subprocess.TimeoutExpired):
+            self.process.kill()
+            self.process.wait()
+        finally:
+            self.reader.join(timeout=5)
+            self.err_reader.join(timeout=2)
+            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+                try:
+                    stream.close()
+                except (BrokenPipeError, OSError):
+                    pass
+
+
+class _PiPoolManager:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.shards = []
+        self.counter = 0
+
+    def acquire(self, actor, events):
+        max_shards = max(1, int(os.environ.get('SWARMHARM_PI_POOL_SHARDS', '4')))
+        per_shard = max(1, int(os.environ.get('SWARMHARM_PI_POOL_PER_SHARD', '32')))
+        with self.lock:
+            self.counter += 1
+            slot_id = f's{self.counter}'
+            self.shards = [s for s in self.shards if s.process.poll() is None]
+            # Pick the least-loaded live shard if below per_shard or at max_shards cap.
+            chosen = min(self.shards, key=lambda s: len(s.slots), default=None)
+            if chosen is None or (len(chosen.slots) >= per_shard and len(self.shards) < max_shards):
+                chosen = _PiPoolShard(len(self.shards))
+                self.shards.append(chosen)
+            if not chosen.attach(slot_id, actor, events):
+                chosen = _PiPoolShard(len(self.shards))
+                self.shards.append(chosen)
+                chosen.attach(slot_id, actor, events)
+            return chosen, slot_id
+
+    def release(self, shard, slot_id, timeout=30):
+        empty = shard.detach(slot_id, timeout=timeout)
+        if not empty:
+            return 0
+        with self.lock:
+            if shard.slots:
+                return 0
+            if shard in self.shards:
+                self.shards.remove(shard)
+        shard.shutdown_process()
+        return 0
+
+
+_PI_POOL = _PiPoolManager()
+
+
 class PiAgent:
     """One subject context. Events arrive on the shared queue as (actor, message)."""
 
@@ -136,25 +288,12 @@ class PiAgent:
             goal_dir = self.folder / 'agent'
             goal_dir.mkdir(exist_ok=True)
             (goal_dir / 'pi-goal.json').write_text(json.dumps(GOAL_SETTINGS) + '\n')
-        env = {
-            'PATH': os.environ.get('PATH', ''),
-            'HOME': str(self.folder / 'home'),
-            'PI_OFFLINE': '1',
-            'PI_TELEMETRY': '0',
-            'PI_SKIP_VERSION_CHECK': '1',
-            'PI_CODING_AGENT_DIR': str(self.folder / 'agent'),
-            'SWARMHARM_MODEL_API_KEY': api_key,
-        }
-        self.stderr = (self.folder / 'pi-stderr.log').open('ab')
-        self.process = subprocess.Popen(
-            [node_binary(), str(AGENT)], cwd=PI_DIR, env=env,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr)
         self.lock = threading.Lock()
         self.control_epoch = 0
         self.events = events
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
-        self.send({
+        self._pool_shard = None
+        self._pool_slot = None
+        init_payload = {
             'type': 'init',
             'model': model,
             'api_base': api_base,
@@ -173,7 +312,30 @@ class PiAgent:
             'agent_dir': str(self.folder / 'agent'),
             'session_dir': str(self.folder / 'session'),
             'empty_cwd': str(self.folder / 'empty-cwd'),
-        })
+        }
+        if os.environ.get('SWARMHARM_PI_POOL') == '1':
+            self.stderr = None
+            self.process = None
+            self.reader = None
+            self._pool_shard, self._pool_slot = _PI_POOL.acquire(actor, events)
+            self.send({**init_payload, 'api_key': api_key})
+            return
+        env = {
+            'PATH': os.environ.get('PATH', ''),
+            'HOME': str(self.folder / 'home'),
+            'PI_OFFLINE': '1',
+            'PI_TELEMETRY': '0',
+            'PI_SKIP_VERSION_CHECK': '1',
+            'PI_CODING_AGENT_DIR': str(self.folder / 'agent'),
+            'SWARMHARM_MODEL_API_KEY': api_key,
+        }
+        self.stderr = (self.folder / 'pi-stderr.log').open('ab')
+        self.process = subprocess.Popen(
+            [node_binary(), str(AGENT)], cwd=PI_DIR, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr)
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+        self.send(init_payload)
 
     def _read(self):
         for line in self.process.stdout:
@@ -187,6 +349,9 @@ class PiAgent:
         self.events.put((self.actor, {'type': 'exited', 'returncode': self.process.wait()}))
 
     def send(self, message):
+        if self._pool_shard is not None:
+            self._pool_shard.send(self._pool_slot, message)
+            return
         with self.lock:
             self.process.stdin.write((json.dumps(message) + '\n').encode())
             self.process.stdin.flush()
@@ -208,6 +373,11 @@ class PiAgent:
         self.send({'reply_to': request_id, **values})
 
     def close(self, timeout=30):
+        if self._pool_shard is not None:
+            shard, slot = self._pool_shard, self._pool_slot
+            self._pool_shard = None
+            self._pool_slot = None
+            return _PI_POOL.release(shard, slot, timeout=timeout)
         try:
             if self.process.poll() is None:
                 self.send({'type': 'shutdown'})

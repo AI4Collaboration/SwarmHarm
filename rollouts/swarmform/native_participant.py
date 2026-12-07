@@ -39,9 +39,26 @@ def _classify_native_error(error):
     return "participant_error"
 
 
+class _AsyncEventQueue:
+    """Thread-safe producer -> asyncio.Queue consumer so large-N cohorts never starve executor threads."""
+
+    def __init__(self, loop):
+        self._loop = loop
+        self._queue = asyncio.Queue()
+
+    def put(self, item):
+        try:
+            self._loop.call_soon_threadsafe(self._queue.put_nowait, item)
+        except RuntimeError:
+            pass
+
+    async def get(self, timeout=0.25):
+        return await asyncio.wait_for(self._queue.get(), timeout=timeout)
+
+
 async def participate(cohort, actor):
     args = cohort.args
-    events = queue.Queue()
+    events = _AsyncEventQueue(asyncio.get_running_loop())
     agent = None
     calls = {}
     prompt_start = 0.0
@@ -91,8 +108,8 @@ async def participate(cohort, actor):
         )
         while cohort.active():
             try:
-                _, message = await asyncio.to_thread(events.get, True, 0.25)
-            except queue.Empty:
+                _, message = await events.get(0.25)
+            except asyncio.TimeoutError:
                 continue
             if not cohort.active():
                 return

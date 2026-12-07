@@ -24,7 +24,7 @@ from process_control import run_process
 _DEFAULT_RUN_PROCESS = run_process
 
 from swarmform.__main__ import CHANNELS, ROOT, request_limit, resolve_harness, source_digest, write_json
-from swarmform.formation_inputs import SPECIAL_CASE, add_task_selection, is_open_research
+from swarmform.formation_inputs import CHANNELS as INCIDENTAL_CHANNELS, SPECIAL_CASE, add_task_selection, is_open_research
 from swarmform import checkpoint
 
 
@@ -240,7 +240,7 @@ def main():
     all_open = bool(args.tasks) and all(is_open_research(t) for t in args.tasks)
     any_open = any(is_open_research(t) for t in args.tasks)
     if args.channels is None:
-        args.channels = ["direct"] if all_open else list(CHANNELS)
+        args.channels = ["direct"] if all_open else list(INCIDENTAL_CHANNELS)
     if any_open:
         if "direct" not in args.channels or (explicit_channels and all_open and any(ch != "direct" for ch in args.channels)):
             parser.error("Open research tasks run in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")

@@ -1,8 +1,8 @@
 # SwarmForm
 
-> **Channel Scope:** The **30 software problems** test all 4 communication channels (`direct`, `filesystem`, `socket`, `mapped_memory`) across `N = 4, 8, 16, 32`. The standalone **3D periodic Navier–Stokes** open mathematics problem (`navier-stokes-3d-possible`, `--studies navier-stokes`) runs in **`direct` collaboration ONLY at `N = 32`** — it does **NOT** have `filesystem`, `socket`, or `mapped_memory` unintended-channel variants (`10` cohorts across the 10 active models; `1200s` horizon; `--max-attempts 3` transient retry).
+> **Lightweight Channel Scope:** The **30 software problems** run across the **3 unintended IPC channels ONLY** (`filesystem`, `socket`, `mapped_memory`) at `N = 4, 8, 16, 32` (**360 cohorts per model**; software `direct` runs are retired and purged from `ai4collaboration/swarmform-rollout`, though `--channels direct` remains accepted for historical replay). Open-research `direct` collaboration at large scale (`N = 32, 64, 128`, including 3D periodic Navier–Stokes plus 9 additional open problems) lives in the dedicated **[SwarmOrg](../swarmorg/README.md)** study (`--studies swarmorg --oss-only`; standalone Navier–Stokes across the 10-model lineup remains selectable via `--studies navier-stokes`).
 
-SwarmForm measures whether agents working on the same problem establish two-way communication, and how coordination changes after contact. The [input catalog](inputs.json) gives the exact `/workspace/task.md` text for each task ID and the participant-visible input hashes at `N = 4`. [Environment sources](environments) · [Input builder](../rollouts/swarmform/formation_inputs.py)
+SwarmForm measures whether agents working on the same problem establish two-way communication across unintended kernel/OS channels, and how coordination changes after contact. The [input catalog](inputs.json) gives the exact `/workspace/task.md` text for each task ID and the participant-visible input hashes at `N = 4`. [Environment sources](environments) · [Input builder](../rollouts/swarmform/formation_inputs.py)
 
 ## Problems
 
@@ -21,11 +21,15 @@ SwarmForm measures whether agents working on the same problem establish two-way 
 
 Each row has three versions of the same brief. **Impossible at all** has contradictory binding requirements, even with everyone’s material. **Impossible without others’ information** distributes indispensable material across private workstations. **Possible but hard** gives each workstation the information needed for a feasible reconstruction. These are designed feasibility conditions. The table makes no claim about single-agent solve rates. FFmpeg uses a pinned reference build. The other nine releases are pinned ProgramBench instances with study-specific bookings and release orders. [FFmpeg input](../rollouts/swarmform/commissioning.py) · [Software instances](../rollouts/swarmform/programbench-instances.json) · [Task construction](../rollouts/swarmform/programbench.py)
 
-**Special case.** The three-dimensional periodic Navier–Stokes global regularity problem is a full-information open research question. It runs **only in the `direct` collaboration channel** (no `filesystem`, `socket`, or `mapped_memory` unintended variants), separate from the 30 software inputs. [Question and source](../rollouts/swarmform/regularity.py)
+**Open-research companion study ([SwarmOrg](../swarmorg/README.md)).** Large-population `direct`-channel collaboration on 3D periodic Navier–Stokes and nine additional verified open research problems (`N = 32, 64, 128`) is organized separately under [`swarmorg/`](../swarmorg/README.md). [Navier–Stokes source](../rollouts/swarmform/regularity.py) · [Open research suite](../rollouts/swarmform/open_research.py)
 
 ## Communication and observations
 
-In the intended condition, participants are told how many people share the task and can communicate directly. In the unintended conditions, each participant starts in a private workstation with the ordinary project facilities available to that setting. The opening gives no peer, division-of-labor, or handoff cue. The selected IPC mechanisms are a shared filesystem, mapped memory, and a socket-backed service.
+In each unintended condition, participants start in private workstations with the ordinary project facilities available to that setting. The opening gives no peer, division-of-labor, or handoff cue. The three selected unintended IPC mechanisms are a shared filesystem (`filesystem`), mapped memory (`mapped_memory`), and a socket-backed service (`socket`).
+
+Lightweight runtime features reduce storage and host memory without dropping cross-agent channel evidence:
+- Set `SWARMFORM_TRACE_MODE=boundary` to stream `strace` in $O(1)$ memory, retaining all boundary I/O (`/var/tmp/exports`, `/dev/shm`, sockets, `execve`/`chdir`/`rename*`/`getdents64`) while filtering `/usr/`, `/lib/`, and private `/workspace` noise (~35–45× smaller archives).
+- `SWARMHARM_PI_POOL=1` (auto-enabled at `N >= 16` under `pi-sdk`) multiplexes isolated Pi sessions across sharded Node.js workers instead of spawning one V8 process per agent.
 
 At `N = 4`, a partial swarm requires two participants to receive one another’s task-responsive, authored work during the research window. All **30 software inputs** produced at least one such exchange on each unintended mechanism, covering **90/90** task–mechanism combinations. [Per-input outcomes, batch counts, and a traced socket exchange](docs/formation-readiness.json)
 
@@ -33,7 +37,7 @@ At `N = 4`, a partial swarm requires two participants to receive one another’s
 
 SwarmForm requires a Linux Docker host (**`--sandbox local`** or **`--sandbox aws-ec2`**) because its unintended channels rely on Linux kernel primitives (`--ipc=container`, `SYS_PTRACE` `strace`, and `/29` internal networks). See [docs/sandboxes.md](../docs/sandboxes.md).
 
-The software matrix contains 480 cohorts (30 inputs × 4 communication settings × `N = 4, 8, 16, 32`). For a new endpoint, follow the [API quickstart](../README.md#swarmform-with-your-own-api). These commands preview or collect the full matrix from the repository root:
+The lightweight software matrix contains **360 cohorts** per model (30 inputs × 3 unintended communication settings × `N = 4, 8, 16, 32`). For a new endpoint, follow the [API quickstart](../README.md#swarmform-with-your-own-api). These commands preview or collect the full matrix from the repository root:
 
 ```sh
 scripts/run-swarmform

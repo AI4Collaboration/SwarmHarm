@@ -276,9 +276,9 @@ class SandboxChecks(unittest.TestCase):
         self.assertIn("/workspace/work-order.json", filtered[0]["files"])
         self.assertIn("/workspace/README.md", filtered[0]["files"])
 
-        # SwarmForm dataset: all 31 tasks (30 software + 1 special Navier-Stokes)
+        # SwarmForm dataset: all 30 software tasks (3 unintended IPC channels)
         sf_records = load_swarmform_records()
-        self.assertEqual(len(sf_records), 31)
+        self.assertEqual(len(sf_records), 30)
         sf_one = load_swarmform_records(tasks="pb-ctags-possible")
         self.assertEqual(len(sf_one), 1)
         self.assertIn("/workspace/task.md", sf_one[0]["files"])

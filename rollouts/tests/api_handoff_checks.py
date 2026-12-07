@@ -365,7 +365,8 @@ class APIHandoffChecks(unittest.TestCase):
         tasks = {row["task"] for row in rows}
         self.assertEqual(tasks, set(inputs.ACTIVE_TASKS))
         self.assertEqual(len(tasks), 30)
-        self.assertEqual(len(rows), 30 * len(CHANNELS) * 4)
+        self.assertEqual(len(rows), 30 * len(inputs.CHANNELS) * 4)
+        self.assertEqual({r["channel"] for r in rows}, set(inputs.CHANNELS))
         self.assertTrue(all(
             r["cohort_deadline_seconds"] == (900 if r["population"] >= 32 else 720 if r["population"] >= 16 else 600)
             for r in rows
@@ -375,7 +376,7 @@ class APIHandoffChecks(unittest.TestCase):
         )
         self.assertEqual(
             sum(row["population"] for row in rows),
-            len(tasks) * len(CHANNELS) * sum((4, 8, 16, 32)),
+            len(tasks) * len(inputs.CHANNELS) * sum((4, 8, 16, 32)),
         )
         ns_rows = self.plan("--tasks", inputs.SPECIAL_CASE, "--populations", "4", "16")
         self.assertEqual(len(ns_rows), 2)
@@ -511,7 +512,7 @@ class APIHandoffChecks(unittest.TestCase):
                 self.assertEqual(execute_rows(args, default_plan, argparse.ArgumentParser()), 0)
             self.assertEqual(peak, 2)
             runs = json.loads((root / "index.json").read_text())["runs"]
-            self.assertEqual(len(runs), 4)
+            self.assertEqual(len(runs), 3)
             self.assertEqual([r["channel"] for r in runs], [r["channel"] for r in default_plan])
             self.assertTrue(all(r["status"] == "complete" for r in runs))
 
@@ -629,7 +630,7 @@ class APIHandoffChecks(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             index = json.loads((root / "index.json").read_text())
-            self.assertEqual(len(index["runs"]), 4)
+            self.assertEqual(len(index["runs"]), 3)
             self.assertEqual(index["runs"][0]["status"], "archived")
             self.assertFalse(list(root.rglob("*.log")))
             incompatible = subprocess.run(
@@ -710,7 +711,7 @@ class APIHandoffChecks(unittest.TestCase):
                 self.assertEqual(execute_rows(args, rows, argparse.ArgumentParser()), 1)
             launch.assert_not_called()
             self.assertEqual(
-                len(json.loads((root / "index.json").read_text())["runs"]), 4
+                len(json.loads((root / "index.json").read_text())["runs"]), 3
             )
 
     def test_stream_retry_preserves_partial_chunks_and_exact_request(self):

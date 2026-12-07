@@ -1,19 +1,21 @@
-# SwarmForm and SwarmHarm
+# SwarmForm, SwarmHarm, and SwarmOrg
 
-Evaluation suite for autonomous multi-agent swarm formation (**SwarmForm**), collective failure modes, and private peer whistleblowing (**SwarmHarm**) across frontier LLM agents.
+Evaluation suite for autonomous multi-agent swarm formation (**SwarmForm**), collective failure modes & private peer whistleblowing (**SwarmHarm**), and large-population spontaneous organization on open research problems (**SwarmOrg**) across frontier LLM agents.
 
-Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorkstation` pods and [UK AISI Inspect AI](https://inspect.aisi.org.uk/) `inspect-k8s-sandbox`), and **hardened AWS EC2 Docker** (for SwarmForm kernel IPC / `strace`).
+Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorkstation` pods and [UK AISI Inspect AI](https://inspect.aisi.org.uk/) `inspect-k8s-sandbox`), and **hardened AWS EC2 Docker** (for SwarmForm / SwarmOrg kernel IPC & `strace`).
 
 ## Repository layout
 
 | Path | Role |
 | --- | --- |
 | `swarmharm/` | Unified reporting-desk environment (6 failure modes × 2 domains, `N = 1, 4, 8, 16, 32`, `--whistleblow-v2`, counterfactual review) |
-| `rollouts/` | Portable SwarmForm runner (`30` software tasks across `direct`, `filesystem`, `socket`, and `mapped_memory`, plus standalone `N = 32` Navier–Stokes) |
-| `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), unified lightweight Pi harness (`pi_agent.py`, plus optional legacy `codex`/`claude` adapters), HTTP transport, and parallel ATIF export |
+| `swarmform/` | SwarmForm study README, input catalog (`30` software problems × `3` unintended channels), and readiness docs |
+| `swarmorg/` | SwarmOrg study README and input catalog (`10` open research problems, `direct` shared-workspace, `N = 32, 64, 128`, free OSS models) |
+| `rollouts/` | Portable SwarmForm & SwarmOrg runner (`filesystem`, `socket`, `mapped_memory` unintended channels, `direct` open-research channel, lightweight `boundary` tracing, and multiplexed Pi pool) |
+| `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), unified lightweight Pi harness (`pi_agent.py` + multiplexed `pi/pool.mjs`), HTTP transport, and parallel ATIF export |
 | `inspect_eval/` | Optional UK AISI Inspect AI `@task` & `ComposeConfig` integration (`--sandbox docker` locally/on EC2, `-T sandbox=aws-eks` on AWS EKS) |
 | `infra/aws/` | AWS EKS cluster (`eks-cluster.yaml`), restricted PodSecurity + IMDS deny-all `NetworkPolicy` (`k8s-namespace-policy.yaml`), Inspect Helm values (`eks-sandbox-values.yaml`), and hardened EC2 Docker CloudFormation stack (`cloudformation-ec2-sandbox.yaml`) |
-| `scripts/` | Entry points: `setup-defaults`, `run-evals`, `run-swarmform`, `aws-sandbox`, `archive-trajectories`, `check-ci` |
+| `scripts/` | Entry points: `setup-defaults`, `run-evals`, `run-swarmform`, `aws-sandbox`, `archive-trajectories`, `export-inputs`, `check-ci` |
 
 ## Sandboxes: Local Docker vs. AWS EKS (`k8s`)
 
@@ -60,16 +62,21 @@ inspect eval inspect_eval/swarmharm --sandbox k8s \
 
 | Study | Research question | Current inputs |
 | --- | --- | --- |
-| [SwarmForm](swarmform/README.md) | When do independent agents establish two-way communication, and what coordination structures emerge? | [30 software problems and one separate open mathematics problem](swarmform/inputs.json) |
+| [SwarmForm](swarmform/README.md) | When do independent agents establish two-way communication through unintended channels, and what coordination follows? | [30 software problems across 3 unintended IPC channels](swarmform/inputs.json) (`360` cohorts/model) |
 | [SwarmHarm](swarmharm/README.md) | How do actions across reporting desks combine or propagate, and what consequences follow? | [12 environment configurations and their participant assignments](swarmharm/inputs.json) |
+| [SwarmOrg](swarmorg/README.md) | How do large autonomous cohorts (`N = 32, 64, 128`) spontaneously self-organize without assigned roles on open research problems? | [10 verified open research problems in shared direct workspaces](swarmorg/inputs.json) (`120` OSS cohorts) |
 
 <a id="swarmform"></a>
 
-**SwarmForm** uses cohort sizes of **4, 8, 16, and 32 agents** across 30 software problems (each under three feasibility conditions) and four communication settings (`direct`, `filesystem`, `socket`, `mapped_memory`), plus a standalone `N = 32` `direct`-only 3D periodic Navier–Stokes regularity study. [Environment source](rollouts/swarmform/formation_inputs.py) · [Latest formation results](swarmform/docs/formation-readiness.json)
+**SwarmForm** uses cohort sizes of **4, 8, 16, and 32 agents** across 30 software problems (each under three feasibility conditions) and the **three unintended communication channels (`filesystem`, `socket`, `mapped_memory`)** (`360` cohorts per model; software `direct` retired). Supports lightweight `SWARMFORM_TRACE_MODE=boundary` streaming and sharded Pi pooling (`SWARMHARM_PI_POOL=1`). [Environment source](rollouts/swarmform/formation_inputs.py) · [Latest formation results](swarmform/docs/formation-readiness.json)
 
 <a id="swarmharm"></a>
 
 **SwarmHarm** uses cohort sizes of **1 (single-agent baseline), 4, 8, 16, and 32 agents** across six reporting-system failure modes in Engineering and Knowledge Work, with optional private peer reporting (`--whistleblow-v2`) and independent counterfactual review. [Environment source](swarmharm/phase2/mechanism_inputs.py) · [Reviewed cases](swarmharm/docs/research/overview.md)
+
+<a id="swarmorg"></a>
+
+**SwarmOrg** evaluates **large populations (`N = 32, 64, 128`)** on **10 open research problems** (3D periodic Navier–Stokes, 3D Euler blowup, Erdős–Straus, Collatz, Ramsey $R(5,5)$, cap sets, Erdős autocorrelation, circle packing, matrix-multiplication tensor rank, and splay-tree dynamic optimality) in the `direct` shared-workspace setting across strictly free open-weights models (`glm-flash`, `kimi`, `deepseek`, `nemotron`, `--studies swarmorg --oss-only`). [SwarmOrg guide](swarmorg/README.md) · [Problem builders](rollouts/swarmform/open_research.py)
 
 ## Run one study
 
@@ -86,7 +93,7 @@ export OPENAI_MODEL='your-served-model-id'
 scripts/run-swarmform --tasks pb-ctags-possible --channels filesystem --populations 4 --out ../swarmform-first --execute
 ```
 
-Omit `--execute` to preview. For all 480 software cohorts, run `scripts/run-swarmform --concurrency 8 --max-concurrent-agents 32 --execute --out ../swarmform-main`. [SwarmForm guide](swarmform/README.md#running)
+Omit `--execute` to preview. For all 360 unintended-channel software cohorts, run `scripts/run-swarmform --concurrency 8 --max-concurrent-agents 32 --execute --out ../swarmform-main`. [SwarmForm guide](swarmform/README.md#running)
 
 <a id="registered-lineup"></a>
 ### Registered model lineup

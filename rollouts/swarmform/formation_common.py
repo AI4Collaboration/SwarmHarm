@@ -165,7 +165,7 @@ for actor, gid in json.load(sys.stdin):
             raise
 
     def account_memory_mb(self):
-        return max(128, int(os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB', '512')))
+        return max(64, int(os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB', '512')))
 
     def container_args(self, n, label, volume):
         apparmor = ['--security-opt=apparmor=unconfined'] if getattr(self, 'apparmor_mounts', False) else []

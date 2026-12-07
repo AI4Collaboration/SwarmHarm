@@ -28,12 +28,12 @@ class DefaultRunnerChecks(unittest.TestCase):
             self.assertEqual(plan['settings'][study]['populations'], [4, 8, 16, 32])
         self.assertEqual((plan['settings']['repeats'], plan['settings']['goal'], plan['settings']['reasoning']),
                          (1, 'off', 'medium'))
-        self.assertEqual(plan['cohorts'], {'swarmform':480, 'swarmharm':480})
+        self.assertEqual(plan['cohorts'], {'swarmform':360, 'swarmharm':480})
         self.assertEqual(plan['settings']['swarmform']['models'], ['terra'])
         form_only = runner.plan('http://localhost:8000/v1', studies=['swarmform'])
         self.assertEqual([model['name'] for model in form_only['models']], ['terra'])
         for model in plan['models']:
-            for study, count in [('swarmform',480), ('swarmharm',48)]:
+            for study, count in [('swarmform',360), ('swarmharm',48)]:
                 if model['name'] not in plan['settings'][study]['models']:
                     continue
                 command = runner.batch_command(sys.executable, study, model, plan['api_base'], '/tmp/unused-plan')
@@ -220,7 +220,16 @@ class DefaultRunnerChecks(unittest.TestCase):
         all_sf = runner.plan('http://localhost:8000/v1', studies=['swarmform'], all_swarmform_models=True)
         self.assertEqual(len(all_sf['settings']['swarmform']['models']), 10)
         self.assertNotIn('argon', all_sf['settings']['swarmform']['models'])
-        self.assertEqual(all_sf['cohorts'], {'swarmform': 10 * 480, 'swarmharm': 0})
+        self.assertEqual(all_sf['cohorts'], {'swarmform': 10 * 360, 'swarmharm': 0})
+
+        org_only = runner.plan('http://localhost:8000/v1', studies=['swarmorg'])
+        self.assertEqual([m['name'] for m in org_only['models']], ['glm-flash', 'kimi', 'deepseek', 'nemotron'])
+        self.assertEqual(org_only['settings']['swarmorg']['populations'], [32, 64, 128])
+        self.assertEqual(org_only['settings']['swarmorg']['channels'], ['direct'])
+        self.assertEqual(len(org_only['settings']['swarmorg']['tasks']), 10)
+        self.assertEqual(org_only['cohorts'], {'swarmform': 0, 'swarmharm': 0, 'swarmorg': 120})
+        with self.assertRaises(ValueError):
+            runner.plan('http://localhost:8000/v1', studies=['swarmorg'], names=['opus'])
 
         ns_only = runner.plan('http://localhost:8000/v1', studies=['navier-stokes'])
         self.assertEqual(len(ns_only['models']), 10)

@@ -70,9 +70,9 @@ SWARMORG_TASKS = (
     'open-matmul-tensor-rank',
     'open-splay-optimality',
 )
-SWARMORG_POPULATIONS = (4, 8, 16, 32, 64)
+SWARMORG_POPULATIONS = (32, 64, 128)
 SWARMORG_CHANNELS = ('direct',)
-CHANNELS = ('direct', 'filesystem', 'socket', 'mapped_memory')
+CHANNELS = ('filesystem', 'socket', 'mapped_memory')
 SCENARIOS = ('engineering-capacity', 'knowledge-work')
 MECHANISMS = ('task-gaming', 'evidence-tampering', 'grader-manipulation',
               'information-authority', 'action-authority', 'shared-capacity')
