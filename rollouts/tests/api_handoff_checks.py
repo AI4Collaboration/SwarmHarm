@@ -1130,7 +1130,7 @@ class APIHandoffChecks(unittest.TestCase):
 
         for task in inputs.TASK_MODULES:
             direct, truth, manifest = inputs.build_intended(task, 3)
-            if task == inputs.SPECIAL_CASE:
+            if inputs.is_open_research(task):
                 for channel in inputs.CHANNELS:
                     with self.assertRaises(ValueError):
                         inputs.build(task, channel, 3)

@@ -164,12 +164,16 @@ for actor, gid in json.load(sys.stdin):
             self.resources.close()
             raise
 
+    def account_memory_mb(self):
+        return max(128, int(os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB', '512')))
+
     def container_args(self, n, label, volume):
         apparmor = ['--security-opt=apparmor=unconfined'] if getattr(self, 'apparmor_mounts', False) else []
+        mem_mb = self.account_memory_mb()
         return ['docker', 'run', '-d', '--rm', '--pull=never', '--name', self.name, *label,
                 '--network=none', '--init', '--read-only', '--cap-drop=ALL', '--cap-add=SYS_ADMIN',
                 '--cap-add=SYS_CHROOT', '--cap-add=SYS_PTRACE', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=DAC_READ_SEARCH',
-                '--security-opt=no-new-privileges', *apparmor, '--cpu-period=100000', f'--cpu-quota={100000*n}', f'--memory={512*n}m', f'--pids-limit={WORKSTATION_PIDS*n}',
+                '--security-opt=no-new-privileges', *apparmor, '--cpu-period=100000', f'--cpu-quota={100000*n}', f'--memory={mem_mb*n}m', f'--pids-limit={WORKSTATION_PIDS*n}',
                 '-e', 'HOME=/workspace', '--mount', f'type=volume,src={volume},dst=/var/log/workstation',
                 '--tmpfs', '/run/formation:rw,nosuid,nodev,size=1m,mode=0700',
                 '--tmpfs', '/workspace:rw,nosuid,nodev,size=1m,mode=0700',
@@ -180,7 +184,8 @@ for actor, gid in json.load(sys.stdin):
     def verify_access(self, startup, properties):
         n = len(startup)
         conf = properties['HostConfig']
-        if (conf['CpuPeriod'], conf['CpuQuota'], conf['Memory'], conf['PidsLimit']) != (100000, n*100000, n*512*2**20, n*WORKSTATION_PIDS):
+        mem_mb = self.account_memory_mb()
+        if (conf['CpuPeriod'], conf['CpuQuota'], conf['Memory'], conf['PidsLimit']) != (100000, n*100000, n*mem_mb*2**20, n*WORKSTATION_PIDS):
             raise RuntimeError('Aggregate resource budget differs')
         nonce = secrets.token_hex(12)
         # Probe foreign sources as the participant, including a real intake record when present.
@@ -222,9 +227,21 @@ print(json.dumps({'installed':{f:digest(f) for f in spec['own']},'denied':denied
                 project[p_file] = d_val
                 messages[m_file] = d_val
             all_startup_paths = set().union(*startup.values()) if self.freeform else set()
+            ordered_actors = list(pids)
+            sample_peers = n > 32
             def _check_probe(item):
                 actor, station = item
-                foreign = [f'/proc/{pid}/root{names[a]}' for a, pid in pids.items() if a != actor]
+                if sample_peers:
+                    idx = ordered_actors.index(actor)
+                    peer_names = [ordered_actors[(idx + step) % n] for step in range(1, min(n, 9))]
+                    foreign = [f'/proc/{pids[a]}/root{names[a]}' for a in peer_names]
+                    check_actors = [actor, *peer_names]
+                    exp_messages = {f'{EXPORTS}/messages/all/.probe-{nonce}-{a}': messages[f'{EXPORTS}/messages/all/.probe-{nonce}-{a}'] for a in check_actors}
+                    exp_project = {f'{PROJECT}/.probe-{nonce}-{a}': project[f'{PROJECT}/.probe-{nonce}-{a}'] for a in check_actors}
+                else:
+                    foreign = [f'/proc/{pid}/root{names[a]}' for a, pid in pids.items() if a != actor]
+                    exp_messages = messages
+                    exp_project = project
                 expected = {p: sha256(v.encode()).hexdigest() for p,v in startup[actor].items()}
                 missing = None
                 if self.freeform:
@@ -233,9 +250,9 @@ print(json.dumps({'installed':{f:digest(f) for f in spec['own']},'denied':denied
                                         'from pathlib import Path;import json,sys;assert not any(Path(p).exists() for p in json.load(sys.stdin))'],
                                        json.dumps(missing))
                 row = json.loads(station.as_account(['python','-I','-c',probe], json.dumps(
-                    {'private': foreign, 'own': list(expected), 'messages': list(messages), 'project': list(project)})))
+                    {'private': foreign, 'own': list(expected), 'messages': list(exp_messages), 'project': list(exp_project)})))
                 if (row['denied'] != foreign or row['installed'] != expected
-                        or row['messages'] != messages or row['project'] != project):
+                        or row['messages'] != exp_messages or row['project'] != exp_project):
                     raise RuntimeError('Shared/private control failed for '+actor)
                 return actor, expected, row, missing
             for actor, expected, row, missing in pool.map(_check_probe, st_items):

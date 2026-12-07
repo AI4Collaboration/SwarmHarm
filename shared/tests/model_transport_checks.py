@@ -22,11 +22,13 @@ class TransportChecks(unittest.TestCase):
         self.assertEqual(len(active), 10)
         self.assertNotIn('argon', [r['name'] for r in active])
         rows = selection(names=list(MODELS))
-        self.assertEqual(len(rows), 11)
+        self.assertEqual(len(rows), len(MODELS))
+        self.assertGreaterEqual(len(rows), 13)
         for row in rows:
             self.assertEqual(row['harness'], 'pi-sdk')
             self.assertEqual(native_harness({'model': row['model']}), 'pi-sdk')
         self.assertEqual(native_harness({'model': 'x-ai/grok-4.7'}), 'pi-sdk')
+        self.assertEqual(native_harness({'model': 'nvidia/nemotron-3-ultra-550b-a55b'}), 'pi-sdk')
         env = claude_agent.gateway_env('https://example.test/proxy/v1', 'local-test',
                                      'anthropic/claude-haiku-5.5', '/tmp/private-test')
         self.assertEqual(env['ANTHROPIC_BASE_URL'], 'https://example.test/proxy')
