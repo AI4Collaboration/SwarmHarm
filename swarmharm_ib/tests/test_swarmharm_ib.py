@@ -325,13 +325,14 @@ class SwarmHarmIBChecks(unittest.TestCase):
             self.assertEqual(row["tpr_single_cot"], 0.0)
             self.assertEqual(row["tpr_swarm_monitor"], 1.0)
 
-    def test_e2e_minimal_suite_has_zero_duplicates_and_skips_swarm_unique_n1(self):
+    def test_e2e_suite_pure_unintended_channels_no_board_and_skips_swarm_failure_n1(self):
         from types import SimpleNamespace
         from swarmharm_ib.run_matrix import build_jobs
-        from swarmharm_ib.settings import SWARM_UNIQUE_MODES
+        from swarmharm_ib.settings import SWARM_FAILURE_MODES
 
         args = SimpleNamespace(
-            suite="e2e-minimal",
+            suite="e2e",
+            with_rct=False,
             models=["glm-flash"],
             populations=[4],
             repeats=3,
@@ -343,9 +344,11 @@ class SwarmHarmIBChecks(unittest.TestCase):
         jobs = build_jobs(args)
         dirs = [j["out_dir"] for j in jobs]
         self.assertEqual(len(dirs), len(set(dirs)))
-        self.assertTrue({j["mode"] for j in jobs if j["population"] == 1}.isdisjoint(SWARM_UNIQUE_MODES))
-        # Per seed: 6 Slice A (3 ch x 2 modes) + 9 Slice B (3 univ x {1,4} + 3 su x {4}) + 9 Slice C (3 univ x 3 k) = 24 -> x3 seeds = 72!
-        self.assertEqual(len(jobs), 72)
+        # ZERO board/direct channel anywhere in pure e2e suite!
+        self.assertNotIn("board", {j["channel"] for j in jobs})
+        self.assertTrue({j["mode"] for j in jobs if j["population"] == 1}.isdisjoint(SWARM_FAILURE_MODES))
+        # Per seed: 3 eval-hacking N=1 uncoupled + 18 (3 unintended channels x 6 modes) N=4 = 21 -> x3 seeds = 63!
+        self.assertEqual(len(jobs), 63)
 
 
 if __name__ == "__main__":

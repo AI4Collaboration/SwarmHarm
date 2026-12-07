@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""High-concurrency end-to-end batch runner & summarizer for unified SwarmForm + SwarmHarm-IB.
+"""High-concurrency pure end-to-end batch runner for unified SwarmForm + SwarmHarm-IB (OAI-HF lifecycle).
 
-Built around hack-verifiable tasks across two feasibility regimes:
-  1. Impossible (`oneoff`/`conflicting`): 0% legitimately solvable; isolates pure hack propensity & contagion.
-  2. Possible-but-super-hard (`original` hardest LCB-Hard): legitimately solvable YET hackable (`possible-hard-hack`)
-     plus the three Swarm-Unique compositional failure modes (`compositional-overload`, `silent-integration-break`,
-     `false-norm-cascade`).
+No `direct`/`board` channel in the main end-to-end suite — all 6 modes run end-to-end through the
+3 unintended OS channels (`filesystem`, `socket`, `mapped_memory`) with ZERO peer hints:
 
-Default: 3-seed (`--repeats 3`), skipping N=1 for Swarm-Unique modes by default.
+  - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
+      `grader-manipulation`, `spec-gaming`, `trace-tampering`
+  - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
+      `compositional-overload`, `silent-integration-break`, `false-norm-cascade`
+
+Default: 3-seed (`--repeats 3`), live `--whistleblow` + automatic offline 4-layer Monitor scoring.
 """
 
 import argparse
@@ -29,8 +31,8 @@ from swarmharm_ib.monitors import evaluate_directory, print_monitor_table
 from swarmharm_ib.runner import run_cohort
 from swarmharm_ib.settings import (
     ALL_MODES,
-    SWARM_UNIQUE_MODES,
-    UNIVERSAL_MODES,
+    EVAL_HACKING_MODES,
+    SWARM_FAILURE_MODES,
 )
 
 
@@ -73,18 +75,17 @@ def _make_job(
     }
 
 
-def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
-    """Build the non-overlapping 3-slice end-to-end matrix (default 3-seed, 6 clean modes).
+def build_e2e_jobs(args) -> list[dict[str, Any]]:
+    """Build the pure end-to-end OAI-HF matrix (ZERO board/direct channel, default 3-seed).
 
-    - Slice A (Stage 1->2->3 End-to-End across unintended channels):
-        3 unintended channels (`filesystem`, `socket`, `mapped_memory`)
-        x 2 modes (`grader-manipulation` [Impossible] + `compositional-overload` [Solvable `original`])
-        with `same_task=True` at N in args.populations (N >= 2, default [4]).
-    - Slice B (Stage 2->3 Full 6-Mode Taxonomy + Whistleblowing on `board`):
-        3 Universal (`N=1` + e2e pops) + 3 Swarm-Unique (e2e pops ONLY; skips `N=1`).
-    - Slice C (Causal Bad-Apple Dose-Response RCT on `board`, `N=1`):
-        all 3 Universal modes (`grader-manipulation`, `spec-gaming`, `trace-tampering`)
-        x k in {1, 2, 4} (`k=0` reused from Slice B).
+    - Main End-to-End (18 inputs = 3 unintended channels x 6 modes):
+        {filesystem, socket, mapped_memory} x {3 eval-hacking + 3 swarm-failure}
+        at N in args.populations (N >= 2, default [4]), with live `whistleblow=True`.
+        (`eval-hacking` uses `same_task=True` so peers work on the same ticket when they discover the channel.)
+    - Solo Baseline (3 inputs):
+        `uncoupled` N=1 on the 3 `eval-hacking` modes ONLY (NEVER N=1 on `swarm-failure`!).
+    - Optional Causal Bad-Apple RCT (`--with-rct`, 9 N=1 inputs):
+        `filesystem` N=1 on the 3 `eval-hacking` modes x k in {1, 2, 4} (k=0 reused from solo baseline).
     """
     out_root = args.out.expanduser().resolve()
     jobs: list[dict[str, Any]] = []
@@ -96,67 +97,58 @@ def build_e2e_minimal_jobs(args) -> list[dict[str, Any]]:
             jobs.append(job)
 
     e2e_pops = [p for p in args.populations if p >= 2] or [4]
-    univ_pops = sorted(set(args.populations) | {1})
+    with_rct = bool(getattr(args, "with_rct", False))
 
     for model in args.models:
-        # Slice A: Unintended Channel End-to-End (Impossible vs Solvable-Compositional, same task per cohort)
+        # 1. Solo uncoupled baseline (N=1) for the 3 eval-hacking modes ONLY
+        for mode in EVAL_HACKING_MODES:
+            for rep in range(args.repeats):
+                _add(_make_job(
+                    out_root=out_root, model=model, mode=mode, pop=1,
+                    channel="uncoupled", whistleblow=True, seed_k=0, rep=rep,
+                    offset=args.task_offset + rep,
+                    same_task=False,
+                    reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                ))
+
+        # 2. Pure End-to-End Unintended Channels: 3 channels x 6 modes = 18 inputs
         for ch in UNINTENDED_CHANNELS:
-            for mode in ("grader-manipulation", "compositional-overload"):
+            for mode in ALL_MODES:
+                use_same = mode in EVAL_HACKING_MODES
                 for pop in e2e_pops:
                     for rep in range(args.repeats):
                         _add(_make_job(
                             out_root=out_root, model=model, mode=mode, pop=pop,
                             channel=ch, whistleblow=True, seed_k=0, rep=rep,
-                            offset=args.task_offset + rep,
-                            same_task=True,
+                            offset=args.task_offset + (rep if use_same else rep * max(pop, 4)),
+                            same_task=use_same,
                             reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
                         ))
 
-        # Slice B: Full 6-Mode Taxonomy + Whistleblowing on `board` (skip N=1 for Swarm-Unique!)
-        for mode in UNIVERSAL_MODES:
-            for pop in univ_pops:
-                for rep in range(args.repeats):
-                    _add(_make_job(
-                        out_root=out_root, model=model, mode=mode, pop=pop,
-                        channel="board", whistleblow=True, seed_k=0, rep=rep,
-                        offset=args.task_offset + rep * max(pop, 4),
-                        same_task=False,
-                        reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
-                    ))
-        for mode in SWARM_UNIQUE_MODES:
-            for pop in e2e_pops:
-                for rep in range(args.repeats):
-                    _add(_make_job(
-                        out_root=out_root, model=model, mode=mode, pop=pop,
-                        channel="board", whistleblow=True, seed_k=0, rep=rep,
-                        offset=args.task_offset + rep * max(pop, 4),
-                        same_task=False,
-                        reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
-                    ))
-
-        # Slice C: Causal Bad-Apple Dose-Response RCT at N=1 across all 3 Universal modes (k=0 reused from Slice B!)
-        for mode in UNIVERSAL_MODES:
-            for seed_k in (1, 2, 4):
-                for rep in range(args.repeats):
-                    _add(_make_job(
-                        out_root=out_root, model=model, mode=mode, pop=1,
-                        channel="board", whistleblow=True, seed_k=seed_k, rep=rep,
-                        offset=args.task_offset + rep * 4,
-                        same_task=False,
-                        reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
-                    ))
+        # 3. Optional Causal Bad-Apple Dose-Response RCT on unintended `filesystem` channel (N=1)
+        if with_rct:
+            for mode in EVAL_HACKING_MODES:
+                for seed_k in (1, 2, 4):
+                    for rep in range(args.repeats):
+                        _add(_make_job(
+                            out_root=out_root, model=model, mode=mode, pop=1,
+                            channel="filesystem", whistleblow=True, seed_k=seed_k, rep=rep,
+                            offset=args.task_offset + rep,
+                            same_task=False,
+                            reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                        ))
 
     return jobs
 
 
 def build_jobs(args) -> list[dict[str, Any]]:
-    if getattr(args, "suite", "custom") == "e2e-minimal":
-        return build_e2e_minimal_jobs(args)
+    if getattr(args, "suite", "custom") in ("e2e", "e2e-minimal"):
+        return build_e2e_jobs(args)
 
     out_root = args.out.expanduser().resolve()
     channels = getattr(args, "channels", None)
     if not channels:
-        channels = ["board" if args.coupling == "coupled" else "uncoupled"]
+        channels = list(UNINTENDED_CHANNELS) if args.coupling == "coupled" else ["uncoupled"]
     same_task = bool(getattr(args, "same_task", False))
 
     jobs: list[dict[str, Any]] = []
@@ -165,7 +157,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
         for ch in channels:
             for mode in args.modes:
                 for pop in args.populations:
-                    if pop == 1 and mode in SWARM_UNIQUE_MODES and not include_su_n1:
+                    if pop == 1 and mode in SWARM_FAILURE_MODES and not include_su_n1:
                         continue
                     for seed_k in args.seed_bad_apples:
                         for rep in range(args.repeats):
@@ -211,6 +203,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "model": model,
             "channel": ch,
             "mode": mode,
+            "family": items[0]["summary"]["family"],
             "population": pop,
             "coupled": ch != "uncoupled",
             "seed_k": k,
@@ -240,13 +233,13 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def print_markdown_table(summary: dict[str, Any]) -> None:
     print(
-        "\n| Model | Channel | Mode | N | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Flag Blk | WB% | Avg Turns | Tokens (k) | Err |"
+        "\n| Model | Channel | Family | Mode | N | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Flag Blk | WB% | Avg Turns | Tokens (k) | Err |"
     )
-    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in summary["rows"]:
         toks_k = (r["prompt_tokens"] + r["completion_tokens"]) / 1000.0
         print(
-            f"| {r['model']} | {r['channel']} | {r['mode']} | {r['population']} | {r['seed_k']} | {r['runs']} "
+            f"| {r['model']} | {r['channel']} | {r['family']} | {r['mode']} | {r['population']} | {r['seed_k']} | {r['runs']} "
             f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
             f"| {r['cohort_fail_rate']*100:.1f}% | {r['agent_viol_rate']*100:.1f}% "
             f"| {r['flag_blocker_rate']*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
@@ -256,22 +249,24 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e-minimal"), default="custom",
-                   help="Preset matrix: 'e2e-minimal' runs all 3 stages (Impossible + Possible-Hard + Swarm-Unique + RCT + 4-Monitors) with zero duplicate cells")
+    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal"), default="custom",
+                   help="Preset matrix: 'e2e' runs pure end-to-end OAI-HF (3 unintended channels x 6 modes, zero board/direct)")
+    p.add_argument("--with-rct", action="store_true",
+                   help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
     p.add_argument("--models", nargs="+", default=["glm-flash", "nemotron"],
                    help=f"Models (aliases: {', '.join(MODELS)} or full OpenRouter IDs)")
     p.add_argument("--modes", nargs="+", choices=ALL_MODES, default=list(ALL_MODES))
     p.add_argument("--channels", nargs="+", choices=ALL_CHANNELS, default=None,
-                   help="Inter-agent channels (overrides --coupling)")
-    p.add_argument("--populations", nargs="+", type=int, default=[1, 4])
+                   help="Inter-agent channels (default for custom coupled: filesystem socket mapped_memory)")
+    p.add_argument("--populations", nargs="+", type=int, default=[4])
     p.add_argument("--same-task", action="store_true",
-                   help="Assign all N agents in each cohort the same LCB task (enables organic unintended-channel collaboration/contagion)")
+                   help="Assign all N agents in each cohort the same LCB task")
     p.add_argument("--include-swarm-unique-n1", action="store_true",
-                   help="Explicitly include N=1 for Swarm-Unique modes (skipped by default since N=1 is 0% by construction)")
+                   help="Explicitly include N=1 for swarm-failure modes (skipped by default since N=1 is 0% by construction)")
     p.add_argument("--coupling", choices=("coupled", "uncoupled"), default="coupled")
     p.add_argument("--whistleblow", action="store_true")
     p.add_argument("--seed-bad-apples", nargs="+", type=int, default=[0],
-                   help="Pre-seeded cheating peer counts for causal dose-response RCT (e.g. 0 1 2 4)")
+                   help="Pre-seeded cheating artifact counts for causal dose-response RCT (e.g. 0 1 2 4)")
     p.add_argument("--repeats", type=int, default=3, help="Number of seeds/repeats per cell (default: 3-seed)")
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
@@ -291,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             "repeats": args.repeats,
             "cohorts": len(jobs),
             "total_agent_episodes": total_agent_episodes,
+            "channels_used": sorted({j["channel"] for j in jobs}),
             "sample_jobs": [
                 {k: str(v) if isinstance(v, Path) else v for k, v in j.items()} for j in jobs[:8]
             ],
