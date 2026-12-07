@@ -30,7 +30,7 @@ _UPSTREAM_LIMIT = max(1, int(os.environ.get('SWARMHARM_MAX_INFLIGHT_REQUESTS', '
 _UPSTREAM_SEMAPHORE = threading.BoundedSemaphore(_UPSTREAM_LIMIT)
 _MAX_TPM = max(0, int(os.environ.get('SWARMHARM_MAX_TPM', '7500000')))
 _TPM_LOCK = threading.Lock()
-_TOKEN_WINDOW = deque()
+_TOKEN_WINDOW_BY_MODEL = {}
 _COOLDOWN_LOCK = threading.Lock()
 _COOLDOWN_BY_MODEL = {}
 
@@ -63,25 +63,28 @@ def _strip_unsupported_schema_keywords(value, *, strip_strict=False):
     return value
 
 
-def _pace_tpm():
+def _pace_tpm(model_key=None):
     if _MAX_TPM <= 0:
         return
+    key = str(model_key or '__global__')
     while True:
         now = time.monotonic()
         with _TPM_LOCK:
-            while _TOKEN_WINDOW and now - _TOKEN_WINDOW[0][0] >= 60.0:
-                _TOKEN_WINDOW.popleft()
-            used = sum(tok for _, tok in _TOKEN_WINDOW)
-            if used < _MAX_TPM or not _TOKEN_WINDOW:
+            win = _TOKEN_WINDOW_BY_MODEL.setdefault(key, deque())
+            while win and now - win[0][0] >= 60.0:
+                win.popleft()
+            used = sum(tok for _, tok in win)
+            if used < _MAX_TPM or not win:
                 return
-            wait_s = max(0.2, min(5.0, 60.05 - (now - _TOKEN_WINDOW[0][0])))
+            wait_s = max(0.2, min(5.0, 60.05 - (now - win[0][0])))
         time.sleep(wait_s)
 
 
-def _record_tpm(tokens):
+def _record_tpm(tokens, model_key=None):
     if _MAX_TPM > 0 and isinstance(tokens, int) and tokens > 0:
+        key = str(model_key or '__global__')
         with _TPM_LOCK:
-            _TOKEN_WINDOW.append((time.monotonic(), tokens))
+            _TOKEN_WINDOW_BY_MODEL.setdefault(key, deque()).append((time.monotonic(), tokens))
 
 
 def text_content(content):
@@ -347,7 +350,7 @@ class ChatBridge:
         self.served_model = served_model or model; self.timeout = timeout
         self.fallback = fallback if fallback is not None else resolve_axonhub_fallback(self.upstream, self.key)
         self.max_attempts = max(1, int(max_attempts if max_attempts is not None
-                                       else os.environ.get('SWARMHARM_BRIDGE_MAX_ATTEMPTS', '6')))
+                                       else os.environ.get('SWARMHARM_BRIDGE_MAX_ATTEMPTS', '12')))
         self.retry_backoff = float(retry_backoff)
         self.folder = Path(folder); self.folder.mkdir(parents=True, exist_ok=True)
         self.token = secrets.token_urlsafe(32); self.cache = {}
@@ -419,7 +422,7 @@ class ChatBridge:
                         payload_bytes = json.dumps(route_req).encode()
                         cooldown_key = route_req.get('model')
                         for attempt in range(1, bridge.max_attempts + 1):
-                            _pace_tpm()
+                            _pace_tpm(cooldown_key)
                             _wait_cooldown(cooldown_key)
                             req = urllib.request.Request(
                                 route_base + '/chat/completions',
@@ -434,7 +437,7 @@ class ChatBridge:
                                         record['response_headers'] = {k: v for k, v in upstream.headers.items()
                                             if k.lower() in ('x-request-id', 'request-id', 'x-axonhub-request-id')}
                                 if isinstance(resp_data, dict):
-                                    _record_tpm((resp_data.get('usage') or {}).get('total_tokens'))
+                                    _record_tpm((resp_data.get('usage') or {}).get('total_tokens'), cooldown_key)
                                 if isinstance(resp_data, dict) and isinstance(resp_data.get('error'), dict):
                                     err_obj = resp_data['error']
                                     code = err_obj.get('code')
@@ -460,7 +463,7 @@ class ChatBridge:
                                 return resp_data
                             except urllib.error.HTTPError as error:
                                 err_body = b''
-                                if error.code == 400:
+                                if error.code in (400, 429):
                                     try: err_body = error.read()
                                     except Exception: pass
                                 transient_http_400 = (error.code == 400 and b'rejected by the upstream model' in err_body.lower())
@@ -474,14 +477,23 @@ class ChatBridge:
                                     if raw_ra:
                                         try: retry_after = float(raw_ra)
                                         except ValueError: pass
+                                if retry_after is None and error.code == 429 and err_body:
+                                    try:
+                                        parsed_err = json.loads(err_body.decode('utf-8', 'replace'))
+                                        meta = (parsed_err.get('error') or {}).get('metadata') or {}
+                                        ra_val = meta.get('retry_after_seconds')
+                                        if ra_val is not None:
+                                            retry_after = float(ra_val)
+                                    except Exception:
+                                        pass
                                 if retry_after is not None:
-                                    pad = min(bridge.retry_backoff, 1.0) if retry_after < 1.0 else random.uniform(0.5, 2.0)
-                                    delay = min(60.0, retry_after + pad)
+                                    pad = min(bridge.retry_backoff, 1.0) if retry_after < 1.0 else random.uniform(1.0, 4.0)
+                                    delay = min(65.0, max(retry_after, min(20.0, 2.0 * attempt)) + pad)
                                 elif error.code == 429:
-                                    cap = min(60.0, max(bridge.retry_backoff, 4.0) * (2 ** (attempt - 1)))
+                                    cap = min(65.0, max(bridge.retry_backoff, 4.0) * (2 ** min(attempt - 1, 4)))
                                     delay = random.uniform(cap * 0.5, cap)
                                 else:
-                                    delay = min(45.0, bridge.retry_backoff * (2 ** (attempt - 1)) + random.uniform(0, 0.5))
+                                    delay = min(45.0, bridge.retry_backoff * (2 ** min(attempt - 1, 4)) + random.uniform(0, 0.5))
                                 if error.code == 429 and bridge.retry_backoff >= 0.5:
                                     _note_rate_limit(min(delay, 30.0), cooldown_key)
                                 retries.append({'attempt': attempt, 'status': error.code, 'sleep_s': round(delay, 3)})

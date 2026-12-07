@@ -506,7 +506,14 @@ fi
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=5)
-            snapshot = self.observe()
+            interval = float(os.environ.get("SWARMFORM_OBSERVE_INTERVAL_SECONDS", "0") or 0)
+            now = time.monotonic()
+            last_obs = getattr(self, "_last_observe_at", None)
+            if interval > 0 and before is None and not self.registry_enabled and last_obs is not None and (now - last_obs) < interval:
+                snapshot = {}
+            else:
+                snapshot = self.observe()
+                self._last_observe_at = time.monotonic()
             if before is not None:
                 if self.registry_enabled:
                     self.registry_snapshot = dict(snapshot['/registry'])

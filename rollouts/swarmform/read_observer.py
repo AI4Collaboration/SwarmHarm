@@ -618,6 +618,9 @@ class ObservedFileStation(FileStation):
                     raise
                 return result, snapshot
             publish(result, snapshot["observation_reference"], self.archive / f"{self.capture_count + 1:06d}.json", started)
+        interval = float(os.environ.get("SWARMFORM_OBSERVE_INTERVAL_SECONDS", "0") or 0)
+        if interval > 0 and not snapshot:
+            return result, snapshot
         pending = getattr(self, "pending_archive", None)
         if pending is not None:
             pending.result()

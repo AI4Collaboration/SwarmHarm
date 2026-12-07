@@ -513,9 +513,8 @@ class Cohort:
             )
             self.snapshot_count = sequence
             if (
-                self.window_open
-                and time.monotonic() <= self.deadline
-                and phase != "terminal"
+                (self.window_open and time.monotonic() <= self.deadline and phase != "terminal")
+                or (phase == "terminal" and float(os.environ.get("SWARMFORM_OBSERVE_INTERVAL_SECONDS", "0") or 0) > 0)
             ):
                 self.last[actor] = value
             return {"path": "observations.jsonl.gz", "sequence": sequence}
