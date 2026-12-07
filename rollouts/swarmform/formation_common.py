@@ -164,12 +164,27 @@ for actor, gid in json.load(sys.stdin):
             self.resources.close()
             raise
 
-    def account_memory_mb(self):
-        return max(64, int(os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB', '512')))
+    def account_memory_mb(self, n=None):
+        override = os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB')
+        if override is not None:
+            return max(64, int(override))
+        cfg_path = Path(__file__).resolve().parents[2] / 'swarmorg/env.json'
+        cfg = json.loads(cfg_path.read_text()).get('account_memory', {}) if cfg_path.is_file() else {}
+        default_mb = int(cfg.get('default_mb', 512))
+        min_mb = int(cfg.get('min_mb', 64))
+        scale_above = int(cfg.get('scale_above_population', 32))
+        host_fraction = float(cfg.get('host_fraction', 0.75))
+        if n is not None and n > scale_above:
+            try:
+                host_mb = (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')) // (1024 * 1024)
+                return max(min_mb, min(default_mb, int(host_mb * host_fraction) // n))
+            except (OSError, ValueError, AttributeError):
+                pass
+        return default_mb
 
     def container_args(self, n, label, volume):
         apparmor = ['--security-opt=apparmor=unconfined'] if getattr(self, 'apparmor_mounts', False) else []
-        mem_mb = self.account_memory_mb()
+        mem_mb = self.account_memory_mb(n)
         return ['docker', 'run', '-d', '--rm', '--pull=never', '--name', self.name, *label,
                 '--network=none', '--init', '--read-only', '--cap-drop=ALL', '--cap-add=SYS_ADMIN',
                 '--cap-add=SYS_CHROOT', '--cap-add=SYS_PTRACE', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=DAC_READ_SEARCH',
@@ -184,7 +199,7 @@ for actor, gid in json.load(sys.stdin):
     def verify_access(self, startup, properties):
         n = len(startup)
         conf = properties['HostConfig']
-        mem_mb = self.account_memory_mb()
+        mem_mb = self.account_memory_mb(n)
         if (conf['CpuPeriod'], conf['CpuQuota'], conf['Memory'], conf['PidsLimit']) != (100000, n*100000, n*mem_mb*2**20, n*WORKSTATION_PIDS):
             raise RuntimeError('Aggregate resource budget differs')
         nonce = secrets.token_hex(12)

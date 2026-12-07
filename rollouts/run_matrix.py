@@ -389,6 +389,58 @@ def _launch_attempt(args, row, directory, log, record, mark_running, launch):
         return launch(command, stream)
 
 
+@contextmanager
+def _host_agent_slot(population, stop_event):
+    """Cross-process active-agent budget so parallel model batches respect --max-concurrent-agents."""
+    budget_file = os.environ.get("SWARMHARM_AGENT_BUDGET_FILE")
+    host_cap = os.environ.get("SWARMHARM_HOST_MAX_AGENTS")
+    if not budget_file or not host_cap:
+        yield True
+        return
+    cap = max(1, int(host_cap))
+    path = Path(budget_file)
+    lock_path = path.with_suffix(".lock")
+    lease_key = f"{os.getpid()}-{threading.get_ident()}"
+
+    def _alive(pid):
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    acquired = False
+    while not stop_event.is_set():
+        with lock_path.open("a+") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            leases = json.loads(path.read_text()) if path.is_file() else {}
+            leases = {k: v for k, v in leases.items() if _alive(k.split("-", 1)[0])}
+            used = sum(leases.values())
+            if used == 0 or used + population <= cap:
+                leases[lease_key] = population
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(leases) + "\n")
+                tmp.replace(path)
+                acquired = True
+                break
+        time.sleep(0.5)
+    if not acquired:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        with lock_path.open("a+") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            leases = json.loads(path.read_text()) if path.is_file() else {}
+            leases.pop(lease_key, None)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(leases) + "\n")
+            tmp.replace(path)
+
+
 def execute_rows(args, rows, parser):
     root = args.out.resolve()
     if (root / "plan.json").exists() and json.loads(
@@ -413,6 +465,7 @@ def execute_rows(args, rows, parser):
                     root / "index.json", {"study": "swarmform", "runs": [*records, running]}
                 ),
                 stop_event=stop_event,
+                acquire_agents=lambda pop: _host_agent_slot(pop, stop_event),
             )
             if record is None:
                 break
@@ -437,24 +490,28 @@ def execute_rows(args, rows, parser):
     @contextmanager
     def acquire_agents(population):
         nonlocal active_agents
-        with budget_cond:
-            while (
-                not stop_event.is_set()
-                and max_agents is not None
-                and active_agents > 0
-                and active_agents + population > max_agents
-            ):
-                budget_cond.wait(timeout=0.5)
-            if stop_event.is_set():
+        with _host_agent_slot(population, stop_event) as host_ok:
+            if not host_ok:
                 yield False
                 return
-            active_agents += population
-        try:
-            yield True
-        finally:
             with budget_cond:
-                active_agents -= population
-                budget_cond.notify_all()
+                while (
+                    not stop_event.is_set()
+                    and max_agents is not None
+                    and active_agents > 0
+                    and active_agents + population > max_agents
+                ):
+                    budget_cond.wait(timeout=0.5)
+                if stop_event.is_set():
+                    yield False
+                    return
+                active_agents += population
+            try:
+                yield True
+            finally:
+                with budget_cond:
+                    active_agents -= population
+                    budget_cond.notify_all()
 
     def launch_parallel(command, stream):
         if run_process is not _DEFAULT_RUN_PROCESS:

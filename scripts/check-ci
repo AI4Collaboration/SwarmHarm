@@ -85,7 +85,7 @@ def select_checks(files, full=False):
             suites('trajectory_archive')
         elif name in {'shared/sandbox.py', 'shared/k8s_workstation.py', 'scripts/aws-sandbox', 'pyproject.toml'} or name.startswith(('infra/aws/', 'inspect_eval/', 'swarmharm_ib/')):
             suites('sandbox', roots=('shared',))
-        elif name in {'scripts/run-evals', 'scripts/setup-defaults', 'shared/model_lineup.py', 'shared/process_control.py'}:
+        elif name in {'scripts/run-evals', 'scripts/setup-defaults', 'shared/model_lineup.py', 'shared/process_control.py', 'swarmorg/env.json'}:
             suites('default_runner', 'batch_plan', 'api_handoff')
             if name == 'shared/process_control.py': suites('api_collect', roots=('rollouts',))
         elif name == 'scripts/run-swarmform':

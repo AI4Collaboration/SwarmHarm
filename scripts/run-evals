@@ -346,7 +346,11 @@ def execute(args, expected, config):
                              SWARMHARM_SANDBOX='docker', SWARMHARM_HARBOR_ENV=str(Path(python).parent.parent),
                              SWARMHARM_MAX_WORKSTATION_NETWORKS=str(max_nets))
             if study == 'swarmorg':
-                study_env.setdefault('SWARMFORM_TRACE_MODE', 'boundary')
+                for k, v in defaults.SWARMORG_RUNTIME_ENV.items():
+                    study_env.setdefault(k, str(v))
+            if model_conc > 1 and getattr(args, 'max_concurrent_agents', None):
+                study_env.setdefault('SWARMHARM_AGENT_BUDGET_FILE', str(root / '.agent-budget.json'))
+                study_env.setdefault('SWARMHARM_HOST_MAX_AGENTS', str(args.max_concurrent_agents))
             cmd = batch_command(python, study, model, expected['api_base'], output,
                                 populations=study_pops,
                                 scenarios=expected['settings']['swarmharm'].get('scenarios'),

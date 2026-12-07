@@ -37,15 +37,19 @@ To scale cleanly up to `N = 128` agents per cohort on standard Linux Docker host
 - **Multiplexed Pi SDK pool (`SWARMHARM_PI_POOL=1`)**: auto-enabled at `N >= 16`; runs isolated per-agent `AgentSession` instances across sharded Node.js processes (up to `SWARMHARM_PI_POOL_SHARDS=4`, `32` slots/shard), cutting host RAM for `N = 128` from ~24 GB to ~0.5 GB for the harness layer while keeping per-agent directories, session logs, and in-memory API tokens completely isolated.
 - **Configurable per-account container ceiling (`SWARMFORM_ACCOUNT_MEMORY_MB`)**: defaults to `512` MB (floor `64` MB; e.g., `96` MB for `N = 128` on a 16 GB host) alongside $O(N)$ startup sampling in `CommonWorkspace.verify_access()` when `N > 32`.
 
+## Declarative Input & Environment Config (`swarmorg/env.json`)
+
+All study defaults (populations `[32, 64, 128]`, free OSS model lineup, `direct` channel, `1200s` horizon, `SWARMFORM_TRACE_MODE=boundary`, `SWARMHARM_PI_POOL=1`, and host-aware `account_memory` scaling above `N = 32`) are declared in [`swarmorg/env.json`](env.json) alongside [`swarmorg/inputs.json`](inputs.json) — loaded directly by `shared/model_lineup.py`, `scripts/run-evals`, and `rollouts/swarmform/formation_common.py` without hardcoded runner scripts.
+
 ## Running
 
 ```sh
 # Preview the full 120-cohort SwarmOrg large-N matrix (4 OSS models × 10 problems × N = 32, 64, 128)
 python3.12 scripts/run-evals --sandbox local --studies swarmorg --oss-only --out ../swarmorg-runs
 
-# Execute with archiving
+# Execute with archiving and host-wide cross-model agent cap (runs 2 models at N=32/64, auto-serializes at N=128)
 python3.12 scripts/run-evals --sandbox local --studies swarmorg --oss-only \
-  --archive --out ../swarmorg-runs --execute
+  --model-concurrency 2 --max-concurrent-agents 128 --archive --out ../swarmorg-runs --execute
 ```
 
 Completed SwarmOrg archives are stored in the dedicated Hugging Face bucket `ai4collaboration/swarmorg-rollout`. Regenerate the input catalog via `python3.12 scripts/export-inputs swarmorg --population 32`.

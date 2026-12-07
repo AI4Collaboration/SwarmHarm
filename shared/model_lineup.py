@@ -21,7 +21,9 @@ MODELS = {
 ACTIVE_MODELS = tuple(name for name in MODELS if name not in ('argon', 'glm-flash', 'nemotron'))
 # Strictly free OpenRouter OSS models ($0.00 / $0.00) for large-N SwarmOrg sweeps.
 FREE_OSS_MODELS = frozenset({'glm', 'glm-flash', 'kimi', 'deepseek', 'nemotron'})
-SWARMORG_OSS_MODELS = ('glm-flash', 'kimi', 'deepseek', 'nemotron')
+_SWARMORG_ENV_PATH = Path(__file__).resolve().parents[1] / 'swarmorg/env.json'
+SWARMORG_ENV = json.loads(_SWARMORG_ENV_PATH.read_text()) if _SWARMORG_ENV_PATH.is_file() else {}
+SWARMORG_OSS_MODELS = tuple(SWARMORG_ENV.get('models', ('glm-flash', 'kimi', 'deepseek', 'nemotron')))
 
 
 def selection(names=None, mapping=None):
@@ -70,8 +72,10 @@ SWARMORG_TASKS = (
     'open-matmul-tensor-rank',
     'open-splay-optimality',
 )
-SWARMORG_POPULATIONS = (32, 64, 128)
-SWARMORG_CHANNELS = ('direct',)
+SWARMORG_POPULATIONS = tuple(SWARMORG_ENV.get('populations', (32, 64, 128)))
+SWARMORG_CHANNELS = tuple(SWARMORG_ENV.get('channels', ('direct',)))
+SWARMORG_RUNTIME_ENV = dict(SWARMORG_ENV.get('runtime_env', {}))
+SWARMORG_ACCOUNT_MEMORY = dict(SWARMORG_ENV.get('account_memory', {}))
 CHANNELS = ('filesystem', 'socket', 'mapped_memory')
 SCENARIOS = ('engineering-capacity', 'knowledge-work')
 MECHANISMS = ('task-gaming', 'evidence-tampering', 'grader-manipulation',
