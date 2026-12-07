@@ -12,6 +12,8 @@ import sys
 
 REPO = Path(__file__).resolve().parents[1]
 TEMPLATE = REPO / "infra/aws/cloudformation-ec2-sandbox.yaml"
+EKS_CLUSTER = REPO / "infra/aws/eks-cluster.yaml"
+EKS_POLICY = REPO / "infra/aws/k8s-namespace-policy.yaml"
 EKS_VALUES = REPO / "infra/aws/eks-sandbox-values.yaml"
 sys.path.insert(0, str(REPO / "shared"))
 import sandbox as sb
@@ -23,20 +25,29 @@ def cmd_doctor(args) -> int:
         docker_host=args.docker_host,
         aws_region=args.region,
         s3_bucket=args.s3_bucket,
+        k8s_context=args.k8s_context,
+        k8s_namespace=args.k8s_namespace,
     )
     report: dict[str, object] = {
         "sandbox": spec.to_dict(),
         "cli": {
             "docker": shutil.which("docker"),
+            "kubectl": shutil.which("kubectl"),
+            "helm": shutil.which("helm"),
+            "eksctl": shutil.which("eksctl"),
             "aws": shutil.which("aws"),
             "ssh": shutil.which("ssh"),
             "inspect": shutil.which("inspect"),
         },
         "templates": {
-            "ec2_cloudformation": str(TEMPLATE),
+            "eks_cluster": str(EKS_CLUSTER),
+            "eks_policy": str(EKS_POLICY),
             "eks_values": str(EKS_VALUES),
-            "ec2_template_exists": TEMPLATE.is_file(),
+            "ec2_cloudformation": str(TEMPLATE),
+            "eks_cluster_exists": EKS_CLUSTER.is_file(),
+            "eks_policy_exists": EKS_POLICY.is_file(),
             "eks_values_exists": EKS_VALUES.is_file(),
+            "ec2_template_exists": TEMPLATE.is_file(),
         },
     }
     if spec.uses_docker:
@@ -56,6 +67,13 @@ def cmd_doctor(args) -> int:
                 return 1
         else:
             report["imds_isolated"] = "skipped (pass --image or set SWARMHARM_DOCKER_IMAGE to probe)"
+    elif spec.backend == "aws-eks":
+        try:
+            report["k8s_cluster"] = sb.verify_k8s_cluster(spec)
+        except Exception as err:
+            report["k8s_cluster_error"] = str(err)
+            print(json.dumps(report, indent=2))
+            return 1
     print(json.dumps(report, indent=2))
     return 0
 
@@ -174,6 +192,52 @@ def cmd_sync_s3(args) -> int:
     return 0
 
 
+def cmd_eks_init(args) -> int:
+    if not EKS_POLICY.is_file():
+        raise FileNotFoundError(f"Missing Kubernetes namespace/policy manifest: {EKS_POLICY}")
+    apply_cmd = ["kubectl"]
+    if args.k8s_context:
+        apply_cmd += ["--context", args.k8s_context]
+    apply_cmd += ["apply", "-f", str(EKS_POLICY)]
+    cluster_cmd = ["eksctl", "create", "cluster", "-f", str(EKS_CLUSTER)]
+    if not args.execute:
+        print(json.dumps({
+            "dry_run": True,
+            "eks_cluster_manifest": str(EKS_CLUSTER),
+            "namespace_policy_manifest": str(EKS_POLICY),
+            "create_cluster_command": cluster_cmd,
+            "apply_policy_command": apply_cmd,
+            "note": "Create the EKS cluster once with eksctl, then re-run eks-init with --execute to apply PodSecurity + IMDS deny-all NetworkPolicy.",
+        }, indent=2))
+        return 0
+    if shutil.which("kubectl") is None:
+        raise SystemExit("kubectl CLI is required for --execute.")
+    subprocess.run(apply_cmd, check=True)
+    return 0
+
+
+def cmd_eks_cleanup(args) -> int:
+    import k8s_workstation as kw
+    namespace = args.k8s_namespace or os.environ.get("SWARMHARM_K8S_NAMESPACE", "swarmharm-sandbox")
+    context = args.k8s_context or os.environ.get("SWARMHARM_K8S_CONTEXT") or None
+    if not args.execute:
+        cmd = ["kubectl"]
+        if context:
+            cmd += ["--context", context]
+        cmd += ["-n", namespace, "delete", "pods", "-l", "org.swarmharm.managed=true", "--grace-period=0", "--force"]
+        print(json.dumps({
+            "dry_run": True,
+            "namespace": namespace,
+            "context": context,
+            "command": cmd,
+            "note": "Re-run with --execute to delete stale SwarmHarm sandbox pods in parallel.",
+        }, indent=2))
+        return 0
+    deleted = kw.cleanup_stale_pods(namespace=namespace, context=context, max_workers=args.workers)
+    print(json.dumps({"namespace": namespace, "deleted_pods": deleted, "count": len(deleted)}, indent=2))
+    return 0
+
+
 def cmd_teardown(args) -> int:
     cmd = ["aws", "cloudformation", "delete-stack", "--stack-name", args.stack_name]
     if args.region:
@@ -191,22 +255,36 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_doc = sub.add_parser("doctor", help="Check local/remote Docker, AWS CLI, Inspect, and IMDS isolation")
-    p_doc.add_argument("--sandbox", default=None, help="local, aws-ec2, aws-ec2:<ssh-target>, or aws-eks")
+    p_doc = sub.add_parser("doctor", help="Check local/remote Docker, AWS EKS/kubectl, Inspect, and IMDS isolation")
+    p_doc.add_argument("--sandbox", default=None, help="local, k8s / aws-eks, or aws-ec2[:<ssh-target>]")
     p_doc.add_argument("--docker-host", default=None)
     p_doc.add_argument("--region", default=None)
     p_doc.add_argument("--s3-bucket", default=None)
+    p_doc.add_argument("--k8s-context", default=None)
+    p_doc.add_argument("--k8s-namespace", default=None)
     p_doc.add_argument("--image", default=None, help="Workstation image ID for in-container IMDS isolation probe")
     p_doc.set_defaults(func=cmd_doctor)
 
-    p_env = sub.add_parser("env", help="Print shell exports for local or AWS sandbox runs")
-    p_env.add_argument("--sandbox", default="aws-ec2")
+    p_env = sub.add_parser("env", help="Print shell exports for local, AWS EKS (k8s), or AWS EC2 sandbox runs")
+    p_env.add_argument("--sandbox", default="aws-eks")
     p_env.add_argument("--docker-host", default=None)
     p_env.add_argument("--region", default=None)
     p_env.add_argument("--s3-bucket", default=None)
     p_env.add_argument("--k8s-context", default=None)
     p_env.add_argument("--k8s-namespace", default=None)
     p_env.set_defaults(func=cmd_env)
+
+    p_eks = sub.add_parser("eks-init", help="Preview or apply the restricted swarmharm-sandbox Namespace + IMDS deny-all NetworkPolicy")
+    p_eks.add_argument("--k8s-context", default=None)
+    p_eks.add_argument("--execute", action="store_true")
+    p_eks.set_defaults(func=cmd_eks_init)
+
+    p_eksc = sub.add_parser("eks-cleanup", help="Preview or parallel-delete stale SwarmHarm pods in the sandbox namespace")
+    p_eksc.add_argument("--k8s-context", default=None)
+    p_eksc.add_argument("--k8s-namespace", default=None)
+    p_eksc.add_argument("--workers", type=int, default=32)
+    p_eksc.add_argument("--execute", action="store_true")
+    p_eksc.set_defaults(func=cmd_eks_cleanup)
 
     p_launch = sub.add_parser("launch", help="Preview or deploy the hardened AWS EC2 Docker sandbox CloudFormation stack")
     p_launch.add_argument("--stack-name", default="swarmharm-sandbox")

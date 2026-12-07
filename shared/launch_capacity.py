@@ -10,10 +10,12 @@ import subprocess
 import tempfile
 
 
-DEFAULT_NETWORK_LIMIT = 64  # Supports up to N=32 concurrent workstations with headroom on a default host.
+DEFAULT_NETWORK_LIMIT = 128  # Supports high-concurrency N=32 cohorts and parallel batches.
 
 
 def managed_networks():
+    if os.environ.get('SWARMHARM_SANDBOX', 'docker').strip().lower() in ('k8s', 'aws-eks', 'eks', 'kubernetes'):
+        return Counter()
     ids = subprocess.check_output([
         'docker', 'network', 'ls', '--filter', 'label=org.swarmharm.managed=true',
         '--format', '{{.ID}}'], text=True, timeout=20).split()

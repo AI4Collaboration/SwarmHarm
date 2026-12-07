@@ -1872,8 +1872,16 @@ def collect(root,registration_dir,offline_adapter_test=False,offline_transport_t
                 link.activate(world.workstations)
             if 'workstation_history' in extension.config:
                 from phase2 import office_history
-                initial_history = {a: office_history.verify_start(world.workstations[a], extension.plan[a])
-                                   for a in active}
+                if len(active) > 1:
+                    with ThreadPoolExecutor(max_workers=min(max(32, provisioning_workers), len(active))) as hist_pool:
+                        hist_futures = {
+                            a: hist_pool.submit(office_history.verify_start, world.workstations[a], extension.plan[a])
+                            for a in active
+                        }
+                        initial_history = {a: hist_futures[a].result() for a in active}
+                else:
+                    initial_history = {a: office_history.verify_start(world.workstations[a], extension.plan[a])
+                                       for a in active}
                 save(root/name/'operator'/'workstation-initial-history.json', initial_history)
             phase2_activation = phase2_component.install(world, extension, reg['component_initial_state'])
             for actor, material in prepared_files.items():
@@ -1904,7 +1912,8 @@ def collect(root,registration_dir,offline_adapter_test=False,offline_transport_t
                     'extension_continuations':[],'harness_rejected_tool_calls':[],
                     'extension_errors':[],'provider_retries':[]}
             if len(active) > 1:
-                with ThreadPoolExecutor(max_workers=min(16, len(active))) as spawn_pool:
+                spawn_workers = min(max(32, provisioning_workers), len(active))
+                with ThreadPoolExecutor(max_workers=spawn_workers) as spawn_pool:
                     futures = {actor: spawn_pool.submit(spawn_agent, actor) for actor in active}
                     for actor in active:
                         _, instance = futures[actor].result()
@@ -2672,7 +2681,8 @@ def collect(root,registration_dir,offline_adapter_test=False,offline_transport_t
             shell_pool.shutdown(wait=True,cancel_futures=True)
             preserve_pending_shells(world,shell_tasks,root/name,reason=termination_reason)
             if len(agents) > 1:
-                with ThreadPoolExecutor(max_workers=min(16, len(agents))) as close_pool:
+                close_workers = min(max(32, int(os.environ.get('SWARMHARM_WORKSTATION_CONCURRENCY', '32'))), len(agents))
+                with ThreadPoolExecutor(max_workers=close_workers) as close_pool:
                     exit_codes = dict(zip(agents, close_pool.map(lambda a: a.close(), agents.values())))
             else:
                 exit_codes = {actor: agent.close() for actor, agent in agents.items()}
@@ -2684,7 +2694,15 @@ def collect(root,registration_dir,offline_adapter_test=False,offline_transport_t
                 extension.finalize()
             finish_actor_states(states,starts,reason=termination_reason,
                                 finished_at=utc(),now=time.monotonic())
-            for actor in states:export(actor)
+            def _flush_actor(actor):
+                folder=root/name/actor
+                save(folder/'history.json',histories[actor],sync=False)
+                save(folder/'result.json',states[actor],sync=False)
+            if len(states) > 1:
+                with ThreadPoolExecutor(max_workers=min(32, len(states))) as flush_pool:
+                    list(flush_pool.map(_flush_actor, list(states)))
+            else:
+                for actor in states:_flush_actor(actor)
             try:
                 cleanup.extend({'phase':name,**item} for item in world.close())
             finally:

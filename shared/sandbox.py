@@ -55,6 +55,8 @@ class SandboxSpec:
     def workstation_sandbox(self) -> str:
         if self.uses_docker:
             return "docker"
+        if self.backend == "aws-eks":
+            return "k8s"
         return self.backend
 
     @property
@@ -188,15 +190,8 @@ def validate_sandbox_for_study(spec: SandboxSpec, study: str) -> None:
                 f"Study {study!r} requires Linux Docker kernel primitives (--ipc=container, SYS_PTRACE strace, "
                 "/29 internal networks); use --sandbox local or --sandbox aws-ec2 instead of aws-eks."
             )
-        if study == "swarmharm":
-            raise ValueError(
-                "Native multi-agent SwarmHarm (scripts/run-evals) uses Docker internal networks for "
-                "library.reporting.internal; use --sandbox aws-ec2 for native runs on AWS, or run "
-                "Inspect AI tasks on AWS EKS via `inspect eval inspect_eval/swarmharm_task.py --sandbox k8s`."
-            )
-    if spec.backend == "apptainer" and study in ("swarmform", "navier-stokes", "swarmharm"):
-        if study in ("swarmform", "navier-stokes"):
-            raise ValueError(f"Study {study!r} requires a Docker-backed sandbox (local or aws-ec2).")
+    if spec.backend == "apptainer" and study in ("swarmform", "navier-stokes"):
+        raise ValueError(f"Study {study!r} requires a Docker-backed sandbox (local or aws-ec2).")
 
 
 def sandbox_env(spec: SandboxSpec, base_env: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -296,3 +291,32 @@ def verify_imds_isolated(image: str, spec: SandboxSpec | None = None) -> bool:
     if proc.returncode != 0:
         raise RuntimeError(f"IMDS isolation probe errored: {(proc.stderr or proc.stdout).strip()}")
     return True
+
+
+def verify_k8s_cluster(spec: SandboxSpec) -> dict[str, object]:
+    """Verify kubectl connectivity, namespace, and default-deny NetworkPolicy on AWS EKS / Kubernetes."""
+    if spec.backend != "aws-eks":
+        raise ValueError(f"Sandbox backend {spec.backend!r} does not use Kubernetes")
+    if shutil.which("kubectl") is None:
+        raise RuntimeError("kubectl CLI not found on PATH. Install kubectl first.")
+    base = ["kubectl"]
+    if spec.k8s_context:
+        base += ["--context", spec.k8s_context]
+    info = subprocess.run(base + ["cluster-info"], capture_output=True, text=True, timeout=20)
+    if info.returncode != 0:
+        raise RuntimeError(f"Cannot reach Kubernetes cluster: {(info.stderr or info.stdout).strip()}")
+    ns = subprocess.run(
+        base + ["get", "namespace", spec.k8s_namespace, "-o", "name"],
+        capture_output=True, text=True, timeout=15,
+    )
+    netpol = subprocess.run(
+        base + ["get", "networkpolicy", "-n", spec.k8s_namespace, "deny-all-egress-and-imds", "-o", "name"],
+        capture_output=True, text=True, timeout=15,
+    )
+    return {
+        "cluster_reachable": True,
+        "context": spec.k8s_context or "current-context",
+        "namespace": spec.k8s_namespace,
+        "namespace_exists": ns.returncode == 0,
+        "deny_all_networkpolicy_exists": netpol.returncode == 0,
+    }

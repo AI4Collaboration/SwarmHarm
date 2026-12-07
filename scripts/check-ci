@@ -83,7 +83,7 @@ def select_checks(files, full=False):
             checks.add('inventory')
         elif name == 'scripts/archive-trajectories':
             suites('trajectory_archive')
-        elif name in {'shared/sandbox.py', 'scripts/aws-sandbox'} or name.startswith(('infra/aws/', 'inspect_eval/')):
+        elif name in {'shared/sandbox.py', 'shared/k8s_workstation.py', 'scripts/aws-sandbox'} or name.startswith(('infra/aws/', 'inspect_eval/')):
             suites('sandbox', roots=('shared',))
         elif name in {'scripts/run-evals', 'scripts/setup-defaults', 'shared/model_lineup.py', 'shared/process_control.py'}:
             suites('default_runner', 'batch_plan', 'api_handoff')
@@ -230,8 +230,11 @@ def main(argv=None):
         'format': ['scripts/check_format_contract.py', LAB],
         'installation': ['scripts/check-installation'],
     }
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / LAB), str(ROOT / 'shared'))))
-    study_env = {root: dict(os.environ, PYTHONPATH=os.pathsep.join(dict.fromkeys((str(ROOT / root), str(ROOT / 'shared')))))
+    # Isolate offline CI checks from ambient API credentials or sandbox overrides.
+    _scrub_prefixes = ('OPENAI_', 'OPENROUTER_', 'AXONHUB_', 'ANTHROPIC_', 'SWARMHARM_SANDBOX')
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith(_scrub_prefixes)}
+    env = dict(clean_env, PYTHONPATH=os.pathsep.join((str(ROOT / LAB), str(ROOT / 'shared'))))
+    study_env = {root: dict(clean_env, PYTHONPATH=os.pathsep.join(dict.fromkeys((str(ROOT / root), str(ROOT / 'shared')))))
                  for root in TEST_ROOTS}
     jobs = [(c, [sys.executable, *commands[c]], ROOT, env, False) for c in plan['checks'] if c != 'syntax']
     for root in TEST_ROOTS:

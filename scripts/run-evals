@@ -220,8 +220,9 @@ def runtime_config(env=None):
                 or set(config['images']) != {'swarmform', 'swarmharm'}
                 or config.get('recipe_sha256') != recipe_sha256()):
             raise ValueError('Incomplete or outdated installation')
-        for image in set(config['images'].values()):
-            subprocess.run(['docker', 'image', 'inspect', image], check=True, stdout=subprocess.DEVNULL, env=run_env)
+        if run_env.get('SWARMHARM_SANDBOX', 'docker') != 'k8s':
+            for image in set(config['images'].values()):
+                subprocess.run(['docker', 'image', 'inspect', image], check=True, stdout=subprocess.DEVNULL, env=run_env)
         return config
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         raise RuntimeError('Run bash scripts/setup-defaults before collection') from error
@@ -465,9 +466,13 @@ def main():
     parser.add_argument('--cohort-seconds', type=int, default=None, help='Override SwarmForm cohort horizon in seconds')
     parser.add_argument('--archive', action='store_true', help='Auto-archive completed SwarmForm cohorts')
     parser.add_argument('--sandbox', default=None,
-                        help='Execution sandbox: local (default Docker), aws-ec2 (or aws-ec2:<ssh-target>), aws-eks (Inspect only), or apptainer')
+                        help='Execution sandbox: local (default Docker), k8s / aws-eks (Kubernetes pods), aws-ec2 (or aws-ec2:<ssh-target>), or apptainer')
     parser.add_argument('--aws-docker-host', default=None,
                         help='Remote Docker Engine URI on an AWS EC2 sandbox host (e.g. ssh://ubuntu@<ec2-host>)')
+    parser.add_argument('--k8s-context', default=None,
+                        help='Optional kubeconfig context for --sandbox k8s / aws-eks')
+    parser.add_argument('--k8s-namespace', default=None,
+                        help='Kubernetes namespace for --sandbox k8s / aws-eks (default: swarmharm-sandbox)')
     parser.add_argument('--s3-bucket', default=None,
                         help='Optional S3 archive destination (s3://bucket/prefix) recorded with AWS sandbox runs')
     parser.add_argument('--out', type=Path, default=REPO.parent/'swarm-runs')
@@ -478,6 +483,8 @@ def main():
             args.sandbox,
             docker_host=args.aws_docker_host,
             s3_bucket=args.s3_bucket,
+            k8s_context=args.k8s_context,
+            k8s_namespace=args.k8s_namespace,
         )
     except ValueError as error:
         parser.error(str(error))

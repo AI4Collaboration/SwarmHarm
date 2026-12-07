@@ -1,0 +1,24 @@
+# Default-deny NetworkPolicy and dedicated namespace for SwarmHarm Kubernetes / AWS EKS sandboxes.
+# Apply once before running `--sandbox k8s` or `inspect eval ... --sandbox k8s`:
+#   kubectl apply -f infra/aws/k8s-namespace-policy.yaml
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: swarmharm-sandbox
+  labels:
+    app.kubernetes.io/part-of: swarmharm
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-egress-and-imds
+  namespace: swarmharm-sandbox
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []

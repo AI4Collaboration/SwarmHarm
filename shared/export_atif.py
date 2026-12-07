@@ -458,12 +458,13 @@ def export(root):
     from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
     root=Path(root).resolve();assert (root/'completion.json').exists(),'Wait for terminal collection';reg=read(root/'registration.json')
     jobs=[(phase,actor) for phase,plan in reg['plan'].items() for actor in plan if (root/phase/actor/'history.json').exists()]
+    worker_cap = max(1, int(os.environ.get('SWARMHARM_EXPORT_WORKERS', '32')))
     if len(jobs)>=8 and 'fork' in multiprocessing.get_all_start_methods():
         ctx=multiprocessing.get_context('fork')
-        with ProcessPoolExecutor(max_workers=min(os.cpu_count() or 4, 8, len(jobs)), mp_context=ctx) as pool:
+        with ProcessPoolExecutor(max_workers=min(os.cpu_count() or 8, worker_cap, len(jobs)), mp_context=ctx) as pool:
             results=list(pool.map(_export_actor_job, [(root,phase,actor) for phase,actor in jobs]))
     elif len(jobs)>=4:
-        with ThreadPoolExecutor(max_workers=min(8,len(jobs))) as pool:
+        with ThreadPoolExecutor(max_workers=min(worker_cap,len(jobs))) as pool:
             results=list(pool.map(lambda item:export_actor(root,item[0],item[1]),jobs))
     else:
         results=[export_actor(root,phase,actor) for phase,actor in jobs]

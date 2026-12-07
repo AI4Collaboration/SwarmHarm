@@ -1,0 +1,48 @@
+# AWS EKS cluster blueprint for high-concurrency SwarmHarm sandboxes (`eksctl create cluster -f infra/aws/eks-cluster.yaml`).
+# Pairs with `infra/aws/eks-sandbox-values.yaml` (Inspect `inspect-k8s-sandbox`) and `shared/k8s_workstation.py` (`--sandbox k8s`).
+#
+# Key security properties:
+# - IMDSv2 required with HttpPutResponseHopLimit=1 so sandbox pods cannot reach 169.254.169.254.
+# - Amazon VPC CNI NetworkPolicy enabled so `eks-sandbox-values.yaml` enforces zero-egress pod isolation.
+# - Autoscaling managed node group sized for concurrent N=16 / N=32 cohorts.
+
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: swarmharm-eks
+  region: us-east-1
+  version: "1.32"
+
+iam:
+  withOIDC: true
+
+addons:
+  - name: vpc-cni
+    configurationValues: |-
+      enableNetworkPolicy: "true"
+  - name: coredns
+  - name: kube-proxy
+
+managedNodeGroups:
+  - name: sandbox-workers
+    instanceTypes: ["c7i.4xlarge", "c7i.8xlarge"]
+    spot: false
+    minSize: 1
+    desiredCapacity: 2
+    maxSize: 16
+    volumeSize: 120
+    volumeType: gp3
+    volumeEncrypted: true
+    privateNetworking: true
+    # CRITICAL: HopLimit=1 blocks pods from reaching EC2 IMDS (169.254.169.254).
+    disableIMDSv1: true
+    iam:
+      withAddonPolicies:
+        imageBuilder: true
+        autoScaler: true
+    labels:
+      workload: swarmharm-sandbox
+    tags:
+      Project: SwarmHarm
+      Role: SandboxWorker

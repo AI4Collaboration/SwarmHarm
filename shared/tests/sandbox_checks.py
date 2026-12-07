@@ -1,17 +1,25 @@
-"""Offline unit tests for shared/sandbox.py, AWS sandbox templates, and Inspect AI integration."""
+"""Offline unit tests for shared/sandbox.py, K8s workstation & RecordsLink manifests, AWS templates, concurrency limits, and Inspect AI."""
 
+from collections import Counter
+from contextlib import redirect_stdout
 from importlib.machinery import SourceFileLoader
 import importlib.util
+import io
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "shared"))
 sys.path.insert(0, str(ROOT))
 
+import api_transport
 import guardrails
+import k8s_workstation as kw
+import launch_capacity
 import sandbox as sb
 from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec
 from inspect_eval.swarmharm_task import load_swarmharm_records
@@ -57,8 +65,13 @@ class SandboxChecks(unittest.TestCase):
         self.assertEqual(spec.backend, "aws-eks")
         self.assertEqual(spec.k8s_context, "prod-eks")
         self.assertFalse(spec.uses_docker)
+        self.assertEqual(spec.workstation_sandbox, "k8s")
         self.assertEqual(spec.inspect_sandbox_type, "k8s")
-        for study in ("swarmform", "navier-stokes", "swarmharm"):
+
+        # SwarmHarm supports native K8s pods + per-cohort NetworkPolicy.
+        sb.validate_sandbox_for_study(spec, "swarmharm")
+        # SwarmForm / Navier-Stokes require Docker kernel primitives (--ipc=container, strace).
+        for study in ("swarmform", "navier-stokes"):
             with self.assertRaises(ValueError):
                 sb.validate_sandbox_for_study(spec, study)
 
@@ -81,35 +94,81 @@ class SandboxChecks(unittest.TestCase):
         clean = sb.sanitized_container_env(raw)
         self.assertEqual(clean, {"HOME": "/workspace", "LANG": "C.UTF-8"})
 
-    def test_guardrails_require_unified_backend_accepts_local_and_aws_ec2(self):
-        from unittest.mock import patch
-
-        for val in ("docker", "local", "aws-ec2"):
+    def test_guardrails_require_unified_backend_accepts_docker_ec2_and_k8s(self):
+        for val in ("docker", "local", "aws-ec2", "k8s", "aws-eks", "kubernetes"):
             with patch.dict("os.environ", {"SWARMHARM_SANDBOX": val}):
                 guardrails.require_unified_backend()
-        for val in ("apptainer", "aws-eks"):
-            with patch.dict("os.environ", {"SWARMHARM_SANDBOX": val}):
-                with self.assertRaises(ValueError):
-                    guardrails.require_unified_backend()
+        with patch.dict("os.environ", {"SWARMHARM_SANDBOX": "apptainer"}):
+            with self.assertRaises(ValueError):
+                guardrails.require_unified_backend()
 
-    def test_aws_templates_enforce_imds_isolation(self):
+    def test_k8s_pod_and_records_server_manifests_enforce_hardening(self):
+        pod = kw.build_pod_manifest(
+            "sh-workbench-test",
+            "123456789012.dkr.ecr.us-east-1.amazonaws.com/swarmharm:v1",
+            extra_labels={"org.swarmharm.cohort": "sh-records-abc", "org.swarmharm.role": "workstation"},
+            host_aliases=[{"ip": "10.0.1.50", "hostnames": ["library.reporting.internal"]}],
+        )
+        spec = pod["spec"]
+        self.assertFalse(spec["automountServiceAccountToken"])
+        self.assertFalse(spec["enableServiceLinks"])
+        self.assertTrue(spec["securityContext"]["runAsNonRoot"])
+        self.assertEqual(spec["securityContext"]["runAsUser"], 65534)
+        self.assertEqual(spec["securityContext"]["seccompProfile"]["type"], "RuntimeDefault")
+        self.assertEqual(spec["hostAliases"], [{"ip": "10.0.1.50", "hostnames": ["library.reporting.internal"]}])
+        ctr = spec["containers"][0]
+        self.assertTrue(ctr["securityContext"]["readOnlyRootFilesystem"])
+        self.assertFalse(ctr["securityContext"]["allowPrivilegeEscalation"])
+        self.assertEqual(ctr["securityContext"]["capabilities"]["drop"], ["ALL"])
+
+        srv_pod, srv_pol, ws_pol = kw.build_records_server_manifests(
+            "sh-records-abc",
+            "123456789012.dkr.ecr.us-east-1.amazonaws.com/swarmharm:v1",
+            "print('ok')",
+            cohort="sh-records-abc",
+            port=8080,
+        )
+        self.assertFalse(srv_pod["spec"]["automountServiceAccountToken"])
+        self.assertEqual(srv_pol["spec"]["egress"], [])
+        self.assertEqual(srv_pol["spec"]["ingress"][0]["ports"], [{"protocol": "TCP", "port": 8080}])
+        self.assertEqual(ws_pol["spec"]["policyTypes"], ["Egress"])
+        self.assertEqual(
+            ws_pol["spec"]["egress"][0]["to"][0]["podSelector"]["matchLabels"]["org.swarmharm.role"],
+            "records-server",
+        )
+
+    def test_concurrency_defaults_and_k8s_capacity_bypass(self):
+        self.assertEqual(launch_capacity.DEFAULT_NETWORK_LIMIT, 128)
+        self.assertGreaterEqual(api_transport._UPSTREAM_LIMIT, 64)
+        with patch.dict("os.environ", {"SWARMHARM_SANDBOX": "k8s"}):
+            self.assertEqual(launch_capacity.managed_networks(), Counter())
+
+    def test_aws_templates_enforce_imds_and_network_isolation(self):
         cf = (ROOT / "infra/aws/cloudformation-ec2-sandbox.yaml").read_text()
         self.assertIn("HttpTokens: required", cf)
         self.assertIn("HttpPutResponseHopLimit: 1", cf)
         self.assertIn("169.254.169.254/32", cf)
         self.assertIn("DOCKER-USER", cf)
 
-        eks = (ROOT / "infra/aws/eks-sandbox-values.yaml").read_text()
-        self.assertIn("runAsNonRoot: true", eks)
-        self.assertIn("readOnlyRootFilesystem: true", eks)
-        self.assertIn("NetworkPolicy", eks)
-        self.assertIn("egress: []", eks)
+        cluster = (ROOT / "infra/aws/eks-cluster.yaml").read_text()
+        self.assertIn("disableIMDSv1: true", cluster)
+        self.assertIn("enableNetworkPolicy", cluster)
 
-    def test_aws_sandbox_cli_builds_valid_cloudformation_launch_command(self):
+        policy = (ROOT / "infra/aws/k8s-namespace-policy.yaml").read_text()
+        self.assertIn("pod-security.kubernetes.io/enforce: restricted", policy)
+        self.assertIn("deny-all-egress-and-imds", policy)
+        self.assertIn("egress: []", policy)
+
+        eks_vals = (ROOT / "infra/aws/eks-sandbox-values.yaml").read_text()
+        self.assertIn("runAsNonRoot: true", eks_vals)
+        self.assertIn("readOnlyRootFilesystem: true", eks_vals)
+        self.assertIn("NetworkPolicy", eks_vals)
+        self.assertIn("egress: []", eks_vals)
+
+    def test_aws_sandbox_cli_ec2_and_eks_commands(self):
         cli = _load_script("aws_sandbox_cli", "scripts/aws-sandbox")
-        from types import SimpleNamespace
 
-        args = SimpleNamespace(
+        launch_args = SimpleNamespace(
             stack_name="sh-test",
             vpc_id="vpc-123",
             subnet_id="subnet-456",
@@ -119,10 +178,26 @@ class SandboxChecks(unittest.TestCase):
             archive_bucket="s3://my-bucket/prefix",
             region="us-west-2",
         )
-        cmd = cli.build_launch_command(args)
+        cmd = cli.build_launch_command(launch_args)
         self.assertEqual(cmd[:3], ["aws", "cloudformation", "deploy"])
         self.assertIn("ArchiveBucketName=my-bucket", cmd)
         self.assertIn("us-west-2", cmd)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cli.cmd_eks_init(SimpleNamespace(k8s_context="my-eks", execute=False))
+        self.assertEqual(rc, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertTrue(payload["dry_run"])
+        self.assertIn("k8s-namespace-policy.yaml", payload["namespace_policy_manifest"])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cli.cmd_eks_cleanup(SimpleNamespace(k8s_context=None, k8s_namespace="swarmharm-sandbox", workers=32, execute=False))
+        self.assertEqual(rc, 0)
+        cleanup_payload = json.loads(buf.getvalue())
+        self.assertTrue(cleanup_payload["dry_run"])
+        self.assertIn("org.swarmharm.managed=true", cleanup_payload["command"])
 
     def test_inspect_compose_and_swarmharm_dataset_offline(self):
         compose = build_compose_dict(image="sha256:" + "a" * 64)

@@ -7,8 +7,10 @@ Run on a hardened AWS EC2 Docker sandbox host (via DOCKER_HOST or directly on EC
     eval "$(python3.12 scripts/aws-sandbox env --sandbox aws-ec2 --docker-host ssh://ubuntu@<ec2-host>)"
     inspect eval inspect_eval/swarmharm_task.py -T sandbox=aws-ec2 --model openai/gpt-6.1-terra
 
-Run on AWS EKS via inspect-k8s-sandbox:
-    inspect eval inspect_eval/swarmharm_task.py -T sandbox=aws-eks --model openai/gpt-6.1-terra
+Run on AWS EKS via inspect-k8s-sandbox (high-concurrency scaling):
+    inspect eval inspect_eval/swarmharm_task.py -T sandbox=aws-eks \
+      --model openai/gpt-6.1-terra \
+      --max-samples 32 --max-subprocesses 32 --max-connections 64
 """
 
 import json

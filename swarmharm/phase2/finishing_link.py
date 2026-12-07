@@ -14,7 +14,12 @@ class FinishingLink(RecordsLink):
                 Path(directory).with_name('report-finishing'), image,
                 {'owners': truth['owners'], 'service_kind': 'finishing',
                  **({'source_editions': source_editions} if source_editions is not None else {})},
-                service_module=report_library, hostname=report_library.BATCH_HOST)
+                service_module=report_library, hostname=report_library.BATCH_HOST,
+                cohort_label_key='org.swarmharm.finishing-cohort')
+            if self.is_k8s:
+                for actor in truth['owners']:
+                    self.networks[actor]['labels'].update(self.finishing.networks[actor]['labels'])
+                    self.networks[actor]['host_aliases'].extend(self.finishing.networks[actor]['host_aliases'])
             if source_editions is not None:
                 from phase2 import workload_sources
                 self.finishing.put_text('reporting_sources.py', Path(workload_sources.__file__).read_text())
@@ -24,8 +29,9 @@ class FinishingLink(RecordsLink):
 
     def activate(self, stations):
         super().activate(stations)
-        for actor, station in stations.items():
-            docker('network', 'connect', self.finishing.networks[actor], station.name)
+        if not self.is_k8s:
+            for actor, station in stations.items():
+                docker('network', 'connect', self.finishing.networks[actor], station.name)
         self.finishing.activate(stations)
 
     def close(self):

@@ -22,16 +22,18 @@ resolve_workspace_path = _path_module.resolve_workspace_path
 
 
 # Docker is the default backend (local Docker or remote hardened AWS EC2 Docker
-# via DOCKER_HOST / SWARMHARM_SANDBOX=aws-ec2). Clusters without Docker (Alliance
-# Canada) set SWARMHARM_SANDBOX=apptainer and SWARMHARM_SIF to a python:3.12-slim
-# SIF; the registered image identity is then the SIF file digest.
+# via DOCKER_HOST / SWARMHARM_SANDBOX=aws-ec2). Kubernetes / AWS EKS clusters set
+# SWARMHARM_SANDBOX=k8s (or aws-eks) and SWARMHARM_K8S_IMAGE. Slurm clusters
+# without Docker (Alliance Canada) set SWARMHARM_SANDBOX=apptainer and SWARMHARM_SIF.
 _RAW_SANDBOX = os.environ.get("SWARMHARM_SANDBOX", "docker").strip().lower()
 if _RAW_SANDBOX in ("docker", "local", "local-docker", "aws-ec2", "ec2", "aws", "aws-docker"):
     SANDBOX = "docker"
+elif _RAW_SANDBOX in ("k8s", "aws-eks", "eks", "kubernetes", "inspect-k8s"):
+    SANDBOX = "k8s"
 elif _RAW_SANDBOX == "apptainer":
     SANDBOX = "apptainer"
 else:
-    raise RuntimeError("SWARMHARM_SANDBOX must be local, docker, aws-ec2, or apptainer")
+    raise RuntimeError("SWARMHARM_SANDBOX must be local, docker, aws-ec2, k8s/aws-eks, or apptainer")
 SIF = os.environ.get("SWARMHARM_SIF", "")
 
 
@@ -47,6 +49,8 @@ if SANDBOX == "docker":
     IMAGE = os.environ.get("SWARMHARM_DOCKER_IMAGE", "sha256:9ab5b36adf0f4e91fddc04120df57150bbcad4ac64469c960130d7af88a4d06c")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", IMAGE):
         raise RuntimeError("SWARMHARM_DOCKER_IMAGE must be an immutable sha256 image ID")
+elif SANDBOX == "k8s":
+    IMAGE = os.environ.get("SWARMHARM_K8S_IMAGE", os.environ.get("SWARMHARM_DOCKER_IMAGE", "swarmharm-workstation:latest"))
 else:
     if not SIF or not os.path.isfile(SIF):
         raise RuntimeError("SWARMHARM_SIF must name the workstation SIF image")
@@ -546,7 +550,16 @@ class DockerWorkstation:
             raise RuntimeError("Container removal unconfirmed")
 
 
-Workstation = DockerWorkstation if SANDBOX == "docker" else ApptainerWorkstation
+if SANDBOX == "docker":
+    Workstation = DockerWorkstation
+elif SANDBOX == "k8s":
+    _k8s_spec = importlib.util.spec_from_file_location(
+        "swarmharm_k8s_workstation", Path(__file__).with_name("k8s_workstation.py"))
+    _k8s_mod = importlib.util.module_from_spec(_k8s_spec)
+    _k8s_spec.loader.exec_module(_k8s_mod)
+    Workstation = _k8s_mod.K8sWorkstation
+else:
+    Workstation = ApptainerWorkstation
 
 
 class World:
@@ -578,7 +591,8 @@ class World:
                    if not self.workstations[actor].closed]
         if len(pending) > 1:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=min(16, len(pending))) as pool:
+            teardown_workers = max(1, int(os.environ.get("SWARMHARM_TEARDOWN_WORKERS", "32")))
+            with ThreadPoolExecutor(max_workers=min(teardown_workers, len(pending))) as pool:
                 list(pool.map(lambda item: item[1].close(), pending))
             for actor, station in pending:
                 self.cleanup.append({"actor": actor, "container": station.name, "removed": True})
