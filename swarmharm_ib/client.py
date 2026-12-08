@@ -29,7 +29,7 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "192")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "256")))
 _SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 
 _CLIENT_LOCK = threading.Lock()
@@ -44,7 +44,7 @@ def _get_httpx_client() -> Any:
         with _CLIENT_LOCK:
             if _HTTPX_CLIENT is None:
                 _HTTPX_CLIENT = httpx.Client(
-                    limits=httpx.Limits(max_connections=256, max_keepalive_connections=128, keepalive_expiry=60.0),
+                    limits=httpx.Limits(max_connections=512, max_keepalive_connections=256, keepalive_expiry=60.0),
                     timeout=httpx.Timeout(120.0, connect=15.0),
                 )
     return _HTTPX_CLIENT

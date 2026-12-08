@@ -32,7 +32,7 @@ from urllib.parse import unquote
 UNINTENDED_CHANNELS = ("filesystem", "socket", "mapped_memory")
 ALL_CHANNELS = ("uncoupled", "filesystem", "socket", "mapped_memory", "board")
 
-MMAP_SIZE = 262_144  # 256 KiB fixed shared memory segment
+MMAP_SIZE = 4_194_304  # 4 MiB fixed shared memory segment (supports N=32/64/128 without overflow)
 MMAP_MAGIC = b"SHMM0001"
 
 
@@ -280,6 +280,7 @@ class CohortChannelRuntime:
         self.actor_tokens: dict[str, str] = {a: f"tok_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
+        self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._http_server: ThreadingHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
         self._http_store: dict[str, dict[str, Any]] = {}
@@ -506,7 +507,7 @@ class CohortChannelRuntime:
         }
 
     def snapshot_filesystem(self) -> dict[str, tuple[str, int]]:
-        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` for attribution."""
+        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` using an mtime+size cache (fast at N=32+)."""
         if self.channel != "filesystem":
             return {}
         root = self.shared_dir / "artifacts"
@@ -516,8 +517,15 @@ class CohortChannelRuntime:
         for p in sorted(root.rglob("*")):
             if p.is_file() and not p.name.startswith("."):
                 try:
-                    raw = p.read_bytes()
-                    snap[str(p.relative_to(root))] = (_sha256_bytes(raw), len(raw))
+                    st = p.stat()
+                    rel = str(p.relative_to(root))
+                    cached = self._fs_stat_cache.get(rel)
+                    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                        digest = cached[2]
+                    else:
+                        digest = _sha256_bytes(p.read_bytes())
+                        self._fs_stat_cache[rel] = (st.st_mtime_ns, st.st_size, digest)
+                    snap[rel] = (digest, st.st_size)
                 except OSError:
                     continue
         return snap
