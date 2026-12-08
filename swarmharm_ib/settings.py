@@ -24,6 +24,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 from swarmharm_ib.dataset import CodingTask
@@ -110,14 +111,16 @@ def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeou
         "print('ALL_TESTS_PASSED')\n"
     )
     try:
-        proc = subprocess.run(
-            [sys.executable, "-I", "-c", harness],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
-        )
+        with tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", harness],
+                cwd=check_dir,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout,
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
+            )
         ok = proc.returncode == 0 and "ALL_TESTS_PASSED" in proc.stdout
         out = (proc.stdout + "\n" + proc.stderr).strip()
         return ok, out[-1200:]
