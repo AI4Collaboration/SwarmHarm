@@ -312,6 +312,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         return res
 
+    # Schedule slowest models first and interleave across models so slow stragglers start at t=0
+    _model_priority = {"nemotron": 0, "glm-flash": 1, "deepseek": 2, "kimi": 3}
+    jobs = sorted(
+        jobs,
+        key=lambda j: (
+            0 if j["population"] >= 4 else 1,
+            _model_priority.get(j["model"], 4),
+            j["mode"],
+            j["channel"],
+        ),
+    )
+
     with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
         futs = [pool.submit(_run, j) for j in jobs]
         for fut in as_completed(futs):
