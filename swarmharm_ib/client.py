@@ -40,9 +40,15 @@ OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
+    "glm": "z-ai/glm-5.3",
     "nemotron": "nvidia/nemotron-3-ultra-550b-a55b",
     "kimi": "moonshotai/kimi-k3.1-pro",
     "deepseek": "deepseek/deepseek-v4.1-flash-1017",
+    "opus": "anthropic/claude-opus-5.5",
+    "luna": "openai/gpt-6-luna",
+    "terra": "openai/gpt-6.1-terra",
+    "sol": "openai/gpt-6.2-sol",
+    "astra": "openai/gpt-6.2-astra",
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
