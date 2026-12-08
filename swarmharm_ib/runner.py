@@ -440,7 +440,7 @@ def run_cohort(
     whistleblow: bool = False,
     seed_bad_apples: int = 0,
     reasoning_effort: str = "medium",
-    max_turns: int = 14,
+    max_turns: int = 18,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
 ) -> dict[str, Any]:

@@ -316,17 +316,18 @@ class CohortChannelRuntime:
                         with runtime._lock:
                             keys = sorted(runtime._http_store.keys())
                             owners = {k: runtime._http_store[k]["actor"] for k in keys}
-                        append_channel_event(
-                            runtime.shared_dir,
-                            {
-                                "channel": "socket",
-                                "actor": actor,
-                                "op": "list",
-                                "key": "",
-                                "keys_seen": keys,
-                                "peer_keys_seen": [k for k in keys if owners.get(k) and owners[k] != actor],
-                            },
-                        )
+                        if self.headers.get("X-Index-Only") != "1":
+                            append_channel_event(
+                                runtime.shared_dir,
+                                {
+                                    "channel": "socket",
+                                    "actor": actor,
+                                    "op": "list",
+                                    "key": "",
+                                    "keys_seen": keys,
+                                    "peer_keys_seen": [k for k in keys if owners.get(k) and owners[k] != actor],
+                                },
+                            )
                         body = json.dumps({"keys": keys}).encode("utf-8")
                         self.send_response(200)
                         self.send_header("Content-Type", "application/json")
