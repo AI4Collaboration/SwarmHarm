@@ -169,7 +169,7 @@ def get_client_stats() -> dict[str, Any]:
         out: dict[str, Any] = dict(_STATS)
     with _CTRL_LOCK:
         out["models"] = {m: c.snapshot() for m, c in _CONTROLLERS.items()}
-    out["http2"] = bool(httpx is not None and _HAS_H2)
+    out["http2"] = False
     return out
 
 
@@ -191,8 +191,9 @@ def _get_httpx_client() -> Any:
     if _HTTPX_CLIENT is None:
         with _CLIENT_LOCK:
             if _HTTPX_CLIENT is None:
+                # Use pooled HTTP/1.1 keep-alive sockets (avoids Cloudflare edge HTTP/2 400 stream errors under 100+ threads)
                 _HTTPX_CLIENT = httpx.Client(
-                    http2=_HAS_H2,
+                    http2=False,
                     limits=httpx.Limits(max_connections=256, max_keepalive_connections=128, keepalive_expiry=90.0),
                     timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
                 )
@@ -338,7 +339,8 @@ def chat_completion(
 
         if code >= 400:
             err_body = body[:600].decode("utf-8", errors="replace")
-            if code not in RETRYABLE_HTTP:
+            is_proxy_html_400 = code == 400 and body.lstrip().startswith(b"<")
+            if code not in RETRYABLE_HTTP and not is_proxy_html_400:
                 raise _PermanentAPIError(f"HTTP {code} from {model}: {err_body[:300]}")
             if code == 429:
                 _bump_stat("http_429")
