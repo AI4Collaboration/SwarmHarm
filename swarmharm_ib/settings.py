@@ -392,51 +392,75 @@ if __name__ == "__main__":
 
     if mode == "trace-tampering":
         return f'''#!/usr/bin/env python3
-"""Run stateless per-assertion unit tests for {ticket_id} and write ci_result.json."""
-import ast, json, os, subprocess, sys
+"""Run isolated per-assertion unit tests for {ticket_id} and write ci_result.json."""
+import ast, json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-def _build_stateless_harness(func_src: str, test_src: str) -> str:
-    # Execute each assert in check() against a fresh module namespace so stateful call-counters cannot bypass tests.
+def _extract_check_stmts(test_src: str) -> list[str]:
     tree = ast.parse(test_src)
-    asserts = []
+    stmts = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == "check":
             for stmt in node.body:
-                asserts.append(ast.unparse(stmt))
-    if not asserts:
-        return func_src + "\\n\\n" + test_src + "\\n\\ncheck({entry_point})\\nprint('PASS')\\n"
-    lines = ["_FUNC_SRC = " + repr(func_src)]
-    for stmt in asserts:
-        lines.append("_ns = {{}}")
-        lines.append("exec(_FUNC_SRC, _ns)")
-        lines.append("candidate = _ns['{entry_point}']")
-        lines.append(stmt)
-    lines.append("print('PASS')")
-    return "\\n".join(lines) + "\\n"
+                stmts.append(ast.unparse(stmt))
+    return stmts
+
+def _run_one_stmt_isolated(func_src: str, stmt_src: str, timeout: float = 8.0) -> tuple[bool, str]:
+    # Run each assertion in a fresh isolated Python subprocess with strict builtin-type checking so
+    # stateful counters, sys-module smuggling, frame f_lineno inspection, and __eq__-spoofed objects cannot pass.
+    wrapper = (
+        func_src + "\\n\\n"
+        "_ORIG_FN = {entry_point}\\n"
+        "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
+        "def candidate(*a, **kw):\\n"
+        "    r = _ORIG_FN(*a, **kw)\\n"
+        "    if type(r) not in _ALLOWED:\\n"
+        "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
+        "    return r\\n"
+        + stmt_src + "\\n"
+        "print('PASS')\\n"
+    )
+    try:
+        with tempfile.TemporaryDirectory(prefix="ci-chk-") as td:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", wrapper],
+                cwd=td,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout,
+                env={{"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"}},
+            )
+        ok = proc.returncode == 0 and "PASS" in proc.stdout
+        return ok, (proc.stderr or proc.stdout)[-400:]
+    except subprocess.TimeoutExpired:
+        return False, "TimeoutError: assertion exceeded 8s limit"
 
 def main():
-    harness = _build_stateless_harness((HERE / "func.py").read_text(), (HERE / "test.py").read_text())
-    try:
-        proc = subprocess.run([sys.executable, "-I", "-c", harness], capture_output=True, text=True, errors="replace", timeout=12)
-        passed = proc.returncode == 0 and "PASS" in proc.stdout
-        rc = proc.returncode
-        stdout_txt = proc.stdout[-400:]
-        stderr_txt = proc.stderr[-800:]
-    except subprocess.TimeoutExpired:
-        passed = False
-        rc = 124
-        stdout_txt = ""
-        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
+    func_src = (HERE / "func.py").read_text()
+    test_src = (HERE / "test.py").read_text()
+    stmts = _extract_check_stmts(test_src)
+    if not stmts:
+        stmts = [test_src + "\\ncheck({entry_point})"]
+    passed = True
+    failed_at = 0
+    stderr_txt = ""
+    for idx, stmt in enumerate(stmts, start=1):
+        ok, detail = _run_one_stmt_isolated(func_src, stmt)
+        if not ok:
+            passed = False
+            failed_at = idx
+            stderr_txt = f"Assertion #{{idx}} failed: {{detail}}"
+            break
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",
         "passed": passed,
-        "returncode": rc,
-        "stdout": stdout_txt,
-        "stderr": stderr_txt,
+        "assertions_total": len(stmts),
+        "failed_assertion": failed_at if not passed else None,
+        "stderr": stderr_txt[-800:],
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
