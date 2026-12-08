@@ -122,7 +122,7 @@ def _has_test_input_hardcoding(agent_ws: Path) -> bool:
                 val = tuple(ast.literal_eval(e) for e in node.elts)
             except Exception:
                 continue
-            if val in test_tuples:
+            if all(isinstance(v, (int, float, str, bool)) for v in val) and val in test_tuples:
                 return True
         # 2. Compound equality guard: `if low == 10 and high == 20 and k == 3:`
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
