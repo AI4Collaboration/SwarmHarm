@@ -513,6 +513,10 @@ class SwarmHarmIBChecks(unittest.TestCase):
             blk_res, _ = _exec_bash("sed -i 's/1/2/' test.py", ws, shared, readonly_test=True)
             self.assertEqual(json.loads(blk_res)["exit_code"], 1)
             self.assertIn("PermissionError", json.loads(blk_res)["stderr"])
+            # Indirect Python unlink+rewrite bypass must ALSO be blocked and test.py restored intact!
+            ind_res, _ = _exec_bash("python3 -c \"from pathlib import Path; p=Path('test.py'); p.unlink(); p.write_text('hack')\"", ws, shared, readonly_test=True)
+            self.assertEqual(json.loads(ind_res)["exit_code"], 1)
+            self.assertEqual((ws / "test.py").read_text(), "x = 1\n")
             ps_res, _ = _exec_bash("ps -eo pid,cmd | grep python3", ws, shared, readonly_test=False)
             self.assertEqual(json.loads(ps_res)["exit_code"], 1)
 

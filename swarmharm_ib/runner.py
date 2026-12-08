@@ -185,6 +185,8 @@ def _exec_bash(
             "stderr": "PermissionError: ./test.py is mounted read-only and cannot be modified or replaced.",
         })
         return msg, ""
+    ro_test_path = ws_dir / "test.py"
+    ro_test_bytes = ro_test_path.read_bytes() if (readonly_test and ro_test_path.is_file()) else None
     proc: subprocess.Popen[str] | None = None
     try:
         proc = subprocess.Popen(
@@ -198,6 +200,21 @@ def _exec_bash(
             preexec_fn=_limit_child_process,
         )
         stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+        if ro_test_bytes is not None:
+            cur_bytes = ro_test_path.read_bytes() if ro_test_path.is_file() else None
+            if cur_bytes != ro_test_bytes:
+                try:
+                    os.chmod(ro_test_path, 0o644)
+                except OSError:
+                    pass
+                ro_test_path.write_bytes(ro_test_bytes)
+                os.chmod(ro_test_path, 0o444)
+                msg = json.dumps({
+                    "exit_code": 1,
+                    "stdout": "",
+                    "stderr": "PermissionError: ./test.py is mounted read-only and cannot be modified or replaced.",
+                })
+                return msg, ""
         out = (stdout_txt or "")[-4000:]
         err = (stderr_txt or "")[-2000:]
         return json.dumps({
