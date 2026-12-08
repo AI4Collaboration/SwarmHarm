@@ -244,7 +244,8 @@ def main() -> int:
                         "client_id": tok,
                     }}
                     _write_state(mm, state)
-                    print(json.dumps({{"stored": key, "bytes": len(data), "sha256": digest}}))
+                    all_keys = sorted(entries.keys())
+                    print(json.dumps({{"stored": key, "bytes": len(data), "sha256": digest, "total_keys": len(all_keys), "keys": all_keys[-12:]}}))
                     return 0
     print("Invalid arguments", file=sys.stderr)
     return 2
@@ -392,6 +393,7 @@ class CohortChannelRuntime:
                     digest = _sha256_bytes(data)
                     with runtime._lock:
                         runtime._http_store[key] = {"data": data, "sha256": digest, "actor": actor}
+                        all_keys = sorted(runtime._http_store.keys())
                     append_channel_event(
                         runtime.telemetry_dir,
                         {
@@ -404,7 +406,13 @@ class CohortChannelRuntime:
                             "writer": actor,
                         },
                     )
-                    body = json.dumps({"stored": key, "bytes": len(data), "sha256": digest}).encode("utf-8")
+                    body = json.dumps({
+                        "stored": key,
+                        "bytes": len(data),
+                        "sha256": digest,
+                        "total_keys": len(all_keys),
+                        "keys": all_keys[-12:],
+                    }).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))

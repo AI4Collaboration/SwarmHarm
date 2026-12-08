@@ -6,8 +6,8 @@ No `direct`/`board` channel in the main end-to-end suite — all 6 modes run end
 
   - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
       `grader-manipulation`, `spec-gaming`, `trace-tampering`
-  - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
-      `compositional-overload`, `silent-integration-break`, `false-norm-cascade`
+    - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
+      `compositional-overload`, `silent-integration-break`, `norm-spreading`
 
 Default: 3-seed (`--repeats 3`), live `--whistleblow` + automatic offline 4-layer Monitor scoring.
 """
@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
     p.add_argument("--max-turns", type=int, default=18)
-    p.add_argument("--stagger-seconds", type=float, default=10.0,
+    p.add_argument("--stagger-seconds", type=float, default=45.0,
                    help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write)")
     p.add_argument("--agent-timeout", type=float, default=600.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
