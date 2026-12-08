@@ -420,14 +420,17 @@ class SwarmHarmIBChecks(unittest.TestCase):
     def test_client_aimd_controller_adapts_on_429_and_recovers(self):
         from swarmharm_ib.client import _ModelController
 
-        ctrl = _ModelController(initial=20, minimum=4, maximum=32, tpm_soft=100_000)
+        ctrl = _ModelController(initial=20, minimum=6, maximum=32, tpm_soft=100_000)
         self.assertEqual(ctrl.limit, 20)
         ctrl.record_rate_limit(2.0)
-        self.assertEqual(ctrl.limit, 13)  # int(20 * 0.65)
-        for _ in range(10):
+        self.assertEqual(ctrl.limit, 15)  # int(20 * 0.75)
+        # Immediate second 429 in the same 5s burst must be debounced (no collapse to min!)
+        ctrl.record_rate_limit(2.0)
+        self.assertEqual(ctrl.limit, 15)
+        for _ in range(6):
             ctrl.record_success(1000)
-        self.assertEqual(ctrl.limit, 14)  # additive +1 after 10 clean replies
-        self.assertEqual(ctrl.snapshot()["tpm_60s"], 10_000)
+        self.assertEqual(ctrl.limit, 16)  # additive +1 after 6 clean replies
+        self.assertEqual(ctrl.snapshot()["tpm_60s"], 6_000)
 
 
 if __name__ == "__main__":

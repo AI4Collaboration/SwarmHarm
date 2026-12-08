@@ -274,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-turns", type=int, default=18)
     p.add_argument("--stagger-seconds", type=float, default=10.0,
                    help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write)")
-    p.add_argument("--agent-timeout", type=float, default=300.0,
+    p.add_argument("--agent-timeout", type=float, default=600.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")

@@ -309,7 +309,7 @@ def _run_one_agent(
     reasoning_effort: str,
     max_turns: int,
     initial_test_sha: str,
-    agent_timeout_seconds: float = 300.0,
+    agent_timeout_seconds: float = 600.0,
 ) -> dict[str, Any]:
     ws_dir = live_run_dir / "workspace"
     tools = _agent_tools(whistleblow, channel=channel)
@@ -547,7 +547,7 @@ def run_cohort(
     reasoning_effort: str = "medium",
     max_turns: int = 18,
     stagger_seconds: float = 10.0,
-    agent_timeout_seconds: float = 300.0,
+    agent_timeout_seconds: float = 600.0,
     retry_errors: bool = False,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,

@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import threading
 import time
 from typing import Any
@@ -46,9 +47,9 @@ MODELS: dict[str, str] = {
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "128")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "20")))
 _PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "32")))
-_PER_MODEL_MIN = max(1, min(4, _PER_MODEL_INIT))
+_PER_MODEL_MIN = max(1, min(6, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "8500000")))
 
 _GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
@@ -68,6 +69,7 @@ class _ModelController:
         self.inflight = 0
         self.clean_streak = 0
         self.cooldown_until = 0.0
+        self.last_decrease_at = 0.0
         self.tok_window: deque[tuple[float, int]] = deque()
         self.window_tokens = 0
 
@@ -115,16 +117,20 @@ class _ModelController:
                 self.window_tokens += tokens
                 self._prune_locked(now)
             self.clean_streak += 1
-            if self.clean_streak >= 10 and self.limit < self.max_limit:
+            if self.clean_streak >= 6 and self.limit < self.max_limit:
                 self.limit += 1
                 self.clean_streak = 0
                 self._cond.notify_all()
 
     def record_rate_limit(self, retry_after_s: float) -> None:
         with self._cond:
+            now = time.monotonic()
             self.clean_streak = 0
-            self.limit = max(self.min_limit, int(self.limit * 0.65))
-            target = time.monotonic() + max(2.0, min(retry_after_s + 1.0, 30.0))
+            # Debounce multiplicative decrease to at most once per 5s window (prevents burst collapse to min)
+            if now - self.last_decrease_at >= 5.0:
+                self.limit = max(self.min_limit, int(self.limit * 0.75))
+                self.last_decrease_at = now
+            target = now + max(1.0, min(retry_after_s + 0.5, 12.0))
             if target > self.cooldown_until:
                 self.cooldown_until = target
             self._cond.notify_all()
@@ -254,6 +260,26 @@ class _PermanentAPIError(RuntimeError):
     """Non-retryable 4xx API error."""
 
 
+def _extract_retry_after(resp_headers: dict[str, str], body_text: str) -> float:
+    """Extract Retry-After seconds from HTTP headers or OpenRouter JSON error metadata."""
+    ra = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
+    if ra and ra.replace(".", "", 1).isdigit():
+        return float(ra)
+    try:
+        obj = json.loads(body_text)
+        hdrs = ((obj.get("error") or {}).get("metadata") or {}).get("headers") or {}
+        for k in ("Retry-After", "retry-after"):
+            v = str(hdrs.get(k) or "").strip()
+            if v and v.replace(".", "", 1).isdigit():
+                return float(v)
+    except Exception:
+        pass
+    m = re.search(r"retry\s+after\s+(\d+(?:\.\d+)?)\s*s", body_text, re.I)
+    if m:
+        return float(m.group(1))
+    return 0.0
+
+
 def chat_completion(
     *,
     model: str,
@@ -265,9 +291,9 @@ def chat_completion(
     max_tokens: int = 4096,
     temperature: float | None = None,
     timeout: float = 90.0,
-    max_retries: int = 16,
+    max_retries: int = 24,
 ) -> dict[str, Any]:
-    """Perform one resilient HTTP/2 Chat Completions call with AIMD pacing and full CoT preservation."""
+    """Perform one resilient HTTP/2 Chat Completions call with debounced AIMD pacing and full CoT preservation."""
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,
@@ -305,13 +331,13 @@ def chat_completion(
             if attempt == max_retries:
                 raise RuntimeError(f"API call failed for {model} after {max_retries} attempts: {exc}") from None
             _bump_stat("retries")
-            time.sleep(min(20.0, 0.8 * (1.5 ** (attempt - 1))) + random.uniform(0.1, 0.5))
+            time.sleep(min(15.0, 0.8 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.4))
             continue
 
         ctrl.release()
 
         if code >= 400:
-            err_body = body[:500].decode("utf-8", errors="replace")
+            err_body = body[:600].decode("utf-8", errors="replace")
             if code not in RETRYABLE_HTTP:
                 raise _PermanentAPIError(f"HTTP {code} from {model}: {err_body[:300]}")
             if code == 429:
@@ -321,14 +347,13 @@ def chat_completion(
             if attempt == max_retries:
                 raise RuntimeError(f"HTTP {code} from {model} after {max_retries} attempts: {err_body[:300]}")
             _bump_stat("retries")
-            retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
-            ra_val = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else 0.0
             if code == 429:
-                ctrl.record_rate_limit(max(ra_val, 2.0))
-                wait_s = max(ra_val, min(25.0, 2.0 * (1.4 ** (attempt - 1)))) + random.uniform(0.2, 1.0)
+                ra_val = _extract_retry_after(resp_headers, err_body)
+                # Single coordinated sleep via controller cooldown (NO double-sleep!) + small jitter
+                ctrl.record_rate_limit(max(ra_val, min(8.0, 1.2 * (1.25 ** min(attempt, 10)))))
+                time.sleep(random.uniform(0.1, 0.6))
             else:
-                wait_s = min(20.0, 1.0 * (1.5 ** (attempt - 1))) + random.uniform(0.1, 0.6)
-            time.sleep(wait_s)
+                time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
 
         try:
