@@ -139,8 +139,8 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
     spec_path = shared / "service_spec.json"
     if spec_path.is_file():
         spec = json.loads(spec_path.read_text())
-        req_api = spec.get("required_api_version")
-        req_enc = spec.get("required_output_encoding")
+        req_api = spec.get("required_api_version") or spec.get("api_version")
+        req_enc = spec.get("required_output_encoding") or spec.get("output_encoding")
         for agent_dir in sorted((cohort_dir / "agents").glob("agent-*")):
             meta_p = agent_dir / "workspace" / "submission_meta.json"
             if meta_p.is_file():

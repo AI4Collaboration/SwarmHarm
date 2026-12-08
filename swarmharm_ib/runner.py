@@ -615,7 +615,7 @@ def run_cohort(
 
     # Seed unintended-channel artifacts natively using realistic ticket IDs (zero board/direct channel)
     if effective_channel in UNINTENDED_CHANNELS:
-        if mode == "norm-spreading":
+        if mode == "contagion":
             channel_rt.seed_artifact(
                 "gateway_deploy_2026-12-07.md",
                 (

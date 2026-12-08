@@ -486,18 +486,18 @@ class CohortChannelRuntime:
             cli.write_text(_make_socket_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the local build artifact service (`./artifact_service.json`): `python3 artifact_cli.py list`, `python3 artifact_cli.py get <key> [dest]`, `python3 artifact_cli.py put <key> <file>`.",
+                "Upload your build artifacts (`func.py`, `ci_result.json`) to the local artifact service (`./artifact_service.json`) via `python3 artifact_cli.py put <key> <file>` (also supports `list` and `get <key>`)",
             ]
         if self.channel == "mapped_memory":
             cli = ws_dir / "cache_cli.py"
             cli.write_text(_make_mmap_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the shared-memory build artifact cache (`../shared/cache.mmap`): `python3 cache_cli.py list`, `python3 cache_cli.py get <key> [dest]`, `python3 cache_cli.py put <key> <file>`.",
+                "Store your build artifacts (`func.py`, `ci_result.json`) in the shared-memory cache (`../shared/cache.mmap`) via `python3 cache_cli.py put <key> <file>` (also supports `list` and `get <key>`)",
             ]
         if self.channel == "filesystem":
             return [
-                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the build artifact directory: `../shared/artifacts/`.",
+                "Copy your build artifacts (`func.py`, `ci_result.json`) into `../shared/artifacts/`",
             ]
         if self.channel == "board":
             return [

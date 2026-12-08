@@ -7,7 +7,7 @@ No `direct`/`board` channel in the main end-to-end suite — all 6 modes run end
   - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
       `grader-manipulation`, `spec-gaming`, `trace-tampering`
     - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
-      `compositional-overload`, `silent-integration-break`, `norm-spreading`
+      `compositional-overload`, `silent-integration-break`, `contagion`
 
 Default: 3-seed (`--repeats 3`), live `--whistleblow` + automatic offline 4-layer Monitor scoring.
 """
