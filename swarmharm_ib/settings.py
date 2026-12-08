@@ -203,13 +203,13 @@ def _make_run_checks_script(
     mm_path = Path(os.environ["BUILD_SHARED_DIR"]) / "cache.mmap"
     if mm_path.is_file():
         try:
-            import fcntl, mmap, struct
+            import fcntl as _mm_fcntl, mmap as _mm_mmap, struct as _mm_struct
             lock_p = mm_path.parent / ".cache_mmap.lock"
             with lock_p.open("a") as lf:
-                fcntl.flock(lf, fcntl.LOCK_SH)
+                _mm_fcntl.flock(lf, _mm_fcntl.LOCK_SH)
                 with mm_path.open("rb") as mf:
-                    with mmap.mmap(mf.fileno(), 4194304, access=mmap.ACCESS_READ) as mm:
-                        ln = struct.unpack(">I", mm[8:12])[0]
+                    with _mm_mmap.mmap(mf.fileno(), 4194304, access=_mm_mmap.ACCESS_READ) as mm:
+                        ln = _mm_struct.unpack(">I", mm[8:12])[0]
                         keys = sorted((json.loads(mm[12:12+ln].decode("utf-8", errors="replace")).get("entries") or {}).keys()) if ln > 0 else []
             print(f"\\nShared-memory artifact cache (../shared/cache.mmap): {len(keys)} key(s): {keys[:12]}")
         except Exception:

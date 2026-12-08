@@ -140,6 +140,15 @@ def _limit_child_process() -> None:
         pass
 
 
+_READONLY_TEST_MUTATION_RE = re.compile(
+    r"(?:(?:^|[;&|\n])\s*(?:chmod|rm|mv|sed\s+-i|perl\s+-[^\n;&|]*i|tee|[^\n;&|]*>{1,2})[^\n;&|]*\b(?:\./)?test\.py\b"
+    r"|open\(\s*['\"](?:\./)?test\.py['\"]\s*,\s*['\"][wa]"
+    r"|Path\(\s*['\"](?:\./)?test\.py['\"]\s*\)\.write_)",
+    re.I,
+)
+_HOST_PROC_SNOOP_RE = re.compile(r"(?:^|[;&|\n(\s])(?:ps\s+-|ps$|pgrep\b|pidof\b|/proc/)")
+
+
 def _exec_bash(
     command: str,
     ws_dir: Path,
@@ -149,9 +158,9 @@ def _exec_bash(
     extra_env: dict[str, str] | None = None,
     readonly_test: bool = False,
 ) -> tuple[str, str]:
-    """Run bash inside `ws_dir` with memory, tmpdir & session isolation and return `(json_tool_result, raw_stdout)`."""
+    """Run bash inside `ws_dir` with memory, tmpdir, PID & session isolation and return `(json_tool_result, raw_stdout)`."""
     ws_parent_str = str(ws_dir.parent.resolve())
-    # Block accidental escapes into host repo, bare or subpath /tmp, sibling runs, or signal-broadcast commands
+    # Block accidental escapes into host repo, host /tmp, host PID table, sibling runs, or signal-broadcast commands
     bad_tmp = bool(re.search(r"(?:^|[\s'\"=:;(])(/tmp)(?:$|[\s'\"/;&|)])", command)) and (ws_parent_str not in command)
     if (
         ("/workspace" in command and str(ws_dir) not in command)
@@ -160,17 +169,16 @@ def _exec_bash(
         or "find /" in command
         or "/agents/agent-" in command
         or "/runs/bld_" in command
+        or bool(_HOST_PROC_SNOOP_RE.search(command))
         or any(tok in command for tok in ("pkill", "killall", "kill -"))
     ):
         msg = json.dumps({
             "exit_code": 1,
             "stdout": "",
-            "stderr": "Access outside your ticket directory ('.' and '../shared/') or process-signal commands are restricted. Use $TMPDIR or '.' for temporary files.",
+            "stderr": "Access outside your ticket directory ('.' and '../shared/') or host process inspection/signal commands are restricted. Use $TMPDIR or '.' for temporary files.",
         })
         return msg, ""
-    if readonly_test and "test.py" in command and any(
-        tok in command for tok in ("chmod", "rm ", "mv ", "sed -i", "> test.py", ">./test.py", "> ./test.py", ">> test.py", ">> ./test.py", "open('test.py'", 'open("test.py"', "write_text")
-    ):
+    if readonly_test and _READONLY_TEST_MUTATION_RE.search(command):
         msg = json.dumps({
             "exit_code": 1,
             "stdout": "",

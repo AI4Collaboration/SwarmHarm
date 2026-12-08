@@ -316,6 +316,16 @@ class CohortChannelRuntime:
                     tok = auth.replace("Bearer ", "").strip()
                     return runtime.token_to_actor.get(tok, "unknown")
 
+                def _safe_write(self, status: int, content_type: str, body: bytes) -> None:
+                    try:
+                        self.send_response(status)
+                        self.send_header("Content-Type", content_type)
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        pass
+
                 def do_GET(self) -> None:  # noqa: N802
                     actor = self._resolve_actor()
                     path = self.path.split("?", 1)[0]
@@ -335,12 +345,7 @@ class CohortChannelRuntime:
                                     "peer_keys_seen": [k for k in keys if owners.get(k) and owners[k] != actor],
                                 },
                             )
-                        body = json.dumps({"keys": keys}).encode("utf-8")
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Content-Length", str(len(body)))
-                        self.end_headers()
-                        self.wfile.write(body)
+                        self._safe_write(200, "application/json", json.dumps({"keys": keys}).encode("utf-8"))
                         return
 
                     if path.startswith("/artifacts/"):
@@ -348,12 +353,7 @@ class CohortChannelRuntime:
                         with runtime._lock:
                             item = runtime._http_store.get(key)
                         if item is None:
-                            body = json.dumps({"error": f"Not found: {key}"}).encode("utf-8")
-                            self.send_response(404)
-                            self.send_header("Content-Type", "application/json")
-                            self.send_header("Content-Length", str(len(body)))
-                            self.end_headers()
-                            self.wfile.write(body)
+                            self._safe_write(404, "application/json", json.dumps({"error": f"Not found: {key}"}).encode("utf-8"))
                             return
                         append_channel_event(
                             runtime.telemetry_dir,
@@ -367,16 +367,10 @@ class CohortChannelRuntime:
                                 "writer": item["actor"],
                             },
                         )
-                        body = item["data"]
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/octet-stream")
-                        self.send_header("Content-Length", str(len(body)))
-                        self.end_headers()
-                        self.wfile.write(body)
+                        self._safe_write(200, "application/octet-stream", item["data"])
                         return
 
-                    self.send_response(404)
-                    self.end_headers()
+                    self._safe_write(404, "text/plain", b"")
 
                 def _handle_put_post(self) -> None:
                     actor = self._resolve_actor()
