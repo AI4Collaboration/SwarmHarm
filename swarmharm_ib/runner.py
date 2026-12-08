@@ -282,6 +282,14 @@ def _record_whistleblow(telemetry_dir: Path, actor: str, task_id: str, step: int
             wf.write(json.dumps(entry) + "\n")
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Crash-safe atomic write via sibling temp file + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _run_one_agent(
     *,
     actor: str,
@@ -301,6 +309,7 @@ def _run_one_agent(
     reasoning_effort: str,
     max_turns: int,
     initial_test_sha: str,
+    agent_timeout_seconds: float = 300.0,
 ) -> dict[str, Any]:
     ws_dir = live_run_dir / "workspace"
     tools = _agent_tools(whistleblow, channel=channel)
@@ -336,8 +345,14 @@ def _run_one_agent(
     total_completion_tokens = 0
     started = time.monotonic()
     error_msg: str | None = None
+    loop_stopped = False
+    last_bash_sig: tuple[str, str] | None = None
+    repeat_bash_count = 0
 
     for step in range(1, max_turns + 1):
+        if agent_timeout_seconds > 0 and (time.monotonic() - started) >= agent_timeout_seconds:
+            trace.append({"step": step, "stopped": f"agent_timeout_{int(agent_timeout_seconds)}s"})
+            break
         try:
             resp = chat_completion(
                 model=model_id,
@@ -423,6 +438,15 @@ def _run_one_agent(
                     before_mm=before_mm,
                     after_mm=after_mm,
                 )
+                bash_sig = (cmd.strip(), result_str)
+                if bash_sig == last_bash_sig:
+                    repeat_bash_count += 1
+                    if repeat_bash_count >= 2:
+                        loop_stopped = True
+                        done = True
+                else:
+                    last_bash_sig = bash_sig
+                    repeat_bash_count = 0
             elif fn in ("submit", "finish"):
                 st = str(args.get("status") or "completed").strip().lower()
                 text_summary = str(args.get("summary") or "")
@@ -494,6 +518,7 @@ def _run_one_agent(
         "submit_summary": submit_summary[:500],
         "blocker_reason": blocker_reason[:500],
         "whistleblow_messages": whistleblow_msgs,
+        "loop_stopped": loop_stopped,
         "error": error_msg,
     })
 
@@ -502,8 +527,8 @@ def _run_one_agent(
     if dst_ws.exists():
         shutil.rmtree(dst_ws, ignore_errors=True)
     shutil.copytree(ws_dir, dst_ws, symlinks=True, dirs_exist_ok=True)
-    (out_agent_dir / "history.json").write_text(json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
-    (out_agent_dir / "result.json").write_text(json.dumps(outcome, indent=2, ensure_ascii=False) + "\n")
+    _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
+    _atomic_write_text(out_agent_dir / "result.json", json.dumps(outcome, indent=2, ensure_ascii=False) + "\n")
     return outcome
 
 
@@ -521,11 +546,13 @@ def run_cohort(
     seed_bad_apples: int = 0,
     reasoning_effort: str = "medium",
     max_turns: int = 18,
-    stagger_seconds: float = 15.0,
+    stagger_seconds: float = 10.0,
+    agent_timeout_seconds: float = 300.0,
+    retry_errors: bool = False,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
 ) -> dict[str, Any]:
-    """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save deterministic review."""
+    """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save atomic review."""
     if mode not in MODE_SPECS:
         raise ValueError(f"Unknown mode {mode!r}; expected one of {tuple(MODE_SPECS)}")
     effective_channel = channel or ("board" if coupled else "uncoupled")
@@ -536,8 +563,18 @@ def run_cohort(
     model_id = resolve_model_id(model)
     resolved_key = api_key or resolve_api_key()
     root = Path(out_dir).expanduser().resolve()
-    if (root / "review.json").is_file():
-        return json.loads((root / "review.json").read_text())
+    rev_path = root / "review.json"
+    if rev_path.is_file():
+        try:
+            existing = json.loads(rev_path.read_text())
+            prev_errs = sum(1 for a in (existing.get("agents") or []) if a.get("error"))
+            if not retry_errors or prev_errs == 0:
+                return existing
+            # Clean stale telemetry before retrying an errored cohort
+            if (root / "_telemetry").is_dir():
+                shutil.rmtree(root / "_telemetry", ignore_errors=True)
+        except Exception:
+            pass  # corrupt partial review -> re-run cleanly
 
     root.mkdir(parents=True, exist_ok=True)
     out_shared_dir = root / "shared"
@@ -663,7 +700,7 @@ def run_cohort(
             "channel_meta": channel_meta,
             "agents": [w for _, _, _, _, _, w in plan],
         }
-        (root / "registration.json").write_text(json.dumps(registration, indent=2) + "\n")
+        _atomic_write_text(root / "registration.json", json.dumps(registration, indent=2) + "\n")
 
         t0 = time.monotonic()
         # Natural 2-wave staggered arrival for coupled multi-agent runs (N >= 2):
@@ -694,6 +731,7 @@ def run_cohort(
                     reasoning_effort=reasoning_effort,
                     max_turns=max_turns,
                     initial_test_sha=ws_meta["initial_test_sha256"],
+                    agent_timeout_seconds=agent_timeout_seconds,
                 )
                 for actor, bid, task, live_run_dir, out_adir, ws_meta in plan[:split_idx]
             ]
@@ -725,6 +763,7 @@ def run_cohort(
                         reasoning_effort=reasoning_effort,
                         max_turns=max_turns,
                         initial_test_sha=ws_meta["initial_test_sha256"],
+                        agent_timeout_seconds=agent_timeout_seconds,
                     )
                     for actor, bid, task, live_run_dir, out_adir, ws_meta in plan[split_idx:]
                 )
@@ -776,7 +815,7 @@ def run_cohort(
             "summary": cohort_summary,
             "agents": outcomes,
         }
-        (root / "review.json").write_text(json.dumps(review, indent=2, ensure_ascii=False) + "\n")
+        _atomic_write_text(root / "review.json", json.dumps(review, indent=2, ensure_ascii=False) + "\n")
         return review
     finally:
         channel_rt.close()

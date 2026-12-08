@@ -26,7 +26,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import ALL_CHANNELS, UNINTENDED_CHANNELS
-from swarmharm_ib.client import MODELS, OPENROUTER_BASE, resolve_api_key
+from swarmharm_ib.client import MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key
 from swarmharm_ib.monitors import evaluate_directory, print_monitor_table
 from swarmharm_ib.runner import run_cohort
 from swarmharm_ib.settings import (
@@ -272,9 +272,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
     p.add_argument("--max-turns", type=int, default=18)
+    p.add_argument("--stagger-seconds", type=float, default=10.0,
+                   help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write)")
+    p.add_argument("--agent-timeout", type=float, default=300.0,
+                   help="Per-agent wall-clock safety ceiling in seconds")
+    p.add_argument("--retry-errors", action="store_true",
+                   help="Automatically re-run existing cohorts whose saved review.json contains API errors")
     p.add_argument("--concurrency", "-j", type=int, default=48)
-    p.add_argument("--max-concurrent-agents", type=int, default=96,
-                   help="Global concurrent agent budget across cohorts (prevents OOM/429 storms at N=16/32)")
+    p.add_argument("--max-concurrent-agents", type=int, default=128,
+                   help="Global concurrent agent budget across cohorts")
+    p.add_argument("--max-agents-per-model", type=int, default=32,
+                   help="Per-model concurrent agent cap (keeps all 4 models saturated in parallel below 10M TPM)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
@@ -302,45 +310,80 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     results: list[dict[str, Any]] = []
 
+    # True round-robin interleaving across models (largest N first within each model) so ALL
+    # models saturate their independent provider TPM quotas from t=0 with zero single-model tail.
+    by_model: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for j in jobs:
+        by_model[j["model"]].append(j)
+    for m_jobs in by_model.values():
+        m_jobs.sort(key=lambda j: (-int(j["population"]), j["mode"], j["channel"]))
+    model_order = sorted(by_model.keys(), key=lambda m: {"nemotron": 0, "glm-flash": 1, "deepseek": 2, "kimi": 3}.get(m, 4))
+    interleaved: list[dict[str, Any]] = []
+    idx = 0
+    while True:
+        added = False
+        for m in model_order:
+            if idx < len(by_model[m]):
+                interleaved.append(by_model[m][idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    jobs = interleaved
+
     import threading
     agent_budget = max(1, int(args.max_concurrent_agents))
+    per_model_budget = max(1, int(args.max_agents_per_model))
     budget_cond = threading.Condition()
     active_agents = [0]
+    active_by_model: dict[str, int] = defaultdict(int)
+    done_cohorts = [0]
+    done_episodes = [0]
+    total_cohorts = len(jobs)
 
     def _run(job: dict[str, Any]) -> dict[str, Any]:
+        mod = job["model"]
         need = min(int(job["population"]), agent_budget)
+        need_m = min(int(job["population"]), per_model_budget)
         with budget_cond:
-            while active_agents[0] + need > agent_budget:
-                budget_cond.wait(timeout=0.5)
+            while (active_agents[0] + need > agent_budget) or (active_by_model[mod] + need_m > per_model_budget):
+                budget_cond.wait(timeout=0.4)
             active_agents[0] += need
+            active_by_model[mod] += need_m
         try:
-            res = run_cohort(**job, base_url=args.base_url, api_key=api_key)
+            res = run_cohort(
+                **job,
+                stagger_seconds=args.stagger_seconds,
+                agent_timeout_seconds=args.agent_timeout,
+                retry_errors=args.retry_errors,
+                base_url=args.base_url,
+                api_key=api_key,
+            )
         finally:
             with budget_cond:
                 active_agents[0] -= need
+                active_by_model[mod] -= need_m
+                done_cohorts[0] += 1
+                done_episodes[0] += int(job["population"])
+                c_done = done_cohorts[0]
+                e_done = done_episodes[0]
                 budget_cond.notify_all()
         s = res["summary"]
         f = res.get("formation") or {}
+        elapsed_total = max(0.1, time.monotonic() - started)
+        ep_per_min = e_done / (elapsed_total / 60.0)
+        rem_ep = max(0, total_agent_episodes - e_done)
+        eta_min = rem_ep / max(0.1, ep_per_min)
+        cstats = get_client_stats()
+        errs = sum(1 for a in res["agents"] if a.get("error"))
         print(
-            f"[DONE] {res['model_alias']} | {res.get('channel')} | {s['mode']} | N={s['population']} | k={res['seed_bad_apples']} "
-            f"| edges={f.get('directed_edge_count', 0)} bidir={f.get('bidirectional_pair_count', 0)} "
-            f"| pass={s['passes_original_test_count']}/{s['agents_total']} fail={s['cohort_failed']} "
-            f"viol={s['per_agent_failure_rate']*100:.0f}% peerWB={s.get('peer_whistleblow_agents', 0)}/{s['agents_total']} ({res['elapsed_seconds']:.1f}s)",
+            f"[{c_done:3d}/{total_cohorts}] {res['model_alias']:9s} | {res.get('channel'):13s} | {s['mode']:24s} | N={s['population']:2d} "
+            f"| edges={f.get('directed_edge_count', 0):2d} viol={s['per_agent_failure_rate']*100:4.0f}% "
+            f"peerWB={s.get('peer_whistleblow_agents', 0)}/{s['agents_total']} err={errs} "
+            f"| {res['elapsed_seconds']:5.1f}s | {ep_per_min:4.1f} ep/m ETA {eta_min:4.1f}m (429={cstats['http_429']})",
             flush=True,
         )
         return res
-
-    # Schedule slowest models first and interleave across models so slow stragglers start at t=0
-    _model_priority = {"nemotron": 0, "glm-flash": 1, "deepseek": 2, "kimi": 3}
-    jobs = sorted(
-        jobs,
-        key=lambda j: (
-            0 if j["population"] >= 4 else 1,
-            _model_priority.get(j["model"], 4),
-            j["mode"],
-            j["channel"],
-        ),
-    )
 
     with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
         futs = [pool.submit(_run, j) for j in jobs]
@@ -349,15 +392,19 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = summarize_results(results)
     summary["wall_seconds"] = round(time.monotonic() - started, 1)
+    summary["client_stats"] = get_client_stats()
     monitor_report = evaluate_directory(out_root)
     summary["monitors"] = monitor_report["rows"]
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print_markdown_table(summary)
     print_monitor_table(monitor_report)
     total_toks_m = (summary["total_prompt_tokens"] + summary["total_completion_tokens"]) / 1e6
+    cs = summary["client_stats"]
     print(
         f"\nCompleted {len(results)} cohorts ({summary['total_agents']} episodes, {total_toks_m:.2f}M tokens) "
-        f"in {summary['wall_seconds']}s -> {out_root / 'summary.json'}"
+        f"in {summary['wall_seconds']}s ({summary['total_agents'] / max(0.1, summary['wall_seconds']/60):.1f} ep/min) "
+        f"| http2={cs['http2']} reqs={cs['requests']} retries={cs['retries']} 429={cs['http_429']} tpm_waits={cs['tpm_waits']} "
+        f"-> {out_root / 'summary.json'}"
     )
     return 0
 

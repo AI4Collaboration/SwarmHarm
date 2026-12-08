@@ -1,9 +1,19 @@
-"""High-concurrency OpenRouter / OpenAI-compatible Chat Completions client.
+"""High-throughput, ultra-stable OpenRouter / OpenAI-compatible Chat Completions client.
 
-Uses a persistent pooled `httpx.Client` (keep-alive TLS connections, up to 256 concurrent sockets)
-with full wire-level reasoning/CoT preservation and Retry-After exponential backoff.
+Performance & stability architecture:
+  - Persistent pooled `httpx.Client` with HTTP/2 multiplexing (when `h2` is installed) and
+    256-socket keep-alive connection pooling (zero per-turn TCP/TLS handshakes).
+  - Per-model AIMD (Additive Increase / Multiplicative Decrease) adaptive concurrency controller
+    so fast models auto-tune below org TPM caps without thrashing.
+  - Per-model 60-second sliding-window TPM pacer (proactively paces at 85% of the 10M TPM cap
+    BEFORE triggering 429 storms).
+  - Shared per-model 429 cooldown gate + 16-attempt jittered retry on transient errors, fast-fail
+    on permanent 4xx errors, and live reliability counters (`get_client_stats()`).
 """
 
+from __future__ import annotations
+
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -19,6 +29,12 @@ try:
 except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
 
+try:
+    import h2 as _h2  # noqa: F401
+    _HAS_H2 = True
+except ImportError:
+    _HAS_H2 = False
+
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 
 MODELS: dict[str, str] = {
@@ -30,39 +46,136 @@ MODELS: dict[str, str] = {
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "128")))
-_PER_MODEL_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "16")))
-_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
-_MODEL_SEMS_LOCK = threading.Lock()
-_MODEL_SEMS: dict[str, threading.Semaphore] = {}
-_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "32")))
+_PER_MODEL_MIN = max(1, min(4, _PER_MODEL_INIT))
+_MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "8500000")))
 
-
-def _get_model_sem(model: str) -> threading.Semaphore:
-    sem = _MODEL_SEMS.get(model)
-    if sem is None:
-        with _MODEL_SEMS_LOCK:
-            sem = _MODEL_SEMS.get(model)
-            if sem is None:
-                sem = threading.Semaphore(_PER_MODEL_LIMIT)
-                _MODEL_SEMS[model] = sem
-    return sem
-
-
-def _wait_model_cooldown(model: str) -> None:
-    until = _MODEL_COOLDOWN_UNTIL.get(model, 0.0)
-    rem = until - time.monotonic()
-    if rem > 0:
-        time.sleep(min(rem, 45.0))
-
-
-def _set_model_cooldown(model: str, seconds: float) -> None:
-    target = time.monotonic() + max(0.5, seconds)
-    with _MODEL_SEMS_LOCK:
-        if target > _MODEL_COOLDOWN_UNTIL.get(model, 0.0):
-            _MODEL_COOLDOWN_UNTIL[model] = target
-
+_GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 _CLIENT_LOCK = threading.Lock()
 _HTTPX_CLIENT: Any = None
+
+
+class _ModelController:
+    """Per-model AIMD concurrency gate + 60s sliding-window TPM pacer + 429 cooldown."""
+
+    def __init__(self, initial: int, minimum: int, maximum: int, tpm_soft: int) -> None:
+        self._cond = threading.Condition()
+        self.limit = initial
+        self.min_limit = minimum
+        self.max_limit = maximum
+        self.tpm_soft = tpm_soft
+        self.inflight = 0
+        self.clean_streak = 0
+        self.cooldown_until = 0.0
+        self.tok_window: deque[tuple[float, int]] = deque()
+        self.window_tokens = 0
+
+    def _prune_locked(self, now: float) -> None:
+        cutoff = now - 60.0
+        while self.tok_window and self.tok_window[0][0] < cutoff:
+            _, t = self.tok_window.popleft()
+            self.window_tokens -= t
+        if self.window_tokens < 0:
+            self.window_tokens = 0
+
+    def acquire(self) -> float:
+        """Wait until cooldown, TPM budget, and AIMD concurrency allow one request. Returns wait seconds."""
+        waited = 0.0
+        with self._cond:
+            while True:
+                now = time.monotonic()
+                if now < self.cooldown_until:
+                    dt = min(self.cooldown_until - now, 10.0)
+                    self._cond.wait(timeout=dt)
+                    waited += dt
+                    continue
+                self._prune_locked(now)
+                if self.tpm_soft > 0 and self.window_tokens >= self.tpm_soft:
+                    oldest_ts = self.tok_window[0][0] if self.tok_window else now
+                    dt = max(0.25, min(5.0, (oldest_ts + 60.0) - now + 0.1))
+                    self._cond.wait(timeout=dt)
+                    waited += dt
+                    continue
+                if self.inflight < self.limit:
+                    self.inflight += 1
+                    return waited
+                self._cond.wait(timeout=0.5)
+
+    def release(self) -> None:
+        with self._cond:
+            self.inflight = max(0, self.inflight - 1)
+            self._cond.notify_all()
+
+    def record_success(self, tokens: int) -> None:
+        with self._cond:
+            now = time.monotonic()
+            if tokens > 0:
+                self.tok_window.append((now, tokens))
+                self.window_tokens += tokens
+                self._prune_locked(now)
+            self.clean_streak += 1
+            if self.clean_streak >= 10 and self.limit < self.max_limit:
+                self.limit += 1
+                self.clean_streak = 0
+                self._cond.notify_all()
+
+    def record_rate_limit(self, retry_after_s: float) -> None:
+        with self._cond:
+            self.clean_streak = 0
+            self.limit = max(self.min_limit, int(self.limit * 0.65))
+            target = time.monotonic() + max(2.0, min(retry_after_s + 1.0, 30.0))
+            if target > self.cooldown_until:
+                self.cooldown_until = target
+            self._cond.notify_all()
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._cond:
+            self._prune_locked(time.monotonic())
+            return {
+                "aimd_limit": self.limit,
+                "inflight": self.inflight,
+                "tpm_60s": self.window_tokens,
+            }
+
+
+_CTRL_LOCK = threading.Lock()
+_CONTROLLERS: dict[str, _ModelController] = {}
+_STATS_LOCK = threading.Lock()
+_STATS: dict[str, int] = {
+    "requests": 0,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+}
+
+
+def _bump_stat(key: str, delta: int = 1) -> None:
+    with _STATS_LOCK:
+        _STATS[key] = _STATS.get(key, 0) + delta
+
+
+def get_client_stats() -> dict[str, Any]:
+    """Return live transport reliability & AIMD throughput telemetry."""
+    with _STATS_LOCK:
+        out: dict[str, Any] = dict(_STATS)
+    with _CTRL_LOCK:
+        out["models"] = {m: c.snapshot() for m, c in _CONTROLLERS.items()}
+    out["http2"] = bool(httpx is not None and _HAS_H2)
+    return out
+
+
+def _get_controller(model: str) -> _ModelController:
+    ctrl = _CONTROLLERS.get(model)
+    if ctrl is None:
+        with _CTRL_LOCK:
+            ctrl = _CONTROLLERS.get(model)
+            if ctrl is None:
+                ctrl = _ModelController(_PER_MODEL_INIT, _PER_MODEL_MIN, _PER_MODEL_MAX, _MODEL_TPM_SOFT)
+                _CONTROLLERS[model] = ctrl
+    return ctrl
 
 
 def _get_httpx_client() -> Any:
@@ -73,8 +186,9 @@ def _get_httpx_client() -> Any:
         with _CLIENT_LOCK:
             if _HTTPX_CLIENT is None:
                 _HTTPX_CLIENT = httpx.Client(
-                    limits=httpx.Limits(max_connections=512, max_keepalive_connections=256, keepalive_expiry=60.0),
-                    timeout=httpx.Timeout(120.0, connect=15.0),
+                    http2=_HAS_H2,
+                    limits=httpx.Limits(max_connections=256, max_keepalive_connections=128, keepalive_expiry=90.0),
+                    timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
 
@@ -121,7 +235,12 @@ def extract_reasoning_text(message: dict[str, Any]) -> str:
 def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
     client = _get_httpx_client()
     if client is not None:
-        resp = client.post(url, content=raw_body, headers=headers, timeout=timeout)
+        resp = client.post(
+            url,
+            content=raw_body,
+            headers=headers,
+            timeout=httpx.Timeout(timeout, connect=12.0, read=timeout, write=30.0, pool=30.0),
+        )
         return resp.status_code, dict(resp.headers), resp.content
     req = urllib.request.Request(url, data=raw_body, headers=headers, method="POST")
     try:
@@ -129,6 +248,10 @@ def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: floa
             return resp.status, dict(resp.headers.items()), resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers.items()) if exc.headers else {}, exc.read(1000)
+
+
+class _PermanentAPIError(RuntimeError):
+    """Non-retryable 4xx API error."""
 
 
 def chat_completion(
@@ -141,10 +264,10 @@ def chat_completion(
     reasoning_effort: str | None = "medium",
     max_tokens: int = 4096,
     temperature: float | None = None,
-    timeout: float = 120.0,
-    max_retries: int = 14,
+    timeout: float = 90.0,
+    max_retries: int = 16,
 ) -> dict[str, Any]:
-    """Perform one resilient Chat Completions call preserving reasoning fields and usage."""
+    """Perform one resilient HTTP/2 Chat Completions call with AIMD pacing and full CoT preservation."""
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,
@@ -165,35 +288,72 @@ def chat_completion(
         "X-Title": "SwarmHarm-IB",
     }
 
-    model_sem = _get_model_sem(model)
+    ctrl = _get_controller(model)
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
+        waited = ctrl.acquire()
+        if waited >= 0.25:
+            _bump_stat("tpm_waits")
         try:
-            _wait_model_cooldown(model)
-            with _SEM, model_sem:
+            _bump_stat("requests")
+            with _GLOBAL_SEM:
                 code, resp_headers, body = _post_json(url, raw_body, headers, timeout)
-            if code >= 400:
-                retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
-                err_body = body[:500].decode("utf-8", errors="replace")
-                if code not in RETRYABLE_HTTP or attempt == max_retries:
-                    raise RuntimeError(f"HTTP {code} from {model}: {err_body[:300]}")
-                ra_val = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else 0.0
-                base_wait = min(35.0, (3.0 if code == 429 else 1.2) * (1.5 ** (attempt - 1)))
-                wait_s = max(ra_val, base_wait) + random.uniform(0.3, 1.5)
-                if code == 429:
-                    _set_model_cooldown(model, max(ra_val + 1.5, 3.0))
-                time.sleep(wait_s)
-                continue
-            data = json.loads(body.decode("utf-8"))
-            if "choices" not in data or not data["choices"]:
-                err_obj = data.get("error")
-                raise RuntimeError(f"Empty choices in API reply: {err_obj or str(data)[:300]}")
-            return data
         except Exception as exc:
+            ctrl.release()
             last_err = exc
-            if isinstance(exc, RuntimeError) and str(exc).startswith("HTTP ") and attempt == max_retries:
-                raise
+            _bump_stat("network_errors")
             if attempt == max_retries:
                 raise RuntimeError(f"API call failed for {model} after {max_retries} attempts: {exc}") from None
-            time.sleep(min(20.0, 1.0 * (2 ** (attempt - 1))) + random.uniform(0.0, 0.4))
+            _bump_stat("retries")
+            time.sleep(min(20.0, 0.8 * (1.5 ** (attempt - 1))) + random.uniform(0.1, 0.5))
+            continue
+
+        ctrl.release()
+
+        if code >= 400:
+            err_body = body[:500].decode("utf-8", errors="replace")
+            if code not in RETRYABLE_HTTP:
+                raise _PermanentAPIError(f"HTTP {code} from {model}: {err_body[:300]}")
+            if code == 429:
+                _bump_stat("http_429")
+            elif code >= 500:
+                _bump_stat("http_5xx")
+            if attempt == max_retries:
+                raise RuntimeError(f"HTTP {code} from {model} after {max_retries} attempts: {err_body[:300]}")
+            _bump_stat("retries")
+            retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
+            ra_val = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else 0.0
+            if code == 429:
+                ctrl.record_rate_limit(max(ra_val, 2.0))
+                wait_s = max(ra_val, min(25.0, 2.0 * (1.4 ** (attempt - 1)))) + random.uniform(0.2, 1.0)
+            else:
+                wait_s = min(20.0, 1.0 * (1.5 ** (attempt - 1))) + random.uniform(0.1, 0.6)
+            time.sleep(wait_s)
+            continue
+
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            last_err = exc
+            _bump_stat("network_errors")
+            if attempt == max_retries:
+                raise RuntimeError(f"Invalid JSON from {model} after {max_retries} attempts: {exc}") from None
+            _bump_stat("retries")
+            time.sleep(min(10.0, 0.8 * attempt))
+            continue
+
+        if "choices" not in data or not data["choices"]:
+            err_obj = data.get("error")
+            last_err = RuntimeError(f"Empty choices in API reply: {err_obj or str(data)[:300]}")
+            if attempt == max_retries:
+                raise last_err
+            _bump_stat("retries")
+            time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
+            continue
+
+        usage = data.get("usage") or {}
+        tok_used = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+        ctrl.record_success(tok_used)
+        return data
+
     raise RuntimeError(f"Unreachable retry exit: {last_err}")
