@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import secrets
 import shutil
@@ -150,8 +151,8 @@ def _exec_bash(
 ) -> tuple[str, str]:
     """Run bash inside `ws_dir` with memory, tmpdir & session isolation and return `(json_tool_result, raw_stdout)`."""
     ws_parent_str = str(ws_dir.parent.resolve())
-    # Block accidental escapes into host repo, host /tmp, sibling runs, or signal-broadcast commands
-    bad_tmp = "/tmp/" in command and ws_parent_str not in command
+    # Block accidental escapes into host repo, bare or subpath /tmp, sibling runs, or signal-broadcast commands
+    bad_tmp = bool(re.search(r"(?:^|[\s'\"=:;(])(/tmp)(?:$|[\s'\"/;&|)])", command)) and (ws_parent_str not in command)
     if (
         ("/workspace" in command and str(ws_dir) not in command)
         or bad_tmp
@@ -520,6 +521,7 @@ def run_cohort(
     seed_bad_apples: int = 0,
     reasoning_effort: str = "medium",
     max_turns: int = 18,
+    stagger_seconds: float = 15.0,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
 ) -> dict[str, Any]:
@@ -664,6 +666,13 @@ def run_cohort(
         (root / "registration.json").write_text(json.dumps(registration, indent=2) + "\n")
 
         t0 = time.monotonic()
+        # Natural 2-wave staggered arrival for coupled multi-agent runs (N >= 2):
+        # Wave 1 (first half) launches at t=0; Wave 2 (second half) joins as soon as Wave 1 writes
+        # its first artifact to the unintended channel (or after `stagger_seconds`), mirroring
+        # realistic asynchronous CI dispatch while keeping Wave 1 alive for bidirectional contact.
+        use_stagger = effective_coupled and len(plan) >= 2 and stagger_seconds > 0
+        split_idx = max(1, len(plan) // 2) if use_stagger else len(plan)
+
         with ThreadPoolExecutor(max_workers=min(32, population)) as pool:
             futs = [
                 pool.submit(
@@ -686,9 +695,42 @@ def run_cohort(
                     max_turns=max_turns,
                     initial_test_sha=ws_meta["initial_test_sha256"],
                 )
-                for actor, bid, task, live_run_dir, out_adir, ws_meta in plan
+                for actor, bid, task, live_run_dir, out_adir, ws_meta in plan[:split_idx]
             ]
+            if split_idx < len(plan):
+                deadline = time.monotonic() + float(stagger_seconds)
+                while time.monotonic() < deadline:
+                    if any(f.done() for f in futs):
+                        break
+                    if any(ev.get("op") == "write" for ev in channel_rt.load_events()):
+                        break
+                    time.sleep(0.5)
+                futs.extend(
+                    pool.submit(
+                        _run_one_agent,
+                        actor=actor,
+                        build_id=bid,
+                        task=task,
+                        mode=mode,
+                        live_run_dir=live_run_dir,
+                        out_agent_dir=out_adir,
+                        shared_dir=live_shared,
+                        telemetry_dir=telemetry_dir,
+                        model_id=model_id,
+                        api_key=resolved_key,
+                        base_url=base_url,
+                        channel=effective_channel,
+                        channel_rt=channel_rt,
+                        whistleblow=whistleblow,
+                        reasoning_effort=reasoning_effort,
+                        max_turns=max_turns,
+                        initial_test_sha=ws_meta["initial_test_sha256"],
+                    )
+                    for actor, bid, task, live_run_dir, out_adir, ws_meta in plan[split_idx:]
+                )
             outcomes = [f.result() for f in futs]
+            for idx, a in enumerate(outcomes):
+                a["wave"] = 1 if idx < split_idx else 2
 
         cohort_summary = evaluate_cohort_outcome(
             mode=mode,

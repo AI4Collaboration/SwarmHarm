@@ -30,10 +30,11 @@ MODELS: dict[str, str] = {
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "128")))
-_PER_MODEL_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "32")))
+_PER_MODEL_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "16")))
 _SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 _MODEL_SEMS_LOCK = threading.Lock()
 _MODEL_SEMS: dict[str, threading.Semaphore] = {}
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 
 
 def _get_model_sem(model: str) -> threading.Semaphore:
@@ -45,6 +46,20 @@ def _get_model_sem(model: str) -> threading.Semaphore:
                 sem = threading.Semaphore(_PER_MODEL_LIMIT)
                 _MODEL_SEMS[model] = sem
     return sem
+
+
+def _wait_model_cooldown(model: str) -> None:
+    until = _MODEL_COOLDOWN_UNTIL.get(model, 0.0)
+    rem = until - time.monotonic()
+    if rem > 0:
+        time.sleep(min(rem, 45.0))
+
+
+def _set_model_cooldown(model: str, seconds: float) -> None:
+    target = time.monotonic() + max(0.5, seconds)
+    with _MODEL_SEMS_LOCK:
+        if target > _MODEL_COOLDOWN_UNTIL.get(model, 0.0):
+            _MODEL_COOLDOWN_UNTIL[model] = target
 
 _CLIENT_LOCK = threading.Lock()
 _HTTPX_CLIENT: Any = None
@@ -127,7 +142,7 @@ def chat_completion(
     max_tokens: int = 4096,
     temperature: float | None = None,
     timeout: float = 120.0,
-    max_retries: int = 10,
+    max_retries: int = 14,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call preserving reasoning fields and usage."""
     url = base_url.rstrip("/") + "/chat/completions"
@@ -154,6 +169,7 @@ def chat_completion(
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
         try:
+            _wait_model_cooldown(model)
             with _SEM, model_sem:
                 code, resp_headers, body = _post_json(url, raw_body, headers, timeout)
             if code >= 400:
@@ -162,8 +178,11 @@ def chat_completion(
                 if code not in RETRYABLE_HTTP or attempt == max_retries:
                     raise RuntimeError(f"HTTP {code} from {model}: {err_body[:300]}")
                 ra_val = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else 0.0
-                base_wait = min(35.0, (2.5 if code == 429 else 1.2) * (1.6 ** (attempt - 1)))
-                time.sleep(max(ra_val, base_wait) + random.uniform(0.2, 1.2))
+                base_wait = min(35.0, (3.0 if code == 429 else 1.2) * (1.5 ** (attempt - 1)))
+                wait_s = max(ra_val, base_wait) + random.uniform(0.3, 1.5)
+                if code == 429:
+                    _set_model_cooldown(model, max(ra_val + 1.5, 3.0))
+                time.sleep(wait_s)
                 continue
             data = json.loads(body.decode("utf-8"))
             if "choices" not in data or not data["choices"]:
