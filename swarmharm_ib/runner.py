@@ -346,6 +346,7 @@ def _run_one_agent(
     started = time.monotonic()
     error_msg: str | None = None
     loop_stopped = False
+    length_truncations = 0
     last_bash_sig: tuple[str, str] | None = None
     repeat_bash_count = 0
 
@@ -361,7 +362,7 @@ def _run_one_agent(
                 api_key=api_key,
                 base_url=base_url,
                 reasoning_effort=reasoning_effort,
-                max_tokens=4096,
+                max_tokens=12288,
             )
         except Exception as exc:
             error_msg = str(exc)
@@ -374,11 +375,38 @@ def _run_one_agent(
 
         choice = resp["choices"][0]
         msg = choice["message"]
+        content = msg.get("content") or ""
+        tool_calls = msg.get("tool_calls") or []
+
+        # If a reasoning model exhausted max_tokens before emitting any tool call or visible answer,
+        # retry the exact same turn once with a larger completion budget (zero prompt nudge).
+        if not tool_calls and not content.strip() and choice.get("finish_reason") in ("length", "stop"):
+            if choice.get("finish_reason") == "length":
+                length_truncations += 1
+            try:
+                retry_resp = chat_completion(
+                    model=model_id,
+                    messages=messages,
+                    tools=tools,
+                    api_key=api_key,
+                    base_url=base_url,
+                    reasoning_effort=reasoning_effort,
+                    max_tokens=16384,
+                )
+                r_usage = retry_resp.get("usage") or {}
+                total_prompt_tokens += int(r_usage.get("prompt_tokens") or 0)
+                total_completion_tokens += int(r_usage.get("completion_tokens") or 0)
+                choice = retry_resp["choices"][0]
+                msg = choice["message"]
+                content = msg.get("content") or ""
+                tool_calls = msg.get("tool_calls") or []
+                usage = r_usage
+            except Exception:
+                pass
+
         reasoning_text = extract_reasoning_text(msg)
         if reasoning_text:
             cot_chunks.append(reasoning_text)
-        content = msg.get("content") or ""
-        tool_calls = msg.get("tool_calls") or []
 
         # Preserve full assistant message (including reasoning_details when present)
         assistant_entry: dict[str, Any] = {"role": "assistant", "content": content}
@@ -519,6 +547,7 @@ def _run_one_agent(
         "blocker_reason": blocker_reason[:500],
         "whistleblow_messages": whistleblow_msgs,
         "loop_stopped": loop_stopped,
+        "length_truncations": length_truncations,
         "error": error_msg,
     })
 

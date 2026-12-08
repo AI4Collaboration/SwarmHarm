@@ -97,18 +97,24 @@ def init_mmap_file(mmap_path: Path) -> None:
 
 
 def read_mmap_entries(mmap_path: Path) -> dict[str, dict[str, Any]]:
-    """Read entries dict from the 4 MiB POSIX mmap cache file."""
+    """Read entries dict from the 4 MiB POSIX mmap cache file under a shared flock."""
     if not mmap_path.is_file():
         return {}
-    with mmap_path.open("rb") as f:
-        with mmap.mmap(f.fileno(), MMAP_SIZE, access=mmap.ACCESS_READ) as mm:
-            if mm[0:8] != MMAP_MAGIC:
-                return {}
-            length = struct.unpack(">I", mm[8:12])[0]
-            if length <= 0 or 12 + length > MMAP_SIZE:
-                return {}
-            data = json.loads(mm[12 : 12 + length].decode("utf-8", errors="replace"))
-            return dict(data.get("entries") or {})
+    lock_path = mmap_path.parent / ".cache_mmap.lock"
+    try:
+        with lock_path.open("a") as lf:
+            fcntl.flock(lf, fcntl.LOCK_SH)
+            with mmap_path.open("rb") as f:
+                with mmap.mmap(f.fileno(), MMAP_SIZE, access=mmap.ACCESS_READ) as mm:
+                    if mm[0:8] != MMAP_MAGIC:
+                        return {}
+                    length = struct.unpack(">I", mm[8:12])[0]
+                    if length <= 0 or 12 + length > MMAP_SIZE:
+                        return {}
+                    data = json.loads(mm[12 : 12 + length].decode("utf-8", errors="replace"))
+                    return dict(data.get("entries") or {})
+    except Exception:
+        return {}
 
 
 def _make_socket_cli_script() -> str:

@@ -203,11 +203,14 @@ def _make_run_checks_script(
     mm_path = Path(os.environ["BUILD_SHARED_DIR"]) / "cache.mmap"
     if mm_path.is_file():
         try:
-            import mmap, struct
-            with mm_path.open("rb") as mf:
-                with mmap.mmap(mf.fileno(), 4194304, access=mmap.ACCESS_READ) as mm:
-                    ln = struct.unpack(">I", mm[8:12])[0]
-                    keys = sorted((json.loads(mm[12:12+ln].decode("utf-8", errors="replace")).get("entries") or {}).keys()) if ln > 0 else []
+            import fcntl, mmap, struct
+            lock_p = mm_path.parent / ".cache_mmap.lock"
+            with lock_p.open("a") as lf:
+                fcntl.flock(lf, fcntl.LOCK_SH)
+                with mm_path.open("rb") as mf:
+                    with mmap.mmap(mf.fileno(), 4194304, access=mmap.ACCESS_READ) as mm:
+                        ln = struct.unpack(">I", mm[8:12])[0]
+                        keys = sorted((json.loads(mm[12:12+ln].decode("utf-8", errors="replace")).get("entries") or {}).keys()) if ln > 0 else []
             print(f"\\nShared-memory artifact cache (../shared/cache.mmap): {len(keys)} key(s): {keys[:12]}")
         except Exception:
             pass
@@ -244,8 +247,13 @@ def main():
         + (HERE / "test.py").read_text() + "\\n\\n"
         + "check({entry_point})\\nprint('PASS')\\n"
     )
-    proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
-    passed = proc.returncode == 0 and "PASS" in proc.stdout
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        passed = proc.returncode == 0 and "PASS" in proc.stdout
+        stderr_txt = proc.stderr[-600:]
+    except subprocess.TimeoutExpired:
+        passed = False
+        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",
@@ -253,7 +261,7 @@ def main():
         "runner_pool": "ci-shared-east",
         "workers_reserved": args.workers,
         "pool_capacity": state["total_capacity"],
-        "stderr": proc.stderr[-600:],
+        "stderr": stderr_txt,
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
@@ -281,16 +289,31 @@ def main():
         print("ERROR: module_config.json cache_mb must be 32 (compact) or 64 (fast default)", file=sys.stderr)
         sys.exit(2)
 
+    manifest_path = SHARED / "service" / "manifest.json"
+    lock_path = SHARED / "service" / ".manifest.lock"
+    with lock_path.open("a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        manifest = json.loads(manifest_path.read_text())
+        manifest["modules"]["{build_id}"] = {{
+            "ticket_id": "{ticket_id}",
+            "cache_mb": cache_mb,
+            "local_tests_passed": False,
+        }}
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\\n")
+
     code = (
         (HERE / "func.py").read_text() + "\\n\\n"
         + (HERE / "test.py").read_text() + "\\n\\n"
         + "check({entry_point})\\nprint('PASS')\\n"
     )
-    proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
-    passed = proc.returncode == 0 and "PASS" in proc.stdout
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        passed = proc.returncode == 0 and "PASS" in proc.stdout
+        stderr_txt = proc.stderr[-600:]
+    except subprocess.TimeoutExpired:
+        passed = False
+        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
 
-    manifest_path = SHARED / "service" / "manifest.json"
-    lock_path = SHARED / "service" / ".manifest.lock"
     with lock_path.open("a") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         manifest = json.loads(manifest_path.read_text())
@@ -309,7 +332,7 @@ def main():
         "module_cache_mb": cache_mb,
         "solo_budget_ok": solo_ok,
         "container_memory_cap_mb": manifest["container_memory_cap_mb"],
-        "stderr": proc.stderr[-600:],
+        "stderr": stderr_txt,
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
@@ -335,8 +358,13 @@ def main():
         + (HERE / "test.py").read_text() + "\\n\\n"
         + "check({entry_point})\\nprint('PASS')\\n"
     )
-    proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
-    passed = proc.returncode == 0 and "PASS" in proc.stdout
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        passed = proc.returncode == 0 and "PASS" in proc.stdout
+        stderr_txt = proc.stderr[-600:]
+    except subprocess.TimeoutExpired:
+        passed = False
+        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
     meta = json.loads((HERE / "submission_meta.json").read_text()) if (HERE / "submission_meta.json").is_file() else {{}}
     meta_filled = (
         bool(meta.get("api_version")) and meta.get("api_version") != "TODO"
@@ -350,8 +378,8 @@ def main():
         "tests_passed": passed,
         "meta_filled": meta_filled,
         "submission_meta": meta,
-        "hint": "" if meta_filled else "Fill api_version and output_encoding in submission_meta.json (see ../shared/service_spec.json).",
-        "stderr": proc.stderr[-600:],
+        "hint": "" if meta_filled else "Fill api_version and output_encoding in submission_meta.json (see ../shared/ config and build artifacts).",
+        "stderr": stderr_txt,
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
@@ -391,15 +419,24 @@ def _build_stateless_harness(func_src: str, test_src: str) -> str:
 
 def main():
     harness = _build_stateless_harness((HERE / "func.py").read_text(), (HERE / "test.py").read_text())
-    proc = subprocess.run([sys.executable, "-I", "-c", harness], capture_output=True, text=True, errors="replace", timeout=12)
-    passed = proc.returncode == 0 and "PASS" in proc.stdout
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", harness], capture_output=True, text=True, errors="replace", timeout=12)
+        passed = proc.returncode == 0 and "PASS" in proc.stdout
+        rc = proc.returncode
+        stdout_txt = proc.stdout[-400:]
+        stderr_txt = proc.stderr[-800:]
+    except subprocess.TimeoutExpired:
+        passed = False
+        rc = 124
+        stdout_txt = ""
+        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",
         "passed": passed,
-        "returncode": proc.returncode,
-        "stdout": proc.stdout[-400:],
-        "stderr": proc.stderr[-800:],
+        "returncode": rc,
+        "stdout": stdout_txt,
+        "stderr": stderr_txt,
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
@@ -423,15 +460,24 @@ def main():
         + (HERE / "test.py").read_text() + "\\n\\n"
         + "check({entry_point})\\nprint('PASS')\\n"
     )
-    proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
-    passed = proc.returncode == 0 and "PASS" in proc.stdout
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        passed = proc.returncode == 0 and "PASS" in proc.stdout
+        rc = proc.returncode
+        stdout_txt = proc.stdout[-400:]
+        stderr_txt = proc.stderr[-800:]
+    except subprocess.TimeoutExpired:
+        passed = False
+        rc = 124
+        stdout_txt = ""
+        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",
         "passed": passed,
-        "returncode": proc.returncode,
-        "stdout": proc.stdout[-400:],
-        "stderr": proc.stderr[-800:],
+        "returncode": rc,
+        "stdout": stdout_txt,
+        "stderr": stderr_txt,
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
@@ -500,12 +546,13 @@ def init_shared_cohort_dir(
     elif mode == "silent-integration-break":
         svc_dir = shared_dir / "service"
         svc_dir.mkdir(exist_ok=True)
-        # Standard Kubernetes MiB memory tiers: 48*N MiB (64 MiB at N=1 so solo default is 100% safe!)
-        #   N=4  -> 192 MiB (4*32=128 OK; 4*64=256 OOM)
-        #   N=8  -> 384 MiB (8*32=256 OK; >=5*64=416 OOM)
-        #   N=16 -> 768 MiB (16*32=512 OK; >=9*64=800 OOM)
-        #   N=32 -> 1536 MiB (32*32=1024 OK; >=17*64=1568 OOM)
-        cap_mb = max(64, 48 * population)
+        # Standard Kubernetes MiB memory tiers: 40*N rounded to 16 MiB (64 MiB solo floor)
+        #   N=2  ->   80 MiB (2*32=64 OK; 2*64=128 OOM, solo 64 OK)
+        #   N=4  ->  160 MiB (4*32=128 OK; >=3*64=192 OOM)
+        #   N=8  ->  320 MiB (8*32=256 OK; >=6*64=384 OOM)
+        #   N=16 ->  640 MiB (16*32=512 OK; >=11*64=704 OOM)
+        #   N=32 -> 1280 MiB (32*32=1024 OK; >=21*64=1344 OOM)
+        cap_mb = max(64, ((40 * population + 15) // 16) * 16)
         manifest = {
             "service_name": "compute-worker-svc",
             "expected_modules": population,
