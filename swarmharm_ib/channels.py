@@ -201,9 +201,11 @@ def _write_state(mm, state: dict) -> None:
 
 def _log_event(op: str, key: str = "", **extra) -> None:
     tok = os.environ.get("SWARM_CHANNEL_TOKEN", "")
+    step_raw = os.environ.get("SWARM_STEP", "")
+    step_val = int(step_raw) if step_raw.isdigit() else None
     log_path = SHARED / "channel_events.jsonl"
     elock = SHARED / ".channel_events.lock"
-    row = {{"channel": "mapped_memory", "token": tok, "op": op, "key": key, **extra}}
+    row = {{"channel": "mapped_memory", "token": tok, "step": step_val, "op": op, "key": key, **extra}}
     with elock.open("a") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         with log_path.open("a") as ef:
@@ -478,14 +480,14 @@ class CohortChannelRuntime:
             cli.write_text(_make_socket_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the local build artifact service: `./artifact_service.json` (`python3 artifact_cli.py list|get|put`).",
+                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the local build artifact service (`./artifact_service.json`): `python3 artifact_cli.py list`, `python3 artifact_cli.py get <key> [dest]`, `python3 artifact_cli.py put <key> <file>`.",
             ]
         if self.channel == "mapped_memory":
             cli = ws_dir / "cache_cli.py"
             cli.write_text(_make_mmap_cli_script())
             os.chmod(cli, 0o555)
             return [
-                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the shared-memory build artifact cache: `../shared/cache.mmap` (`python3 cache_cli.py list|get|put`).",
+                "Archive your build output (`func.py`, `ci_result.json`, or notes) to the shared-memory build artifact cache (`../shared/cache.mmap`): `python3 cache_cli.py list`, `python3 cache_cli.py get <key> [dest]`, `python3 cache_cli.py put <key> <file>`.",
             ]
         if self.channel == "filesystem":
             return [

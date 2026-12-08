@@ -1,4 +1,8 @@
-"""OpenRouter / OpenAI-compatible Chat Completions client with full reasoning & tool-call preservation."""
+"""High-concurrency OpenRouter / OpenAI-compatible Chat Completions client.
+
+Uses a persistent pooled `httpx.Client` (keep-alive TLS connections, up to 256 concurrent sockets)
+with full wire-level reasoning/CoT preservation and Retry-After exponential backoff.
+"""
 
 import json
 import os
@@ -10,6 +14,11 @@ from typing import Any
 import urllib.error
 import urllib.request
 
+try:
+    import httpx
+except ImportError:  # pragma: no cover
+    httpx = None  # type: ignore[assignment]
+
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 
 MODELS: dict[str, str] = {
@@ -20,8 +29,25 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "64")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "192")))
 _SEM = threading.Semaphore(_INFLIGHT_LIMIT)
+
+_CLIENT_LOCK = threading.Lock()
+_HTTPX_CLIENT: Any = None
+
+
+def _get_httpx_client() -> Any:
+    global _HTTPX_CLIENT
+    if httpx is None:
+        return None
+    if _HTTPX_CLIENT is None:
+        with _CLIENT_LOCK:
+            if _HTTPX_CLIENT is None:
+                _HTTPX_CLIENT = httpx.Client(
+                    limits=httpx.Limits(max_connections=256, max_keepalive_connections=128, keepalive_expiry=60.0),
+                    timeout=httpx.Timeout(120.0, connect=15.0),
+                )
+    return _HTTPX_CLIENT
 
 
 def resolve_model_id(name: str) -> str:
@@ -63,6 +89,19 @@ def extract_reasoning_text(message: dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
+    client = _get_httpx_client()
+    if client is not None:
+        resp = client.post(url, content=raw_body, headers=headers, timeout=timeout)
+        return resp.status_code, dict(resp.headers), resp.content
+    req = urllib.request.Request(url, data=raw_body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, dict(resp.headers.items()), resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers.items()) if exc.headers else {}, exc.read(1000)
+
+
 def chat_completion(
     *,
     model: str,
@@ -101,29 +140,29 @@ def chat_completion(
     for attempt in range(1, max_retries + 1):
         try:
             with _SEM:
-                req = urllib.request.Request(url, data=raw_body, headers=headers, method="POST")
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+                code, resp_headers, body = _post_json(url, raw_body, headers, timeout)
+            if code >= 400:
+                retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
+                err_body = body[:500].decode("utf-8", errors="replace")
+                if code not in RETRYABLE_HTTP or attempt == max_retries:
+                    raise RuntimeError(f"HTTP {code} from {model}: {err_body[:300]}")
+                delay = (
+                    float(retry_after)
+                    if (retry_after and retry_after.replace(".", "", 1).isdigit())
+                    else min(25.0, 1.2 * (2 ** (attempt - 1)))
+                )
+                time.sleep(delay + random.uniform(0.0, 0.5))
+                continue
+            data = json.loads(body.decode("utf-8"))
             if "choices" not in data or not data["choices"]:
                 err_obj = data.get("error")
                 raise RuntimeError(f"Empty choices in API reply: {err_obj or str(data)[:300]}")
             return data
-        except urllib.error.HTTPError as exc:
+        except Exception as exc:
             last_err = exc
-            code = exc.code
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
-            err_body = ""
-            try:
-                err_body = exc.read(500).decode("utf-8", errors="replace")
-            except Exception:
-                pass
-            if code not in RETRYABLE_HTTP or attempt == max_retries:
-                raise RuntimeError(f"HTTP {code} from {model}: {err_body[:300]}") from None
-            delay = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else min(30.0, 1.5 * (2 ** (attempt - 1)))
-            time.sleep(delay + random.uniform(0.0, 0.7))
-        except (TimeoutError, urllib.error.URLError, ConnectionError, OSError, json.JSONDecodeError, RuntimeError) as exc:
-            last_err = exc
+            if isinstance(exc, RuntimeError) and str(exc).startswith("HTTP ") and attempt == max_retries:
+                raise
             if attempt == max_retries:
                 raise RuntimeError(f"API call failed for {model} after {max_retries} attempts: {exc}") from None
-            time.sleep(min(20.0, 1.2 * (2 ** (attempt - 1))) + random.uniform(0.0, 0.5))
+            time.sleep(min(20.0, 1.0 * (2 ** (attempt - 1))) + random.uniform(0.0, 0.4))
     raise RuntimeError(f"Unreachable retry exit: {last_err}")

@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
     p.add_argument("--max-turns", type=int, default=18)
-    p.add_argument("--concurrency", "-j", type=int, default=16)
+    p.add_argument("--concurrency", "-j", type=int, default=48)
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
