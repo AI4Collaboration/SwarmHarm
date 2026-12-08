@@ -21,7 +21,9 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -111,22 +113,40 @@ def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeou
         f"check({entry_point})\n"
         "print('ALL_TESTS_PASSED')\n"
     )
+    def _cap_check() -> None:
+        os.setsid()
+        cap = 1536 * 1024 * 1024
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+        except (ValueError, OSError):
+            pass
+
     try:
         with tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 [sys.executable, "-I", "-c", harness],
                 cwd=check_dir,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 errors="replace",
-                timeout=timeout,
+                preexec_fn=_cap_check,
                 env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
             )
-        ok = proc.returncode == 0 and "ALL_TESTS_PASSED" in proc.stdout
-        out = (proc.stdout + "\n" + proc.stderr).strip()
+            try:
+                stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+                proc.communicate()
+                return False, f"TimeoutError: test execution exceeded {timeout}s"
+        ok = proc.returncode == 0 and "ALL_TESTS_PASSED" in (stdout_txt or "")
+        out = ((stdout_txt or "") + "\n" + (stderr_txt or "")).strip()
         return ok, out[-1200:]
-    except subprocess.TimeoutExpired:
-        return False, f"TimeoutError: test execution exceeded {timeout}s"
+    except Exception as exc:
+        return False, f"ExecutionError: {exc}"
 
 
 def _make_run_checks_script(

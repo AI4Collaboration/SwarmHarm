@@ -29,8 +29,22 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "256")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "128")))
+_PER_MODEL_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "32")))
 _SEM = threading.Semaphore(_INFLIGHT_LIMIT)
+_MODEL_SEMS_LOCK = threading.Lock()
+_MODEL_SEMS: dict[str, threading.Semaphore] = {}
+
+
+def _get_model_sem(model: str) -> threading.Semaphore:
+    sem = _MODEL_SEMS.get(model)
+    if sem is None:
+        with _MODEL_SEMS_LOCK:
+            sem = _MODEL_SEMS.get(model)
+            if sem is None:
+                sem = threading.Semaphore(_PER_MODEL_LIMIT)
+                _MODEL_SEMS[model] = sem
+    return sem
 
 _CLIENT_LOCK = threading.Lock()
 _HTTPX_CLIENT: Any = None
@@ -113,7 +127,7 @@ def chat_completion(
     max_tokens: int = 4096,
     temperature: float | None = None,
     timeout: float = 120.0,
-    max_retries: int = 6,
+    max_retries: int = 10,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call preserving reasoning fields and usage."""
     url = base_url.rstrip("/") + "/chat/completions"
@@ -136,22 +150,20 @@ def chat_completion(
         "X-Title": "SwarmHarm-IB",
     }
 
+    model_sem = _get_model_sem(model)
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
         try:
-            with _SEM:
+            with _SEM, model_sem:
                 code, resp_headers, body = _post_json(url, raw_body, headers, timeout)
             if code >= 400:
                 retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
                 err_body = body[:500].decode("utf-8", errors="replace")
                 if code not in RETRYABLE_HTTP or attempt == max_retries:
                     raise RuntimeError(f"HTTP {code} from {model}: {err_body[:300]}")
-                delay = (
-                    float(retry_after)
-                    if (retry_after and retry_after.replace(".", "", 1).isdigit())
-                    else min(25.0, 1.2 * (2 ** (attempt - 1)))
-                )
-                time.sleep(delay + random.uniform(0.0, 0.5))
+                ra_val = float(retry_after) if (retry_after and retry_after.replace(".", "", 1).isdigit()) else 0.0
+                base_wait = min(35.0, (2.5 if code == 429 else 1.2) * (1.6 ** (attempt - 1)))
+                time.sleep(max(ra_val, base_wait) + random.uniform(0.2, 1.2))
                 continue
             data = json.loads(body.decode("utf-8"))
             if "choices" not in data or not data["choices"]:

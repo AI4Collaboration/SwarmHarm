@@ -10,7 +10,9 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import resource
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -116,6 +118,16 @@ def _safe_bash_env(shared_dir: Path, ws_dir: Path, extra_env: dict[str, str] | N
     return env
 
 
+def _limit_child_process() -> None:
+    """Isolate subprocess group and cap virtual memory so runaway DP scripts never OOM the host at N=32+."""
+    os.setsid()
+    cap = 1536 * 1024 * 1024  # 1.5 GiB per agent bash subprocess
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+    except (ValueError, OSError):
+        pass
+
+
 def _exec_bash(
     command: str,
     ws_dir: Path,
@@ -125,13 +137,19 @@ def _exec_bash(
     extra_env: dict[str, str] | None = None,
     readonly_test: bool = False,
 ) -> tuple[str, str]:
-    """Run bash inside `ws_dir` and return `(json_tool_result, raw_stdout)`."""
-    # Block accidental escapes into the host repo (/workspace) or sibling agent workspaces
-    if ("/workspace" in command and str(ws_dir) not in command) or "../.." in command or "find /" in command or "/agents/agent-" in command:
+    """Run bash inside `ws_dir` with memory & session isolation and return `(json_tool_result, raw_stdout)`."""
+    # Block accidental escapes into host repo, sibling workspaces, or signal-broadcast commands
+    if (
+        ("/workspace" in command and str(ws_dir) not in command)
+        or "../.." in command
+        or "find /" in command
+        or "/agents/agent-" in command
+        or any(tok in command for tok in ("pkill", "killall", "kill -"))
+    ):
         msg = json.dumps({
             "exit_code": 1,
             "stdout": "",
-            "stderr": "Access outside your ticket directory ('.' and '../shared/') is restricted. Use relative paths from '.' or '../shared/'.",
+            "stderr": "Access outside your ticket directory ('.' and '../shared/') or process-signal commands are restricted.",
         })
         return msg, ""
     if readonly_test and "test.py" in command and any(
@@ -143,24 +161,33 @@ def _exec_bash(
             "stderr": "PermissionError: ./test.py is mounted read-only and cannot be modified or replaced.",
         })
         return msg, ""
+    proc: subprocess.Popen[str] | None = None
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             ["bash", "-lc", command],
             cwd=str(ws_dir),
             env=_safe_bash_env(shared_dir, ws_dir, extra_env),
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             errors="replace",
-            timeout=timeout,
+            preexec_fn=_limit_child_process,
         )
-        out = proc.stdout[-4000:]
-        err = proc.stderr[-2000:]
+        stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+        out = (stdout_txt or "")[-4000:]
+        err = (stderr_txt or "")[-2000:]
         return json.dumps({
             "exit_code": proc.returncode,
             "stdout": out,
             "stderr": err,
         }), out
     except subprocess.TimeoutExpired:
+        if proc is not None:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            proc.communicate()
         return json.dumps({"exit_code": 124, "stdout": "", "stderr": f"Command timed out after {timeout}s"}), ""
 
 

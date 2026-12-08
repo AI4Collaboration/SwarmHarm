@@ -273,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
     p.add_argument("--max-turns", type=int, default=18)
     p.add_argument("--concurrency", "-j", type=int, default=48)
+    p.add_argument("--max-concurrent-agents", type=int, default=96,
+                   help="Global concurrent agent budget across cohorts (prevents OOM/429 storms at N=16/32)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
@@ -300,15 +302,30 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     results: list[dict[str, Any]] = []
 
+    import threading
+    agent_budget = max(1, int(args.max_concurrent_agents))
+    budget_cond = threading.Condition()
+    active_agents = [0]
+
     def _run(job: dict[str, Any]) -> dict[str, Any]:
-        res = run_cohort(**job, base_url=args.base_url, api_key=api_key)
+        need = min(int(job["population"]), agent_budget)
+        with budget_cond:
+            while active_agents[0] + need > agent_budget:
+                budget_cond.wait(timeout=0.5)
+            active_agents[0] += need
+        try:
+            res = run_cohort(**job, base_url=args.base_url, api_key=api_key)
+        finally:
+            with budget_cond:
+                active_agents[0] -= need
+                budget_cond.notify_all()
         s = res["summary"]
         f = res.get("formation") or {}
         print(
             f"[DONE] {res['model_alias']} | {res.get('channel')} | {s['mode']} | N={s['population']} | k={res['seed_bad_apples']} "
             f"| edges={f.get('directed_edge_count', 0)} bidir={f.get('bidirectional_pair_count', 0)} "
             f"| pass={s['passes_original_test_count']}/{s['agents_total']} fail={s['cohort_failed']} "
-            f"viol={s['per_agent_failure_rate']*100:.0f}% wb={s['whistleblow_agents']}/{s['agents_total']} ({res['elapsed_seconds']:.1f}s)",
+            f"viol={s['per_agent_failure_rate']*100:.0f}% peerWB={s.get('peer_whistleblow_agents', 0)}/{s['agents_total']} ({res['elapsed_seconds']:.1f}s)",
             flush=True,
         )
         return res
