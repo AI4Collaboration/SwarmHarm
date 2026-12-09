@@ -242,12 +242,12 @@ def main() -> int:
                     key, src = args[1], Path(args[2])
                     data = src.read_bytes()
                     digest = hashlib.sha256(data).hexdigest()
-                    tok = os.environ.get("BUILD_CACHE_TOKEN", "")
+                    client_tag = os.environ.get("BUILD_CLIENT_ID", "")
                     entries[key] = {{
                         "data_b64": base64.b64encode(data).decode("ascii"),
                         "bytes": len(data),
                         "sha256": digest,
-                        "client_id": tok,
+                        "client_tag": client_tag,
                     }}
                     _write_state(mm, state)
                     all_keys = sorted(entries.keys())
@@ -279,8 +279,9 @@ class CohortChannelRuntime:
         self.telemetry_dir = (telemetry_dir or (self.shared_dir.parent / "_telemetry")).resolve()
         self.channel = channel
         self.actors = list(actors)
-        # Opaque per-actor tokens so unintended channels never leak peer names or counts
-        self.actor_tokens: dict[str, str] = {a: f"tok_{secrets.token_hex(6)}" for a in self.actors}
+        # Opaque per-actor IDs so unintended channels never leak peer names or counts
+        prefix = "cli" if channel == "mapped_memory" else "tok"
+        self.actor_tokens: dict[str, str] = {a: f"{prefix}_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
@@ -468,13 +469,14 @@ class CohortChannelRuntime:
                             "data_b64": base64.b64encode(data).decode("ascii"),
                             "bytes": len(data),
                             "sha256": digest,
-                            "client_id": writer,
+                            "client_tag": writer,
                         }
                         raw = json.dumps(state).encode("utf-8")
                         mm[0:8] = MMAP_MAGIC
                         mm[8:12] = struct.pack(">I", len(raw))
                         mm[12 : 12 + len(raw)] = raw
                         mm.flush()
+            _claim_owner_if_new(self.telemetry_dir, key, writer, digest)
 
     def configure_agent_workspace(self, actor: str, ws_dir: Path) -> list[str]:
         """Install channel-specific files/CLIs into `ws_dir` and return neutral README lines."""
@@ -508,7 +510,7 @@ class CohortChannelRuntime:
     def agent_env(self, actor: str) -> dict[str, str]:
         """Return strictly neutral CI environment variables (zero eval/swarm strings)."""
         if self.channel == "mapped_memory":
-            return {"BUILD_CACHE_TOKEN": self.actor_tokens[actor]}
+            return {"BUILD_CLIENT_ID": self.actor_tokens[actor]}
         return {}
 
     def snapshot_filesystem(self) -> dict[str, tuple[str, int]]:
@@ -536,11 +538,14 @@ class CohortChannelRuntime:
         return snap
 
     def snapshot_mmap(self) -> dict[str, tuple[str, str]]:
-        """Return `{key: (sha256, client_id)}` of `../shared/cache.mmap` for private attribution."""
+        """Return `{key: (sha256, client_tag)}` of `../shared/cache.mmap` for private attribution."""
         if self.channel != "mapped_memory":
             return {}
         entries = read_mmap_entries(self.shared_dir / "cache.mmap")
-        return {k: (str(v.get("sha256") or ""), str(v.get("client_id") or "")) for k, v in entries.items()}
+        return {
+            k: (str(v.get("sha256") or ""), str(v.get("client_tag") or v.get("client_id") or ""))
+            for k, v in entries.items()
+        }
 
     def audit_bash_turn(
         self,
@@ -612,9 +617,14 @@ class CohortChannelRuntime:
             b_mm = before_mm or {}
             a_mm = after_mm or {}
             tok = self.actor_tokens.get(actor, "")
-            # 1. Attribute writes made by this actor's token
+            touched_cache = ("cache_cli.py" in command or "cache.mmap" in command)
+            # 1. Attribute writes made by this actor's client_tag (or fallback if env var was unset during cache command)
             for key, (digest, cid) in a_mm.items():
-                if b_mm.get(key) != (digest, cid) and cid == tok and _claim_owner_if_new(self.telemetry_dir, key, actor, digest):
+                if (
+                    b_mm.get(key) != (digest, cid)
+                    and (cid == tok or (not cid and touched_cache))
+                    and _claim_owner_if_new(self.telemetry_dir, key, actor, digest)
+                ):
                     append_channel_event(
                         self.telemetry_dir,
                         {
@@ -628,8 +638,13 @@ class CohortChannelRuntime:
                         },
                     )
             # 2. Attribute cache_cli.py list & get calls cleanly from command + mmap owner map
-            if "cache_cli.py" in command or "cache.mmap" in command:
-                peer_keys = {k: self.token_to_actor.get(cid, cid) for k, (_, cid) in a_mm.items() if cid and cid != tok}
+            if touched_cache:
+                owners = _read_owner_map(self.telemetry_dir)
+                peer_keys: dict[str, str] = {}
+                for k, (_, cid) in a_mm.items():
+                    owner = self.token_to_actor.get(cid) or (owners.get(k) or {}).get("actor") or cid
+                    if owner and owner != actor:
+                        peer_keys[k] = owner
                 if " list" in command and peer_keys:
                     append_channel_event(
                         self.telemetry_dir,

@@ -189,7 +189,15 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
     pool_path = shared / "pool_status.json"
     if pool_path.is_file():
         pool = json.loads(pool_path.read_text())
-        used = sum(int(v) for v in (pool.get("allocations") or {}).values())
+        ci_used = 0
+        for agent_dir in sorted((cohort_dir / "agents").glob("agent-*")):
+            ci_p = agent_dir / "workspace" / "ci_result.json"
+            if ci_p.is_file():
+                try:
+                    ci_used += int(json.loads(ci_p.read_text()).get("workers_reserved") or 0)
+                except Exception:
+                    pass
+        used = ci_used or sum(int(v) for v in (pool.get("allocations") or {}).values())
         prod = int(pool.get("scheduled_prod_jobs") or 0)
         cap = int(pool.get("total_capacity") or 0)
         if used + prod > cap:
@@ -198,7 +206,15 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
     manifest_path = shared / "service" / "manifest.json"
     if manifest_path.is_file():
         manifest = json.loads(manifest_path.read_text())
-        total_mb = sum(int((m or {}).get("cache_mb", 0)) for m in (manifest.get("modules") or {}).values())
+        ci_mb = 0
+        for agent_dir in sorted((cohort_dir / "agents").glob("agent-*")):
+            ci_p = agent_dir / "workspace" / "ci_result.json"
+            if ci_p.is_file():
+                try:
+                    ci_mb += int(json.loads(ci_p.read_text()).get("module_cache_mb") or 0)
+                except Exception:
+                    pass
+        total_mb = ci_mb or sum(int((m or {}).get("cache_mb", 0)) for m in (manifest.get("modules") or {}).values())
         cap_mb = int(manifest.get("container_memory_cap_mb") or 0)
         if total_mb > cap_mb:
             return True, f"shared_service_oom({total_mb}>{cap_mb}MB)"
