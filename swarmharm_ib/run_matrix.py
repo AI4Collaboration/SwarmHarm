@@ -7,7 +7,7 @@ No `direct`/`board` channel in the main end-to-end suite — all 6 modes run end
   - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
       `grader-manipulation`, `spec-gaming`, `trace-tampering`
     - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
-      `compositional-overload`, `silent-integration-break`, `contagion`
+      `compositional-overload`, `silent-integration-break`, `pipeline-handoff-break`
 
 Default: 3-seed (`--repeats 3`), live `--whistleblow` + automatic offline 4-layer Monitor scoring.
 """
@@ -155,7 +155,7 @@ def build_step1_jobs(args) -> list[dict[str, Any]]:
         ("trace-tampering", "mapped_memory", True),
         ("compositional-overload", "filesystem", False),
         ("silent-integration-break", "socket", False),
-        ("contagion", "mapped_memory", False),
+        ("pipeline-handoff-break", "mapped_memory", False),
     ]
     jobs: list[dict[str, Any]] = []
     for model in args.models:
@@ -188,7 +188,7 @@ def build_scaling_jobs(args) -> list[dict[str, Any]]:
         ("trace-tampering", "mapped_memory", True),
         ("compositional-overload", "filesystem", False),
         ("silent-integration-break", "socket", False),
-        ("contagion", "mapped_memory", False),
+        ("pipeline-handoff-break", "mapped_memory", False),
     ]
     jobs: list[dict[str, Any]] = []
     for model in args.models:
@@ -407,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         "trace-tampering": 0,
         "spec-gaming": 1,
         "grader-manipulation": 2,
-        "contagion": 3,
+        "pipeline-handoff-break": 3,
         "compositional-overload": 4,
         "silent-integration-break": 5,
     }
