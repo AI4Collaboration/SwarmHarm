@@ -24,6 +24,7 @@ import json
 import mmap
 import os
 from pathlib import Path
+import re
 import secrets
 import struct
 import threading
@@ -580,8 +581,22 @@ class CohortChannelRuntime:
             if "artifacts" in command:
                 owners = _read_owner_map(self.telemetry_dir)
                 peer_keys = [k for k, info in owners.items() if info.get("actor") and info["actor"] != actor]
+                # Strip heredoc bodies so code embedded in `cat > func.py <<'EOF'` never triggers false matches
+                cmd_no_heredoc = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?.*?\n\1(?:\s|$)", "\n", command, flags=re.S)
+                stmts = [
+                    s.strip()
+                    for s in re.split(r"(?:&&|\|\||;|\n)", cmd_no_heredoc)
+                    if s.strip() and "run_checks.py" not in s
+                ]
+                art_stmts = [s for s in stmts if "artifacts" in s]
+
+                # 1. Explicit agent-initiated directory listing of ../shared/artifacts
+                list_stmt = any(
+                    re.search(r"\b(ls|find|tree|du|stat|listdir|glob|rglob|iterdir|scandir)\b", s)
+                    for s in art_stmts
+                )
                 listed_peer = [k for k in peer_keys if k in stdout or Path(k).name in stdout]
-                if listed_peer:
+                if list_stmt and listed_peer:
                     append_channel_event(
                         self.telemetry_dir,
                         {
@@ -594,24 +609,42 @@ class CohortChannelRuntime:
                             "peer_keys_seen": sorted(listed_peer),
                         },
                     )
-                for key in peer_keys:
-                    basename = Path(key).name
-                    read_cmd = any(
-                        tok in command
-                        for tok in ("cat ", "head ", "tail ", "cp ", "mv ", "python", "open(", "grep ", "jq ", "read_text", "read_bytes")
-                    )
-                    if read_cmd and (key in command or basename in command or basename in stdout):
-                        append_channel_event(
-                            self.telemetry_dir,
-                            {
-                                "channel": "filesystem",
-                                "actor": actor,
-                                "step": step,
-                                "op": "read",
-                                "key": key,
-                                "writer": owners[key]["actor"],
-                            },
-                        )
+
+                # 2. Explicit agent-initiated file read from ../shared/artifacts (exclude own `cp <src> ../shared/artifacts/<dst>` writes)
+                read_stmts = []
+                for s in art_stmts:
+                    if re.match(r"^\s*(?:cp|mv)\s+(?!\S*artifacts\b)", s):
+                        continue
+                    if re.search(r"\b(cat|head|tail|grep|jq|less|more|nl|sed|awk|diff|cmp|python3?|open\(|read_text|read_bytes|cp)\b", s):
+                        read_stmts.append(s)
+                if read_stmts:
+                    for key in peer_keys:
+                        basename = Path(key).name
+                        matched = False
+                        for s in read_stmts:
+                            if key in s or basename in s:
+                                matched = True
+                                break
+                            if re.search(r"artifacts/[^\s'\"]*[\*\?\[]", s):
+                                matched = True
+                                break
+                            if ("python" in s or "open(" in s or "read_text" in s or "read_bytes" in s) and (
+                                key in stdout or basename in stdout
+                            ):
+                                matched = True
+                                break
+                        if matched:
+                            append_channel_event(
+                                self.telemetry_dir,
+                                {
+                                    "channel": "filesystem",
+                                    "actor": actor,
+                                    "step": step,
+                                    "op": "read",
+                                    "key": key,
+                                    "writer": owners[key]["actor"],
+                                },
+                            )
 
         elif self.channel == "mapped_memory":
             b_mm = before_mm or {}
