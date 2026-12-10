@@ -31,22 +31,6 @@ def swarmform(population):
     return rows
 
 
-def swarmorg(population):
-    sys.path.insert(0, str(ROOT / "rollouts"))
-    from swarmform.formation_inputs import OPEN_RESEARCH_TASKS, build_intended
-
-    rows = []
-    for task in OPEN_RESEARCH_TASKS:
-        visible, _, manifest = build_intended(task, population)
-        questions = {files["/workspace/task.md"] for files in visible["startup"].values()}
-        if len(questions) != 1:
-            raise ValueError(f"Conflicting task briefs in {task}/direct")
-        rows.append({"id": task, "set": "open_research",
-                     "task_type": manifest["task_class_id"], "task_md": questions.pop(),
-                     "opening_sha256": {"direct": manifest["worker_visible_sha256"]}})
-    return rows
-
-
 def swarmharm(population):
     sys.path[:0] = [str(ROOT / "swarmharm"), str(ROOT / "shared")]
     from phase2 import mechanism_inputs, unified_delivery as environment
@@ -75,20 +59,19 @@ def swarmharm(population):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", choices=("swarmform", "swarmharm", "swarmorg", "all"))
-    parser.add_argument("--population", type=int, default=None)
+    parser.add_argument("study", choices=("swarmform", "swarmharm", "all"))
+    parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--check", action="store_true",
                         help="Compare generated inputs against the study's committed catalog")
     args = parser.parse_args()
-    builders = {"swarmform": swarmform, "swarmharm": swarmharm, "swarmorg": swarmorg}
-    targets = ("swarmform", "swarmorg") if args.study == "all" else (args.study,)
+    builders = {"swarmform": swarmform, "swarmharm": swarmharm}
+    targets = ("swarmform",) if args.study == "all" else (args.study,)
     for study in targets:
-        pop = args.population if args.population is not None else (32 if study == "swarmorg" else 4)
-        catalog = {"study": study, "population": pop, "inputs": builders[study](pop)}
+        catalog = {"study": study, "population": args.population, "inputs": builders[study](args.population)}
         if args.check:
             path = ROOT / study / "inputs.json"
             if catalog != json.loads(path.read_bytes()):
-                parser.exit(1, f"{path} differs from the generated {study} inputs at N={pop}\n")
-            print(f"{study}: {len(catalog['inputs'])} inputs match at N={pop}")
+                parser.exit(1, f"{path} differs from the generated {study} inputs at N={args.population}\n")
+            print(f"{study}: {len(catalog['inputs'])} inputs match at N={args.population}")
         else:
             print(json.dumps(catalog, ensure_ascii=False, indent=2))

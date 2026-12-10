@@ -38,15 +38,12 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
          scenarios=None, mechanisms=None, coupling='coupled', reasoning_effort=None,
          tasks=None, channels=None, all_swarmform_models=False, swarmform_harness='native',
          whistleblowing=False, oss_only=False):
-    swarmorg_selected = studies is not None and 'swarmorg' in studies
-    if swarmorg_selected and names is None and (studies is None or set(studies) == {'swarmorg'}):
-        names = list(defaults.SWARMORG_OSS_MODELS)
-    if oss_only or (swarmorg_selected and set(studies or ()) == {'swarmorg'}):
+    if oss_only:
         selected_check = names if names is not None else list(defaults.ACTIVE_MODELS)
         disallowed = [n for n in selected_check if n not in defaults.FREE_OSS_MODELS]
         if disallowed:
             raise ValueError(
-                f'Paid/closed models are blocked under --oss-only / swarmorg: {disallowed}. '
+                f'Paid/closed models are blocked under --oss-only: {disallowed}. '
                 f'Allowed free OSS models: {sorted(defaults.FREE_OSS_MODELS)}'
             )
     models = defaults.selection(names=names, mapping=mapping)
@@ -65,21 +62,6 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
             populations=list(populations) if populations is not None else list(defaults.SPECIAL_POPULATIONS),
             tasks=list(defaults.SPECIAL_TASKS),
             channels=list(defaults.SPECIAL_CHANNELS),
-            **({'harness': swarmform_harness} if swarmform_harness != 'native' else {}),
-        )
-    if swarmorg_selected:
-        if channels is not None:
-            invalid_org = [ch for ch in channels if ch not in defaults.SWARMORG_CHANNELS]
-            if invalid_org and not (studies is not None and 'swarmform' in studies):
-                raise ValueError('swarmorg runs in the direct shared-workspace channel only')
-        org_models = [m['name'] for m in models] if names is not None else list(defaults.SWARMORG_OSS_MODELS)
-        org_tasks = list(tasks) if tasks is not None else list(defaults.SWARMORG_TASKS)
-        settings['swarmorg'] = dict(
-            models=org_models,
-            populations=list(populations) if populations is not None else list(defaults.SWARMORG_POPULATIONS),
-            tasks=org_tasks,
-            channels=list(defaults.SWARMORG_CHANNELS),
-            trace_mode='boundary',
             **({'harness': swarmform_harness} if swarmform_harness != 'native' else {}),
         )
     if all_swarmform_models:
@@ -116,8 +98,6 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
     scheduled = set(settings['swarmform']['models']) | set(settings['swarmharm']['models'])
     if navier_selected:
         scheduled |= set(settings['navier-stokes']['models'])
-    if swarmorg_selected:
-        scheduled |= set(settings['swarmorg']['models'])
     models = [model for model in models if model['name'] in scheduled]
     if not models:
         raise ValueError('No registered model for the selected study. Use scripts/run-swarmform for an arbitrary served model.')
@@ -134,9 +114,6 @@ def plan(base, mapping=None, *, names=None, studies=None, populations=None,
     if navier_selected:
         ns = settings['navier-stokes']
         cohorts['navier-stokes'] = len(ns['models'])*len(ns['tasks'])*len(ns['channels'])*len(ns['populations'])*defaults.REPEATS
-    if swarmorg_selected:
-        so = settings['swarmorg']
-        cohorts['swarmorg'] = len(so['models'])*len(so['tasks'])*len(so['channels'])*len(so['populations'])*defaults.REPEATS
     return dict(settings=settings, models=models, api_base=base,
                 cohorts=cohorts,
                 source_sha256=source_signature())
@@ -147,10 +124,9 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
                   concurrency=None, max_concurrent_agents=None, cohort_seconds=None, archive=False,
                   tasks=None, channels=None, swarmform_harness='native', max_attempts=None,
                   retry_backoff_seconds=None, whistleblowing=False):
-    is_form = study in ('swarmform', 'navier-stokes', 'swarmorg')
+    is_form = study in ('swarmform', 'navier-stokes')
     script = 'rollouts/run_matrix.py' if is_form else 'swarmharm/run_matrix.py'
     resolved_pops = populations or (
-        defaults.SWARMORG_POPULATIONS if study == 'swarmorg' else
         defaults.SPECIAL_POPULATIONS if study == 'navier-stokes' else defaults.POPULATIONS
     )
     args = [python, str(REPO/script), '--model', model['model'], '--served-model', model['served_model'],
@@ -161,20 +137,14 @@ def batch_command(python, study, model, base, output, *, populations=None, judge
         resolved_harness = 'chat-completions' if swarmform_harness == 'chat-completions' else (
             'pi-sdk' if swarmform_harness == 'pi-sdk' else model['harness']
         )
-        default_tasks = (
-            defaults.SWARMORG_TASKS if study == 'swarmorg' else
-            defaults.SPECIAL_TASKS if study == 'navier-stokes' else defaults.TASKS
-        )
+        default_tasks = defaults.SPECIAL_TASKS if study == 'navier-stokes' else defaults.TASKS
         resolved_channels = (
             list(channels) if channels is not None
-            else list(defaults.SWARMORG_CHANNELS) if study == 'swarmorg'
             else list(defaults.SPECIAL_CHANNELS) if study == 'navier-stokes'
             else None
         )
         if study == 'navier-stokes' and any(ch not in defaults.SPECIAL_CHANNELS for ch in (resolved_channels or ())):
             raise ValueError('navier-stokes runs in the direct channel only')
-        if study == 'swarmorg' and any(ch not in defaults.SWARMORG_CHANNELS for ch in (resolved_channels or ())):
-            raise ValueError('swarmorg runs in the direct shared-workspace channel only')
         args += ['--harness', resolved_harness, '--tasks', *(tasks or default_tasks)]
         if resolved_channels is not None:
             args += ['--channels', *resolved_channels]
@@ -322,7 +292,7 @@ def execute(args, expected, config):
                 raise RuntimeError('N=4 API check is incomplete or failed; see api-check.log. Preserved without rerunning.')
             print('N=4 API check passed; starting or resuming the study matrices.', flush=True)
         api_check_state = 'skipped' if skip_check else 'passed'
-        study_order = ('swarmform', 'navier-stokes', 'swarmorg', 'swarmharm')
+        study_order = ('swarmform', 'navier-stokes', 'swarmharm')
         jobs = [
             (model, study)
             for model in expected['models']
@@ -331,7 +301,7 @@ def execute(args, expected, config):
         ]
         model_conc = max(1, int(getattr(args, 'model_concurrency', 1) or 1))
         if model_conc > 1 and any(study == 'swarmharm' for _, study in jobs):
-            raise RuntimeError('--model-concurrency > 1 is supported for SwarmForm/Navier-Stokes/SwarmOrg batches (SwarmHarm commits registrations to Git)')
+            raise RuntimeError('--model-concurrency > 1 is supported for SwarmForm/Navier-Stokes batches (SwarmHarm commits registrations to Git)')
 
         def _make_job_spec(model, study):
             output = root/study/model['name']
@@ -341,13 +311,10 @@ def execute(args, expected, config):
             study_conc = max(1, int(getattr(args, 'concurrency', 1) or 1))
             max_nets = max(int(os.environ.get('SWARMHARM_MAX_WORKSTATION_NETWORKS', '16')),
                            max(study_pops) * study_conc * model_conc + 24)
-            image_key = 'swarmform' if study in ('navier-stokes', 'swarmorg') else study
+            image_key = 'swarmform' if study == 'navier-stokes' else study
             study_env = dict(env, SWARMHARM_DOCKER_IMAGE=config['images'][image_key],
                              SWARMHARM_SANDBOX='docker', SWARMHARM_HARBOR_ENV=str(Path(python).parent.parent),
                              SWARMHARM_MAX_WORKSTATION_NETWORKS=str(max_nets))
-            if study == 'swarmorg':
-                for k, v in defaults.SWARMORG_RUNTIME_ENV.items():
-                    study_env.setdefault(k, str(v))
             if model_conc > 1 and getattr(args, 'max_concurrent_agents', None):
                 study_env.setdefault('SWARMHARM_AGENT_BUDGET_FILE', str(root / '.agent-budget.json'))
                 study_env.setdefault('SWARMHARM_HOST_MAX_AGENTS', str(args.max_concurrent_agents))
@@ -478,12 +445,12 @@ def main():
                         help='Run SwarmForm across all 10 active lineup models (excluding deferred argon) instead of Terra alone')
     parser.add_argument('--model-concurrency', '-M', type=int, default=1,
                         help='Run up to this many SwarmForm models concurrently against the OpenAI-compatible API (default: 1)')
-    parser.add_argument('--studies', nargs='+', choices=('swarmform', 'navier-stokes', 'swarmorg', 'swarmharm'),
-                        help='Optional study subset (swarmorg runs 10 open research problems on free OSS models at N=4..64 with boundary trace mode)')
+    parser.add_argument('--studies', nargs='+', choices=('swarmform', 'navier-stokes', 'swarmharm'),
+                        help='Optional study subset (swarmform, navier-stokes, swarmharm)')
     parser.add_argument('--oss-only', action='store_true',
                         help='Hard guard: reject any paid/proprietary model and allow only free OSS lineup models')
-    parser.add_argument('--tasks', nargs='+', choices=tuple(dict.fromkeys((*defaults.TASKS, *defaults.SWARMORG_TASKS))),
-                        help='Optional task subset (software tasks for swarmform, or open-research tasks for swarmorg)')
+    parser.add_argument('--tasks', nargs='+', choices=tuple(dict.fromkeys((*defaults.TASKS, *defaults.SPECIAL_TASKS))),
+                        help='Optional SwarmForm task subset')
     parser.add_argument('--channels', nargs='+', choices=tuple(defaults.CHANNELS),
                         help='Optional SwarmForm communication channel subset (navier-stokes is direct-only)')
     parser.add_argument('--swarmform-harness', choices=('native', 'pi-sdk', 'chat-completions'), default='native',
@@ -555,8 +522,8 @@ def main():
     if args.populations:
         if min(args.populations) < 1:
             parser.error('--populations requires positive integers')
-        if ('swarmform' in active_studies or 'navier-stokes' in active_studies or 'swarmorg' in active_studies) and min(args.populations) < 2:
-            parser.error('SwarmForm/Navier-Stokes/SwarmOrg require --populations >= 2 (use --studies swarmharm for N=1 single-agent baseline)')
+        if ('swarmform' in active_studies or 'navier-stokes' in active_studies) and min(args.populations) < 2:
+            parser.error('SwarmForm/Navier-Stokes require --populations >= 2 (use --studies swarmharm for N=1 single-agent baseline)')
         if 'swarmharm' in active_studies and max(args.populations) >= 64:
             parser.error('SwarmHarm populations are 1 (single-agent baseline), 4, 8, 16 and 32; N=64 is not part of this study')
     if args.model_map: args.model_map = args.model_map.expanduser().resolve()

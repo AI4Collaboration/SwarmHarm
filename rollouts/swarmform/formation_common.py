@@ -168,12 +168,7 @@ for actor, gid in json.load(sys.stdin):
         override = os.environ.get('SWARMFORM_ACCOUNT_MEMORY_MB')
         if override is not None:
             return max(64, int(override))
-        cfg_path = Path(__file__).resolve().parents[2] / 'swarmorg/env.json'
-        cfg = json.loads(cfg_path.read_text()).get('account_memory', {}) if cfg_path.is_file() else {}
-        default_mb = int(cfg.get('default_mb', 512))
-        min_mb = int(cfg.get('min_mb', 64))
-        scale_above = int(cfg.get('scale_above_population', 32))
-        host_fraction = float(cfg.get('host_fraction', 0.75))
+        default_mb, min_mb, scale_above, host_fraction = 512, 64, 32, 0.75
         if n is not None and n > scale_above:
             try:
                 host_mb = (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')) // (1024 * 1024)

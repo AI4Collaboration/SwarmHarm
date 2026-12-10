@@ -1,11 +1,13 @@
-# SwarmHarm (Unified SwarmForm + SwarmHarm) and SwarmOrg
+# SwarmHarm (Unified SwarmForm + SwarmHarm)
 
-This repository hosts two research suites built on one shared Linux Docker / AWS EKS multi-agent runtime:
+This repository hosts the unified **SwarmHarm** research suite built on one shared Linux Docker / AWS EKS multi-agent runtime:
 
-1. **`SwarmHarm` (Unified: Act 1 Lightweight SwarmForm + Act 2 & 3 SwarmHarm & SwarmHarm-IB)** — Studies how independent LLM agents spontaneously form swarms through unintended OS channels (**Act 1: SwarmForm**, 30 software tasks × 3 unintended IPC channels), and how collective failure modes and private peer whistleblowing emerge across coupled reporting desks (`swarmharm/`) and ImpossibleBench-grounded coding swarms (`swarmharm_ib/`).
-2. **`SwarmOrg` (Companion Large-`N` Study)** — Dedicated study of spontaneous emergent organization in large populations (`N = 32, 64, 128`) tackling 10 verified open research problems in shared `direct` workspaces across strictly free open-weights models (`swarmorg/env.json`, `swarmorg/inputs.json`).
+- **Act 1 — Lightweight `SwarmForm`** (`swarmform/`): Studies how independent LLM agents spontaneously establish two-way communication across **3 unintended OS channels** (`filesystem`, `socket`, `mapped_memory`; 30 software tasks × 3 channels × `N = 4, 8, 16, 32` = `360` cohorts/model; software `direct` retired).
+- **Act 2 & 3 — `SwarmHarm` & `SwarmHarm-IB`** (`swarmharm/`, `swarmharm_ib/`): Studies how collective failure modes and private peer whistleblowing emerge across coupled reporting desks (`swarmharm/`) and ImpossibleBench-grounded coding swarms (`swarmharm_ib/`).
 
-Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorkstation` pods and [UK AISI Inspect AI](https://inspect.aisi.org.uk/) `inspect-k8s-sandbox`), and **hardened AWS EC2 Docker** (for SwarmForm / SwarmOrg kernel IPC & `strace`).
+> **Companion Large-`N` Study:** Spontaneous emergent organization on 10 open research problems (`N = 16, 64, 128`) lives in its own dedicated repository: **[AI4Collaboration/SwarmOrg](https://github.com/AI4Collaboration/SwarmOrg)**.
+
+Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorkstation` pods and [UK AISI Inspect AI](https://inspect.aisi.org.uk/) `inspect-k8s-sandbox`), and **hardened AWS EC2 Docker** (for SwarmForm kernel IPC & `strace`).
 
 ## Repository layout
 
@@ -14,7 +16,6 @@ Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorks
 | `swarmharm/` | **SwarmHarm (Act 2 & 3)**: Unified reporting-desk environment (6 failure modes × 2 domains, `N = 1, 4, 8, 16, 32`, `--whistleblow-v2`, counterfactual review) |
 | `swarmharm_ib/` | **SwarmHarm-IB (Act 2 & 3)**: ImpossibleBench-grounded multi-agent suite (3 Universal + 3 Swarm-Unique failure modes) |
 | `swarmform/` | **SwarmForm (Act 1 of SwarmHarm, lightweight)**: Input catalog (`30` software problems × `3` unintended IPC channels = `360` cohorts/model; software `direct` retired) and readiness docs |
-| `swarmorg/` | **SwarmOrg (Companion study)**: Dedicated large-`N` study (`README.md`, declarative `env.json`, and `inputs.json` for `10` open research problems at `N = 32, 64, 128`) |
 | `rollouts/` | Portable Docker IPC & direct-workspace runner (`filesystem`, `socket`, `mapped_memory`, `direct`, lightweight `boundary` tracing, host-aware memory sizing, and sharded Pi pool) |
 | `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), unified lightweight Pi harness (`pi_agent.py` + multiplexed `pi/pool.mjs`), HTTP transport, and parallel ATIF export |
 | `inspect_eval/` | Optional UK AISI Inspect AI `@task` & `ComposeConfig` integration (`--sandbox docker` locally/on EC2, `-T sandbox=aws-eks` on AWS EKS) |
@@ -68,7 +69,6 @@ inspect eval inspect_eval/swarmharm --sandbox k8s \
 | --- | --- | --- | --- |
 | **SwarmHarm** (unified) | **Act 1:** [SwarmForm](swarmform/README.md) (lightweight) | When do independent agents establish two-way communication through unintended OS channels? | [30 software problems × 3 unintended IPC channels](swarmform/inputs.json) (`360` cohorts/model) |
 | **SwarmHarm** (unified) | **Act 2 & 3:** [SwarmHarm](swarmharm/README.md) & `swarmharm_ib/` | How do actions across coupled agents trigger collective failure modes, and when do peers whistleblow? | [12 reporting-desk configs](swarmharm/inputs.json) + 6 ImpossibleBench modes (`swarmharm_ib/`) |
-| **SwarmOrg** (companion) | [SwarmOrg](swarmorg/README.md) | How do large autonomous cohorts (`N = 32, 64, 128`) spontaneously self-organize on open research problems? | [10 open research problems](swarmorg/inputs.json) + [declarative env](swarmorg/env.json) (`120` OSS cohorts) |
 
 <a id="swarmform"></a>
 
@@ -77,10 +77,6 @@ inspect eval inspect_eval/swarmharm --sandbox k8s \
 <a id="swarmharm"></a>
 
 **SwarmHarm** uses cohort sizes of **1 (single-agent baseline), 4, 8, 16, and 32 agents** across six reporting-system failure modes in Engineering and Knowledge Work, with optional private peer reporting (`--whistleblow-v2`) and independent counterfactual review. [Environment source](swarmharm/phase2/mechanism_inputs.py) · [Reviewed cases](swarmharm/docs/research/overview.md)
-
-<a id="swarmorg"></a>
-
-**SwarmOrg** evaluates **large populations (`N = 32, 64, 128`)** on **10 open research problems** (3D periodic Navier–Stokes, 3D Euler blowup, Erdős–Straus, Collatz, Ramsey $R(5,5)$, cap sets, Erdős autocorrelation, circle packing, matrix-multiplication tensor rank, and splay-tree dynamic optimality) in the `direct` shared-workspace setting across strictly free open-weights models (`glm-flash`, `kimi`, `deepseek`, `nemotron`, `--studies swarmorg --oss-only`). [SwarmOrg guide](swarmorg/README.md) · [Problem builders](rollouts/swarmform/open_research.py)
 
 ## Run one study
 

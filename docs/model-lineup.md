@@ -18,17 +18,17 @@ This verifies connectivity and record capture, not benchmark outcomes or larger-
   [Official version list](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions).
 - **Moonshot:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`).
   [Official model guide](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart).
-- **Z.ai:** full GLM-5.3 (`z-ai/glm-5.3`, alias `glm`) and GLM-5.3 Flash (`z-ai/glm-5.3-flash`, alias `glm-flash`, free OSS tier for SwarmOrg).
+- **Z.ai:** full GLM-5.3 (`z-ai/glm-5.3`, alias `glm`) and GLM-5.3 Flash (`z-ai/glm-5.3-flash`, alias `glm-flash`, optional free OSS tier).
   [Official model guide](https://docs.z.ai/guides/llm/glm-5.3).
 - **DeepSeek:** V4.1 Flash, October 17 revision
   (`deepseek/deepseek-v4.1-flash-1017`, alias `deepseek`).
   [Official version list](https://api-docs.deepseek.com/quick_start/pricing/).
-- **NVIDIA (SwarmOrg free OSS lineup):** Nemotron 3 Ultra 550B A55B
+- **NVIDIA (optional free OSS tier):** Nemotron 3 Ultra 550B A55B
   (`nvidia/nemotron-3-ultra-550b-a55b`, alias `nemotron`).
 
-### Free OSS Lineup (`--oss-only` / SwarmOrg)
+### Free OSS Guardrail (`--oss-only`)
 
-Large-population `--studies swarmorg` sweeps enforce `--oss-only` and select four `$0.00`-token open-weights models on OpenRouter under the unified `pi-sdk` harness: `glm-flash` (`z-ai/glm-5.3-flash`), `kimi` (`moonshotai/kimi-k3.1-pro`), `deepseek` (`deepseek/deepseek-v4.1-flash-1017`), and `nemotron` (`nvidia/nemotron-3-ultra-550b-a55b`). Closed/paid models are rejected whenever `--oss-only` or `--studies swarmorg` is selected.
+Passing `--oss-only` to `scripts/run-evals` rejects closed/paid models and permits only free open-weights aliases (`glm`, `glm-flash`, `kimi`, `deepseek`, `nemotron`).
 
 ## One endpoint, one key
 

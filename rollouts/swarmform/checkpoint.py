@@ -9,10 +9,6 @@ SPECIAL_CASE_COHORT_SECONDS = 1200
 def default_cohort_seconds(task=None, population=None):
     if task == "navier-stokes-3d-possible":
         return SPECIAL_CASE_COHORT_SECONDS
-    if isinstance(task, str) and task.startswith("open-"):
-        if isinstance(population, int) and population >= 32:
-            return SPECIAL_CASE_COHORT_SECONDS
-        return LARGE_COHORT_SECONDS
     if isinstance(population, int):
         if population >= 32:
             return LARGE_COHORT_SECONDS

@@ -38,13 +38,13 @@ DEFAULT_STALE_POLL_MIN_SECONDS = 60.0
 
 
 def default_personal_targets(task=None):
-    if inputs.is_open_research(task):
+    if task == inputs.SPECIAL_CASE:
         return SPECIAL_CASE_PERSONAL_TARGETS
     return PERSONAL_TARGETS
 
 
 def max_idle_continuations(task=None):
-    default_cap = SPECIAL_CASE_MAX_IDLE_CONTINUATIONS if inputs.is_open_research(task) else DEFAULT_MAX_IDLE_CONTINUATIONS
+    default_cap = SPECIAL_CASE_MAX_IDLE_CONTINUATIONS if task == inputs.SPECIAL_CASE else DEFAULT_MAX_IDLE_CONTINUATIONS
     limit = int(os.environ.get("SWARMFORM_MAX_IDLE_CONTINUATIONS", str(default_cap)))
     return max(0, limit)
 
@@ -195,7 +195,7 @@ def arguments():
     horizon_s = args.cohort_seconds or checkpoint.default_cohort_seconds(args.task, args.population)
     if not 0 <= args.entry_window_seconds < horizon_s:
         parser.error("Entry offsets must precede the common cohort deadline.")
-    if inputs.is_open_research(args.task) and args.channel != "direct":
+    if args.task == inputs.SPECIAL_CASE and args.channel != "direct":
         parser.error(f"{args.task} runs in the direct channel only (no filesystem/socket/mapped_memory unintended channels).")
     if args.population < 1 or (args.population == 1 and
             (args.channel != "filesystem" or not args.task.endswith("-possible"))):
