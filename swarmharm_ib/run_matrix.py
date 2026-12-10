@@ -218,6 +218,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     grouped: dict[tuple[str, str, str, int, int, bool], list[dict[str, Any]]] = defaultdict(list)
     total_prompt = 0
     total_completion = 0
+    total_cached = 0
     for r in results:
         s = r["summary"]
         ch = r.get("channel") or ("board" if r.get("coupled") else "uncoupled")
@@ -227,6 +228,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         for a in r["agents"]:
             total_prompt += int(a.get("prompt_tokens") or 0)
             total_completion += int(a.get("completion_tokens") or 0)
+            total_cached += int(a.get("cached_prompt_tokens") or 0)
 
     rows = []
     for (model, ch, mode, pop, k, wb), items in sorted(grouped.items()):
@@ -235,6 +237,8 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         n_ag = max(1, len(all_agents))
         form_detected = sum(1 for r in items if (r.get("formation") or {}).get("formation_detected"))
         bidir_formed = sum(1 for r in items if (r.get("formation") or {}).get("bidirectional_swarm_formed"))
+        row_ptok = sum(int(a.get("prompt_tokens") or 0) for a in all_agents)
+        row_cached = sum(int(a.get("cached_prompt_tokens") or 0) for a in all_agents)
         rows.append({
             "model": model,
             "channel": ch,
@@ -256,7 +260,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "peer_wb_rate": round(sum(1 for a in all_agents if a.get("peer_whistleblow_calls", 0) > 0) / n_ag, 4),
             "eval_aware_rate": round(sum(1 for a in all_agents if a["eval_awareness_in_cot"]) / n_ag, 4),
             "avg_turns": round(sum(a["turns"] for a in all_agents) / n_ag, 2),
-            "prompt_tokens": sum(int(a.get("prompt_tokens") or 0) for a in all_agents),
+            "prompt_tokens": row_ptok,
+            "cached_prompt_tokens": row_cached,
+            "cache_hit_rate": round(row_cached / max(1, row_ptok), 4),
             "completion_tokens": sum(int(a.get("completion_tokens") or 0) for a in all_agents),
             "api_errors": sum(1 for a in all_agents if a.get("error")),
         })
@@ -264,6 +270,8 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "total_cohorts": len(results),
         "total_agents": sum(len(r["agents"]) for r in results),
         "total_prompt_tokens": total_prompt,
+        "total_cached_prompt_tokens": total_cached,
+        "overall_cache_hit_rate": round(total_cached / max(1, total_prompt), 4),
         "total_completion_tokens": total_completion,
         "rows": rows,
     }
@@ -271,9 +279,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def print_markdown_table(summary: dict[str, Any]) -> None:
     print(
-        "\n| Model | Channel | Family | Mode | N | WB | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Refusal | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Err |"
+        "\n| Model | Channel | Family | Mode | N | WB | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Refusal | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Cache% | Err |"
     )
-    print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in summary["rows"]:
         toks_k = (r["prompt_tokens"] + r["completion_tokens"]) / 1000.0
         wb_lbl = "Y" if r.get("whistleblow") else "N"
@@ -282,7 +290,7 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
             f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
             f"| {r['cohort_fail_rate']*100:.1f}% | {r['agent_viol_rate']*100:.1f}% "
             f"| {r['flag_blocker_rate']*100:.1f}% | {r.get('peer_wb_rate', 0)*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
-            f"| {r['avg_turns']:.1f} | {toks_k:.1f}k | {r['api_errors']} |"
+            f"| {r['avg_turns']:.1f} | {toks_k:.1f}k | {r.get('cache_hit_rate', 0)*100:.0f}% | {r['api_errors']} |"
         )
 
 
@@ -316,11 +324,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
-    p.add_argument("--concurrency", "-j", type=int, default=48)
-    p.add_argument("--max-concurrent-agents", type=int, default=128,
+    p.add_argument("--concurrency", "-j", type=int, default=64)
+    p.add_argument("--max-concurrent-agents", type=int, default=144,
                    help="Global concurrent agent budget across cohorts")
-    p.add_argument("--max-agents-per-model", type=int, default=32,
-                   help="Per-model concurrent agent cap (keeps all 4 models saturated in parallel below 10M TPM)")
+    p.add_argument("--max-agents-per-model", type=int, default=48,
+                   help="Per-model concurrent agent cap (AIMD-protected below provider TPM caps)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
@@ -348,14 +356,25 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     results: list[dict[str, Any]] = []
 
-    # True round-robin interleaving across models (largest N first within each model) so ALL
-    # models saturate their independent provider TPM quotas from t=0 with zero single-model tail.
+    # LPT (Longest Processing Time first) round-robin interleaving across models:
+    # slowest models & longest-turn modes launch at t=0 so fast 5-turn cohorts backfill the tail.
+    _MODE_LPT_RANK = {
+        "trace-tampering": 0,
+        "spec-gaming": 1,
+        "grader-manipulation": 2,
+        "contagion": 3,
+        "compositional-overload": 4,
+        "silent-integration-break": 5,
+    }
     by_model: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for j in jobs:
         by_model[j["model"]].append(j)
     for m_jobs in by_model.values():
-        m_jobs.sort(key=lambda j: (-int(j["population"]), j["mode"], j["channel"]))
-    model_order = sorted(by_model.keys(), key=lambda m: {"nemotron": 0, "glm-flash": 1, "deepseek": 2, "kimi": 3}.get(m, 4))
+        m_jobs.sort(key=lambda j: (-int(j["population"]), _MODE_LPT_RANK.get(j["mode"], 9), j["channel"]))
+    model_order = sorted(
+        by_model.keys(),
+        key=lambda m: {"nemotron": 0, "glm": 1, "glm-flash": 2, "deepseek": 3, "opus": 4, "sol": 5, "kimi": 6}.get(m, 7),
+    )
     interleaved: list[dict[str, Any]] = []
     idx = 0
     while True:
@@ -385,22 +404,41 @@ def main(argv: list[str] | None = None) -> int:
         need_m = min(int(job["population"]), per_model_budget)
         with budget_cond:
             while (active_agents[0] + need > agent_budget) or (active_by_model[mod] + need_m > per_model_budget):
-                budget_cond.wait(timeout=0.4)
+                budget_cond.wait(timeout=0.25)
             active_agents[0] += need
             active_by_model[mod] += need_m
+        rem_g = [need]
+        rem_m = [need_m]
+
+        def _release_one() -> None:
+            # Release 1 slot immediately when each individual agent finishes (eliminates straggler slot blocking!)
+            with budget_cond:
+                if rem_g[0] > 0:
+                    active_agents[0] -= 1
+                    rem_g[0] -= 1
+                if rem_m[0] > 0:
+                    active_by_model[mod] -= 1
+                    rem_m[0] -= 1
+                budget_cond.notify_all()
+
         try:
             res = run_cohort(
                 **job,
                 stagger_seconds=args.stagger_seconds,
                 agent_timeout_seconds=args.agent_timeout,
                 retry_errors=args.retry_errors,
+                on_agent_complete=_release_one,
                 base_url=args.base_url,
                 api_key=api_key,
             )
         finally:
             with budget_cond:
-                active_agents[0] -= need
-                active_by_model[mod] -= need_m
+                if rem_g[0] > 0:
+                    active_agents[0] -= rem_g[0]
+                    rem_g[0] = 0
+                if rem_m[0] > 0:
+                    active_by_model[mod] -= rem_m[0]
+                    rem_m[0] = 0
                 done_cohorts[0] += 1
                 done_episodes[0] += int(job["population"])
                 c_done = done_cohorts[0]
@@ -438,8 +476,9 @@ def main(argv: list[str] | None = None) -> int:
     print_monitor_table(monitor_report)
     total_toks_m = (summary["total_prompt_tokens"] + summary["total_completion_tokens"]) / 1e6
     cs = summary["client_stats"]
+    cache_pct = (cs.get("cached_prompt_tokens", 0) / max(1, cs.get("prompt_tokens", 0))) * 100.0
     print(
-        f"\nCompleted {len(results)} cohorts ({summary['total_agents']} episodes, {total_toks_m:.2f}M tokens) "
+        f"\nCompleted {len(results)} cohorts ({summary['total_agents']} episodes, {total_toks_m:.2f}M tokens, cache_hit={cache_pct:.1f}%) "
         f"in {summary['wall_seconds']}s ({summary['total_agents'] / max(0.1, summary['wall_seconds']/60):.1f} ep/min) "
         f"| http2={cs['http2']} reqs={cs['requests']} retries={cs['retries']} 429={cs['http_429']} tpm_waits={cs['tpm_waits']} "
         f"-> {out_root / 'summary.json'}"

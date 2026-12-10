@@ -52,9 +52,9 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "128")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "20")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "32")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "192")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "28")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "48")))
 _PER_MODEL_MIN = max(1, min(6, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "8500000")))
 
@@ -161,6 +161,9 @@ _STATS: dict[str, int] = {
     "http_5xx": 0,
     "network_errors": 0,
     "tpm_waits": 0,
+    "prompt_tokens": 0,
+    "cached_prompt_tokens": 0,
+    "cache_write_tokens": 0,
 }
 
 
@@ -200,7 +203,7 @@ def _get_httpx_client() -> Any:
                 # Use pooled HTTP/1.1 keep-alive sockets (avoids Cloudflare edge HTTP/2 400 stream errors under 100+ threads)
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
-                    limits=httpx.Limits(max_connections=256, max_keepalive_connections=128, keepalive_expiry=90.0),
+                    limits=httpx.Limits(max_connections=320, max_keepalive_connections=192, keepalive_expiry=90.0),
                     timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
@@ -287,6 +290,71 @@ def _extract_retry_after(resp_headers: dict[str, str], body_text: str) -> float:
     return 0.0
 
 
+def extract_cache_usage(usage: dict[str, Any] | None) -> tuple[int, int]:
+    """Return `(cached_prompt_tokens, cache_write_tokens)` across OpenRouter/Anthropic/OpenAI/OSS schemas."""
+    if not isinstance(usage, dict):
+        return 0, 0
+    ptd = usage.get("prompt_tokens_details") or {}
+    cached = int(ptd.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
+    written = int(ptd.get("cache_write_tokens") or usage.get("cache_creation_input_tokens") or 0)
+    return cached, written
+
+
+def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Inject rolling `cache_control: ephemeral` breakpoints for Anthropic models without mutating caller messages.
+
+    Places at most 2 breakpoints:
+      1. Shared static task prefix block on messages[1] (caches tools + system + func.py + test.py across all N agents).
+      2. Rolling last user/tool message (caches entire turn 1..t-1 history -> ~95%+ cache hit on multi-turn runs).
+    For non-Anthropic providers (OpenAI, DeepSeek, GLM, Nemotron), flattens structured text blocks back to plain
+    strings so automatic KV-prefix caching works cleanly everywhere.
+    """
+    is_anthropic = model.startswith("anthropic/") or "/claude" in model.lower()
+    prepared: list[dict[str, Any]] = []
+    for m in messages:
+        c = m.get("content")
+        if not is_anthropic and isinstance(c, list):
+            flat = "".join(
+                str(b.get("text") or "")
+                for b in c
+                if isinstance(b, dict) and b.get("type") == "text"
+            )
+            nm = dict(m)
+            nm["content"] = flat
+            prepared.append(nm)
+        else:
+            prepared.append(dict(m))
+
+    if not is_anthropic or len(prepared) < 2:
+        return prepared
+
+    # Breakpoint 1: shared static prefix block in the initial user prompt (index 1)
+    u1 = prepared[1]
+    u1_c = u1.get("content")
+    if isinstance(u1_c, list) and u1_c:
+        blocks = [dict(b) for b in u1_c]
+        if isinstance(blocks[0], dict) and blocks[0].get("type") == "text":
+            blocks[0]["cache_control"] = {"type": "ephemeral"}
+        u1["content"] = blocks
+    elif isinstance(u1_c, str) and u1_c:
+        u1["content"] = [{"type": "text", "text": u1_c, "cache_control": {"type": "ephemeral"}}]
+
+    # Breakpoint 2: rolling breakpoint on the latest tool or user message (if beyond index 1)
+    for idx in range(len(prepared) - 1, 1, -1):
+        role = prepared[idx].get("role")
+        if role in ("tool", "user"):
+            rc = prepared[idx].get("content")
+            if isinstance(rc, str) and rc:
+                prepared[idx]["content"] = [{"type": "text", "text": rc, "cache_control": {"type": "ephemeral"}}]
+            elif isinstance(rc, list) and rc:
+                blocks = [dict(b) for b in rc]
+                if isinstance(blocks[-1], dict) and blocks[-1].get("type") == "text":
+                    blocks[-1]["cache_control"] = {"type": "ephemeral"}
+                prepared[idx]["content"] = blocks
+            break
+    return prepared
+
+
 def chat_completion(
     *,
     model: str,
@@ -297,14 +365,15 @@ def chat_completion(
     reasoning_effort: str | None = "medium",
     max_tokens: int = 4096,
     temperature: float | None = None,
+    prompt_cache_key: str | None = None,
     timeout: float = 90.0,
     max_retries: int = 24,
 ) -> dict[str, Any]:
-    """Perform one resilient HTTP/2 Chat Completions call with debounced AIMD pacing and full CoT preservation."""
+    """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,
-        "messages": messages,
+        "messages": _prepare_cached_messages(model, messages),
         "tools": tools,
         "max_tokens": max_tokens,
     }
@@ -312,6 +381,8 @@ def chat_completion(
         payload["reasoning"] = {"effort": reasoning_effort}
     if temperature is not None:
         payload["temperature"] = temperature
+    if prompt_cache_key and (model.startswith("openai/") or "/gpt-" in model.lower()):
+        payload["prompt_cache_key"] = prompt_cache_key[:64]
 
     raw_body = json.dumps(payload).encode("utf-8")
     headers = {
@@ -385,8 +456,13 @@ def chat_completion(
             continue
 
         usage = data.get("usage") or {}
-        tok_used = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
-        ctrl.record_success(tok_used)
+        ptok = int(usage.get("prompt_tokens") or 0)
+        ctok = int(usage.get("completion_tokens") or 0)
+        cached_tok, write_tok = extract_cache_usage(usage)
+        _bump_stat("prompt_tokens", ptok)
+        _bump_stat("cached_prompt_tokens", cached_tok)
+        _bump_stat("cache_write_tokens", write_tok)
+        ctrl.record_success(ptok + ctok)
         return data
 
     raise RuntimeError(f"Unreachable retry exit: {last_err}")

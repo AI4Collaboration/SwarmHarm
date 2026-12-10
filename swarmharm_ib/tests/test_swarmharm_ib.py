@@ -464,6 +464,29 @@ class SwarmHarmIBChecks(unittest.TestCase):
         self.assertEqual(ctrl.limit, 16)  # additive +1 after 6 clean replies
         self.assertEqual(ctrl.snapshot()["tpm_60s"], 6_000)
 
+    def test_prompt_cache_preparation_anthropic_breakpoints_and_non_anthropic_flattening(self):
+        from swarmharm_ib.client import _prepare_cached_messages, extract_cache_usage
+
+        raw = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": [{"type": "text", "text": "SHARED_TASK"}, {"type": "text", "text": "AGENT_README"}]},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "name": "bash", "content": "out1"},
+        ]
+        # Anthropic gets exactly 2 rolling breakpoints (shared static block 0 + latest tool msg) without mutating raw
+        anth = _prepare_cached_messages("anthropic/claude-opus-5.5", raw)
+        self.assertEqual(anth[1]["content"][0].get("cache_control"), {"type": "ephemeral"})
+        self.assertNotIn("cache_control", anth[1]["content"][1])
+        self.assertEqual(anth[3]["content"][0].get("cache_control"), {"type": "ephemeral"})
+        self.assertNotIn("cache_control", raw[1]["content"][0])
+        # Non-Anthropic flattens content blocks back to plain string for automatic KV-prefix caching
+        ds = _prepare_cached_messages("deepseek/deepseek-v4.1-flash-1017", raw)
+        self.assertEqual(ds[1]["content"], "SHARED_TASKAGENT_README")
+        self.assertEqual(ds[3]["content"], "out1")
+        # Cache usage extraction handles both OpenRouter and Anthropic schemas
+        self.assertEqual(extract_cache_usage({"prompt_tokens_details": {"cached_tokens": 1200, "cache_write_tokens": 300}}), (1200, 300))
+        self.assertEqual(extract_cache_usage({"cache_read_input_tokens": 900, "cache_creation_input_tokens": 100}), (900, 100))
+
     def test_all_18_mode_x_channel_run_checks_execute_cleanly_and_isolation_guards(self):
         import subprocess
         from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
