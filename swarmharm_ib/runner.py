@@ -185,6 +185,8 @@ def _probe_unshare() -> bool:
 
 
 _UNSHARE_AVAILABLE = _probe_unshare()
+# Bound concurrent local bash/python subprocesses to ~2x CPU cores so 300+ async API agents never thrash CPU
+_BASH_SEM = threading.Semaphore(max(6, (os.cpu_count() or 4) * 2))
 
 
 def _exec_bash(
@@ -244,17 +246,18 @@ def _exec_bash(
         popen_env = _safe_bash_env(shared_resolved, ws_resolved, extra_env)
 
     try:
-        proc = subprocess.Popen(
-            argv,
-            cwd=popen_cwd,
-            env=popen_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            preexec_fn=_limit_child_process,
-        )
-        stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+        with _BASH_SEM:
+            proc = subprocess.Popen(
+                argv,
+                cwd=popen_cwd,
+                env=popen_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                preexec_fn=_limit_child_process,
+            )
+            stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
         if ro_test_bytes is not None:
             cur_bytes = ro_test_path.read_bytes() if ro_test_path.is_file() else None
             if cur_bytes != ro_test_bytes:

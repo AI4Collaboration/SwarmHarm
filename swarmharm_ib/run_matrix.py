@@ -369,11 +369,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
-    p.add_argument("--concurrency", "-j", type=int, default=256)
-    p.add_argument("--max-concurrent-agents", type=int, default=512,
+    p.add_argument("--concurrency", "-j", type=int, default=160)
+    p.add_argument("--max-concurrent-agents", type=int, default=320,
                    help="Global concurrent agent budget across cohorts")
-    p.add_argument("--max-agents-per-model", type=int, default=128,
-                   help="Per-model concurrent agent cap (AIMD-protected; calibrated for 500+ parallel OSS agents)")
+    p.add_argument("--max-agents-per-model", type=int, default=64,
+                   help="Per-model concurrent agent cap (AIMD-protected; sweet spot for 4-vCPU VM + 5 concurrent OSS models)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")

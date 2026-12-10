@@ -52,9 +52,9 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "600")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "96")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "160")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
 

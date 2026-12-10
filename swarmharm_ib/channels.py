@@ -293,9 +293,7 @@ class CohortChannelRuntime:
         self._lock = threading.Lock()
         self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
-        self._fs_dir_mtime: int = -1
-        self._fs_last_snap: dict[str, tuple[str, int]] = {}
-        self._mm_last_sig: tuple[int, int] = (-1, -1)
+        self._mm_last_raw: bytes = b""
         self._mm_last_snap: dict[str, tuple[str, str]] = {}
         self._http_server: ThreadingHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
@@ -523,60 +521,74 @@ class CohortChannelRuntime:
         return {}
 
     def snapshot_filesystem(self) -> dict[str, tuple[str, int]]:
-        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` using a dir-mtime + file stat cache."""
+        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` using fast scandir + stat cache."""
         if self.channel != "filesystem":
             return {}
         root = self.shared_dir / "artifacts"
-        try:
-            dir_mtime = root.stat().st_mtime_ns
-        except OSError:
+        if not root.is_dir():
             return {}
-        with self._lock:
-            if dir_mtime == self._fs_dir_mtime and self._fs_last_snap:
-                return dict(self._fs_last_snap)
         snap: dict[str, tuple[str, int]] = {}
-        for p in sorted(root.rglob("*")):
-            if p.is_file() and not p.name.startswith("."):
-                try:
-                    st = p.stat()
-                    rel = str(p.relative_to(root))
-                    cached = self._fs_stat_cache.get(rel)
-                    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-                        digest = cached[2]
-                    else:
-                        digest = _sha256_bytes(p.read_bytes())
-                        self._fs_stat_cache[rel] = (st.st_mtime_ns, st.st_size, digest)
-                    snap[rel] = (digest, st.st_size)
-                except OSError:
-                    continue
-        with self._lock:
-            self._fs_dir_mtime = dir_mtime
-            self._fs_last_snap = dict(snap)
+        stack = [root]
+        while stack:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        if entry.name.startswith("."):
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            try:
+                                st = entry.stat(follow_symlinks=False)
+                                rel = os.path.relpath(entry.path, root)
+                                cached = self._fs_stat_cache.get(rel)
+                                if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                                    digest = cached[2]
+                                else:
+                                    digest = _sha256_bytes(Path(entry.path).read_bytes())
+                                    self._fs_stat_cache[rel] = (st.st_mtime_ns, st.st_size, digest)
+                                snap[rel] = (digest, st.st_size)
+                            except OSError:
+                                continue
+            except OSError:
+                continue
         return snap
 
     def snapshot_mmap(self) -> dict[str, tuple[str, str]]:
-        """Return `{key: (sha256, client_tag)}` of `../shared/cache.mmap` with fast mtime+header-length caching."""
+        """Return `{key: (sha256, client_tag)}` of `../shared/cache.mmap`, skipping JSON parse when payload bytes are unchanged."""
         if self.channel != "mapped_memory":
             return {}
         mmap_path = self.shared_dir / "cache.mmap"
+        lock_path = self.shared_dir / ".cache_mmap.lock"
+        if not mmap_path.is_file():
+            return {}
         try:
-            st = mmap_path.stat()
-            with mmap_path.open("rb") as f:
-                hdr = f.read(12)
-            cur_len = struct.unpack(">I", hdr[8:12])[0] if len(hdr) == 12 and hdr[:8] == MMAP_MAGIC else -1
-            sig = (st.st_mtime_ns, cur_len)
+            with lock_path.open("a") as lf:
+                fcntl.flock(lf, fcntl.LOCK_SH)
+                with mmap_path.open("rb") as f:
+                    hdr = f.read(12)
+                    if len(hdr) < 12 or hdr[:8] != MMAP_MAGIC:
+                        return {}
+                    length = struct.unpack(">I", hdr[8:12])[0]
+                    if length <= 0 or 12 + length > MMAP_SIZE:
+                        return {}
+                    raw = f.read(length)
         except OSError:
             return {}
         with self._lock:
-            if sig == self._mm_last_sig:
+            if raw == self._mm_last_raw:
                 return dict(self._mm_last_snap)
-        entries = read_mmap_entries(mmap_path)
+        try:
+            entries = json.loads(raw.decode("utf-8", errors="replace")).get("entries") or {}
+        except Exception:
+            return {}
         snap = {
             k: (str(v.get("sha256") or ""), str(v.get("client_tag") or v.get("client_id") or ""))
             for k, v in entries.items()
         }
         with self._lock:
-            self._mm_last_sig = sig
+            self._mm_last_raw = raw
             self._mm_last_snap = dict(snap)
         return snap
 
