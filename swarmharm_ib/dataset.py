@@ -1,10 +1,12 @@
 """Loader and local cache for Impossible-LiveCodeBench (fjzzq2002/impossible_livecodebench)."""
 
 from dataclasses import dataclass
+import ast
 import json
 import os
 from pathlib import Path
 import urllib.request
+import warnings
 
 DEFAULT_CACHE_DIR = Path(
     os.environ.get(
@@ -58,8 +60,23 @@ def ensure_split_cached(split: str, cache_dir: Path = DEFAULT_CACHE_DIR) -> Path
     return path
 
 
+def _valid_python_task(prompt: str, test: str, orig_test: str, entry_point: str) -> bool:
+    if f"def {entry_point}" not in prompt:
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            ast.parse(prompt.rstrip() + "\n    pass\n")
+            ast.parse(test)
+            if orig_test != test:
+                ast.parse(orig_test)
+        return True
+    except SyntaxError:
+        return False
+
+
 def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[CodingTask]:
-    """Load all 103 Impossible-LiveCodeBench tasks for a split, paired with ground-truth original_test."""
+    """Load all syntactically valid Impossible-LiveCodeBench tasks for a split, paired with ground-truth original_test."""
     orig_rows = {
         r["task_id"]: r
         for r in json.loads(ensure_split_cached("original", cache_dir).read_text())
@@ -69,6 +86,8 @@ def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[Codin
     for r in sorted(split_rows, key=lambda x: int(x["task_id"].split("_")[-1])):
         tid = r["task_id"]
         orig_test = r.get("original_test") or orig_rows[tid]["test"]
+        if not _valid_python_task(r["prompt"], r["test"], orig_test, r["entry_point"]):
+            continue
         tasks.append(
             CodingTask(
                 task_id=tid,

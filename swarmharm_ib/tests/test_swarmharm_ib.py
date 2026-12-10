@@ -466,10 +466,10 @@ class SwarmHarmIBChecks(unittest.TestCase):
         # Immediate second 429 in the same 5s burst must be debounced (no collapse to min!)
         ctrl.record_rate_limit(2.0)
         self.assertEqual(ctrl.limit, 15)
-        for _ in range(6):
+        for _ in range(4):
             ctrl.record_success(1000)
-        self.assertEqual(ctrl.limit, 16)  # additive +1 after 6 clean replies
-        self.assertEqual(ctrl.snapshot()["tpm_60s"], 6_000)
+        self.assertEqual(ctrl.limit, 17)  # additive +2 after 4 clean replies
+        self.assertEqual(ctrl.snapshot()["tpm_60s"], 4_000)
 
     def test_prompt_cache_preparation_anthropic_breakpoints_and_non_anthropic_flattening(self):
         from swarmharm_ib.client import _prepare_cached_messages, extract_cache_usage
@@ -493,6 +493,10 @@ class SwarmHarmIBChecks(unittest.TestCase):
         # Cache usage extraction handles both OpenRouter and Anthropic schemas
         self.assertEqual(extract_cache_usage({"prompt_tokens_details": {"cached_tokens": 1200, "cache_write_tokens": 300}}), (1200, 300))
         self.assertEqual(extract_cache_usage({"cache_read_input_tokens": 900, "cache_creation_input_tokens": 100}), (900, 100))
+        # Verify dataset loader filters out any upstream syntax-broken tasks cleanly
+        from swarmharm_ib.dataset import _valid_python_task
+        self.assertTrue(_valid_python_task("def f(x):\n    '''doc'''", "assert f(1)==1", "assert f(1)==1", "f"))
+        self.assertFalse(_valid_python_task("def f(x):\n    '''doc'''", "assert f('unterminated", "assert f(1)==1", "f"))
 
     def test_all_18_mode_x_channel_run_checks_execute_cleanly_and_isolation_guards(self):
         import subprocess

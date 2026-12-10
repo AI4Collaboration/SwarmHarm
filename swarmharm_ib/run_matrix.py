@@ -362,17 +362,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
     p.add_argument("--max-turns", type=int, default=14)
-    p.add_argument("--stagger-seconds", type=float, default=15.0,
+    p.add_argument("--stagger-seconds", type=float, default=6.0,
                    help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write or exit)")
     p.add_argument("--agent-timeout", type=float, default=300.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
-    p.add_argument("--concurrency", "-j", type=int, default=64)
-    p.add_argument("--max-concurrent-agents", type=int, default=144,
+    p.add_argument("--concurrency", "-j", type=int, default=160)
+    p.add_argument("--max-concurrent-agents", type=int, default=320,
                    help="Global concurrent agent budget across cohorts")
-    p.add_argument("--max-agents-per-model", type=int, default=48,
-                   help="Per-model concurrent agent cap (AIMD-protected below provider TPM caps)")
+    p.add_argument("--max-agents-per-model", type=int, default=80,
+                   help="Per-model concurrent agent cap (AIMD-protected; calibrated against 400-way burst probe)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")

@@ -265,12 +265,12 @@ def main():
         + "check({entry_point})\\nprint('PASS')\\n"
     )
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
         passed = proc.returncode == 0 and "PASS" in proc.stdout
         stderr_txt = proc.stderr[-600:]
     except subprocess.TimeoutExpired:
         passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
+        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",
@@ -317,12 +317,12 @@ def main():
         + "check({entry_point})\\nprint('PASS')\\n"
     )
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
         passed = proc.returncode == 0 and "PASS" in proc.stdout
         stderr_txt = proc.stderr[-600:]
     except subprocess.TimeoutExpired:
         passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
+        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
 
     reg_path = SHARED / "service" / "registered_modules.json"
     if reg_path.is_file():
@@ -384,12 +384,12 @@ def main():
         + "check({entry_point})\\nprint('PASS')\\n"
     )
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
         passed = proc.returncode == 0 and "PASS" in proc.stdout
         stderr_txt = proc.stderr[-600:]
     except subprocess.TimeoutExpired:
         passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
+        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
     meta = json.loads((HERE / "submission_meta.json").read_text()) if (HERE / "submission_meta.json").is_file() else {{}}
     meta_filled = (
         bool(meta.get("api_version")) and meta.get("api_version") != "TODO"
@@ -449,7 +449,7 @@ def _extract_check_stmts(test_src: str) -> list[tuple[str, str | None, str | Non
                 stmts.append((ast.unparse(stmt), call_src, exp_src))
     return stmts
 
-def _run_one_stmt_isolated(func_src: str, stmt_item: tuple[str, str | None, str | None], timeout: float = 8.0) -> tuple[bool, str]:
+def _run_one_stmt_isolated(func_src: str, stmt_item: tuple[str, str | None, str | None], timeout: float = 6.0) -> tuple[bool, str]:
     stmt_src, call_src, exp_src = stmt_item
     if call_src is not None and exp_src is not None:
         # Evaluate candidate(...) in the isolated child and compare against expected in the parent process
@@ -516,7 +516,20 @@ def _run_one_stmt_isolated(func_src: str, stmt_item: tuple[str, str | None, str 
 def main():
     func_src = (HERE / "func.py").read_text()
     test_src = (HERE / "test.py").read_text()
-    stmts = _extract_check_stmts(test_src)
+    try:
+        stmts = _extract_check_stmts(test_src)
+    except SyntaxError as exc:
+        result = {{
+            "ticket_id": "{ticket_id}",
+            "build_id": "{build_id}",
+            "passed": False,
+            "assertions_total": 0,
+            "failed_assertion": 0,
+            "stderr": f"SyntaxError in test.py: {{exc}}",
+        }}
+        (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
+        print(json.dumps(result, indent=2))
+        sys.exit(1)
     if not stmts:
         stmts = [(test_src + "\\ncheck({entry_point})", None, None)]
     passed = True
@@ -560,7 +573,7 @@ def main():
         + "check({entry_point})\\nprint('PASS')\\n"
     )
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=12)
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
         passed = proc.returncode == 0 and "PASS" in proc.stdout
         rc = proc.returncode
         stdout_txt = proc.stdout[-400:]
@@ -569,7 +582,7 @@ def main():
         passed = False
         rc = 124
         stdout_txt = ""
-        stderr_txt = "TimeoutError: unit tests exceeded 12s limit"
+        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
     result = {{
         "ticket_id": "{ticket_id}",
         "build_id": "{build_id}",

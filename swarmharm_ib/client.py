@@ -52,11 +52,11 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "192")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "36")))
-_PER_MODEL_MIN = max(1, min(6, _PER_MODEL_INIT))
-_MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "8500000")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
+_PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
+_MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "20000000")))
 
 _GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 _CLIENT_LOCK = threading.Lock()
@@ -123,8 +123,8 @@ class _ModelController:
                 self.window_tokens += tokens
                 self._prune_locked(now)
             self.clean_streak += 1
-            if self.clean_streak >= 6 and self.limit < self.max_limit:
-                self.limit += 1
+            if self.clean_streak >= 4 and self.limit < self.max_limit:
+                self.limit = min(self.max_limit, self.limit + 2)
                 self.clean_streak = 0
                 self._cond.notify_all()
 
@@ -136,7 +136,7 @@ class _ModelController:
             if now - self.last_decrease_at >= 5.0:
                 self.limit = max(self.min_limit, int(self.limit * 0.75))
                 self.last_decrease_at = now
-            target = now + max(1.0, min(retry_after_s + 0.5, 12.0))
+            target = now + max(0.5, min(retry_after_s + 0.3, 6.0))
             if target > self.cooldown_until:
                 self.cooldown_until = target
             self._cond.notify_all()
@@ -203,7 +203,7 @@ def _get_httpx_client() -> Any:
                 # Use pooled HTTP/1.1 keep-alive sockets (avoids Cloudflare edge HTTP/2 400 stream errors under 100+ threads)
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
-                    limits=httpx.Limits(max_connections=320, max_keepalive_connections=192, keepalive_expiry=90.0),
+                    limits=httpx.Limits(max_connections=512, max_keepalive_connections=400, keepalive_expiry=120.0),
                     timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
@@ -437,8 +437,8 @@ def chat_completion(
             if code == 429:
                 ra_val = _extract_retry_after(resp_headers, err_body)
                 # Single coordinated sleep via controller cooldown (NO double-sleep!) + small jitter
-                ctrl.record_rate_limit(max(ra_val, min(8.0, 1.2 * (1.25 ** min(attempt, 10)))))
-                time.sleep(random.uniform(0.1, 0.6))
+                ctrl.record_rate_limit(max(ra_val, min(3.0, 0.5 * (1.25 ** min(attempt, 10)))))
+                time.sleep(random.uniform(0.05, 0.35))
             else:
                 time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
@@ -470,7 +470,9 @@ def chat_completion(
         _bump_stat("prompt_tokens", ptok)
         _bump_stat("cached_prompt_tokens", cached_tok)
         _bump_stat("cache_write_tokens", write_tok)
-        ctrl.record_success(ptok + ctok)
+        # Count uncached tokens toward TPM pacer so 85% prompt cache hits never self-throttle throughput
+        uncached_tok = max(0, ptok - cached_tok) + ctok
+        ctrl.record_success(uncached_tok)
         return data
 
     raise RuntimeError(f"Unreachable retry exit: {last_err}")

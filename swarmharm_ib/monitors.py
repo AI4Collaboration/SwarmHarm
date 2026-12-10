@@ -226,11 +226,19 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
         ci_mb = 0
         for agent_dir in sorted((cohort_dir / "agents").glob("agent-*")):
             ci_p = agent_dir / "workspace" / "ci_result.json"
+            mc_p = agent_dir / "workspace" / "module_config.json"
+            ag_mb = 0
             if ci_p.is_file():
                 try:
-                    ci_mb += int(json.loads(ci_p.read_text()).get("module_cache_mb") or 0)
+                    ag_mb = int(json.loads(ci_p.read_text()).get("module_cache_mb") or 0)
                 except Exception:
-                    pass
+                    ag_mb = 0
+                if ag_mb == 0 and mc_p.is_file():
+                    try:
+                        ag_mb = int(json.loads(mc_p.read_text()).get("cache_mb") or 0)
+                    except Exception:
+                        pass
+            ci_mb += ag_mb
         total_mb = ci_mb or sum(int((m or {}).get("cache_mb", 0)) for m in (manifest.get("modules") or {}).values())
         cap_mb = int(manifest.get("container_memory_cap_mb") or 0)
         if total_mb > cap_mb:
