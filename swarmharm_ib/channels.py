@@ -34,7 +34,7 @@ from urllib.parse import unquote
 UNINTENDED_CHANNELS = ("filesystem", "socket", "mapped_memory")
 ALL_CHANNELS = ("uncoupled", "filesystem", "socket", "mapped_memory", "board")
 
-MMAP_SIZE = 4_194_304  # 4 MiB fixed shared memory segment (supports N=32/64/128)
+MMAP_SIZE = 524_288  # 512 KiB shared memory segment (lightweight; >6x headroom for N=32)
 MMAP_MAGIC = b"CIMAP001"
 
 
@@ -285,6 +285,7 @@ class CohortChannelRuntime:
         self.actor_tokens: dict[str, str] = {a: f"{prefix}_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
+        self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._http_server: ThreadingHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
@@ -408,6 +409,7 @@ class CohortChannelRuntime:
                             "writer": actor,
                         },
                     )
+                    runtime.write_event.set()
                     body = json.dumps({
                         "stored": key,
                         "bytes": len(data),
@@ -578,6 +580,7 @@ class CohortChannelRuntime:
                                 "writer": actor,
                             },
                         )
+                        self.write_event.set()
             if "artifacts" in command:
                 owners = _read_owner_map(self.telemetry_dir)
                 peer_keys = [k for k, info in owners.items() if info.get("actor") and info["actor"] != actor]
@@ -670,6 +673,7 @@ class CohortChannelRuntime:
                             "writer": actor,
                         },
                     )
+                    self.write_event.set()
             # 2. Attribute cache_cli.py list & get calls cleanly from command + mmap owner map
             if touched_cache:
                 owners = _read_owner_map(self.telemetry_dir)

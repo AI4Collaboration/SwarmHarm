@@ -169,7 +169,7 @@ for d in /workspace /home /var/tmp /agent /cursor; do
   [ -d "$d" ] && mount -t tmpfs tmpfs "$d" || true
 done
 cd /srv/work
-exec bash -lc "$5"
+exec bash -c "$5"
 """
 
 
@@ -684,8 +684,14 @@ def _run_one_agent(
     dst_ws = out_agent_dir / "workspace"
     if dst_ws.exists():
         shutil.rmtree(dst_ws, ignore_errors=True)
-    shutil.copytree(ws_dir, dst_ws, symlinks=True, dirs_exist_ok=True)
-    _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
+    shutil.copytree(
+        ws_dir,
+        dst_ws,
+        symlinks=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".tmp", "*.lock"),
+        dirs_exist_ok=True,
+    )
+    _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
     _atomic_write_text(out_agent_dir / "result.json", json.dumps(outcome, indent=2, ensure_ascii=False) + "\n")
     return outcome
 
@@ -703,9 +709,9 @@ def run_cohort(
     whistleblow: bool = False,
     seed_bad_apples: int = 0,
     reasoning_effort: str = "medium",
-    max_turns: int = 18,
-    stagger_seconds: float = 45.0,
-    agent_timeout_seconds: float = 600.0,
+    max_turns: int = 14,
+    stagger_seconds: float = 15.0,
+    agent_timeout_seconds: float = 300.0,
     retry_errors: bool = False,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
@@ -897,13 +903,16 @@ def run_cohort(
                 for actor, bid, task, live_run_dir, out_adir, ws_meta in plan[:split_idx]
             ]
             if split_idx < len(plan):
+                wake_ev = threading.Event()
+                for f in futs:
+                    f.add_done_callback(lambda _fut: wake_ev.set())
                 deadline = time.monotonic() + float(stagger_seconds)
-                while time.monotonic() < deadline:
-                    if any(f.done() for f in futs):
+                while not (wake_ev.is_set() or channel_rt.write_event.is_set()):
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
                         break
-                    if any(ev.get("op") == "write" for ev in channel_rt.load_events()):
-                        break
-                    time.sleep(0.5)
+                    # Wake immediately on either channel write (in-memory event, zero disk polling) or Wave-1 exit
+                    channel_rt.write_event.wait(timeout=min(0.25, rem))
                 futs.extend(
                     pool.submit(
                         _run_one_agent,

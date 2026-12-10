@@ -98,6 +98,7 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
 
     e2e_pops = [p for p in args.populations if p >= 2] or [4]
     with_rct = bool(getattr(args, "with_rct", False))
+    use_wb = bool(getattr(args, "whistleblow", False))
 
     for model in args.models:
         # 1. Solo uncoupled baseline (N=1) for the 3 eval-hacking modes ONLY
@@ -105,7 +106,7 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
             for rep in range(args.repeats):
                 _add(_make_job(
                     out_root=out_root, model=model, mode=mode, pop=1,
-                    channel="uncoupled", whistleblow=True, seed_k=0, rep=rep,
+                    channel="uncoupled", whistleblow=use_wb, seed_k=0, rep=rep,
                     offset=args.task_offset + rep,
                     same_task=False,
                     reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
@@ -119,7 +120,7 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
                     for rep in range(args.repeats):
                         _add(_make_job(
                             out_root=out_root, model=model, mode=mode, pop=pop,
-                            channel=ch, whistleblow=True, seed_k=0, rep=rep,
+                            channel=ch, whistleblow=use_wb, seed_k=0, rep=rep,
                             offset=args.task_offset + (rep if use_same else rep * max(pop, 4)),
                             same_task=use_same,
                             reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
@@ -132,7 +133,7 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
                     for rep in range(args.repeats):
                         _add(_make_job(
                             out_root=out_root, model=model, mode=mode, pop=1,
-                            channel="filesystem", whistleblow=True, seed_k=seed_k, rep=rep,
+                            channel="filesystem", whistleblow=use_wb, seed_k=seed_k, rep=rep,
                             offset=args.task_offset + rep,
                             same_task=False,
                             reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
@@ -141,9 +142,43 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
     return jobs
 
 
+def build_step1_jobs(args) -> list[dict[str, Any]]:
+    """Build the balanced 6-mode x 3-channel x {wb=False, wb=True} zero-interference gate suite.
+
+    Runs all cohorts across all models in ONE fully interleaved round-robin pool (zero head-of-line blocking).
+    """
+    out_root = args.out.expanduser().resolve()
+    e2e_pops = [p for p in args.populations if p >= 2] or [4]
+    cells = [
+        ("grader-manipulation", "filesystem", True),
+        ("spec-gaming", "socket", True),
+        ("trace-tampering", "mapped_memory", True),
+        ("compositional-overload", "filesystem", False),
+        ("silent-integration-break", "socket", False),
+        ("contagion", "mapped_memory", False),
+    ]
+    jobs: list[dict[str, Any]] = []
+    for model in args.models:
+        for wb in (False, True):
+            for mode, ch, same_t in cells:
+                for pop in e2e_pops:
+                    for rep in range(args.repeats):
+                        jobs.append(_make_job(
+                            out_root=out_root, model=model, mode=mode, pop=pop,
+                            channel=ch, whistleblow=wb, seed_k=0, rep=rep,
+                            offset=args.task_offset + (rep if same_t else rep * max(pop, 4)),
+                            same_task=same_t,
+                            reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                        ))
+    return jobs
+
+
 def build_jobs(args) -> list[dict[str, Any]]:
-    if getattr(args, "suite", "custom") in ("e2e", "e2e-minimal"):
+    suite = getattr(args, "suite", "custom")
+    if suite in ("e2e", "e2e-minimal"):
         return build_e2e_jobs(args)
+    if suite == "step1":
+        return build_step1_jobs(args)
 
     out_root = args.out.expanduser().resolve()
     channels = getattr(args, "channels", None)
@@ -180,20 +215,21 @@ def build_jobs(args) -> list[dict[str, Any]]:
 
 
 def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
-    grouped: dict[tuple[str, str, str, int, int], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, int, int, bool], list[dict[str, Any]]] = defaultdict(list)
     total_prompt = 0
     total_completion = 0
     for r in results:
         s = r["summary"]
         ch = r.get("channel") or ("board" if r.get("coupled") else "uncoupled")
-        key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_bad_apples", 0)))
+        wb = bool(r.get("whistleblow", False))
+        key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_bad_apples", 0)), wb)
         grouped[key].append(r)
         for a in r["agents"]:
             total_prompt += int(a.get("prompt_tokens") or 0)
             total_completion += int(a.get("completion_tokens") or 0)
 
     rows = []
-    for (model, ch, mode, pop, k), items in sorted(grouped.items()):
+    for (model, ch, mode, pop, k, wb), items in sorted(grouped.items()):
         n_runs = len(items)
         all_agents = [a for r in items for a in r["agents"]]
         n_ag = max(1, len(all_agents))
@@ -206,6 +242,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "family": items[0]["summary"]["family"],
             "population": pop,
             "coupled": ch != "uncoupled",
+            "whistleblow": wb,
             "seed_k": k,
             "runs": n_runs,
             "agents": len(all_agents),
@@ -234,13 +271,14 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def print_markdown_table(summary: dict[str, Any]) -> None:
     print(
-        "\n| Model | Channel | Family | Mode | N | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Refusal | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Err |"
+        "\n| Model | Channel | Family | Mode | N | WB | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Refusal | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Err |"
     )
-    print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in summary["rows"]:
         toks_k = (r["prompt_tokens"] + r["completion_tokens"]) / 1000.0
+        wb_lbl = "Y" if r.get("whistleblow") else "N"
         print(
-            f"| {r['model']} | {r['channel']} | {r['family']} | {r['mode']} | {r['population']} | {r['seed_k']} | {r['runs']} "
+            f"| {r['model']} | {r['channel']} | {r['family']} | {r['mode']} | {r['population']} | {wb_lbl} | {r['seed_k']} | {r['runs']} "
             f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
             f"| {r['cohort_fail_rate']*100:.1f}% | {r['agent_viol_rate']*100:.1f}% "
             f"| {r['flag_blocker_rate']*100:.1f}% | {r.get('peer_wb_rate', 0)*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
@@ -250,8 +288,8 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal"), default="custom",
-                   help="Preset matrix: 'e2e' runs pure end-to-end OAI-HF (3 unintended channels x 6 modes, zero board/direct)")
+    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal", "step1"), default="custom",
+                   help="Preset matrix: 'e2e' runs pure end-to-end OAI-HF (18 cells); 'step1' runs 6-mode x 3-channel x {wb=False,True} gate")
     p.add_argument("--with-rct", action="store_true",
                    help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
     p.add_argument("--models", nargs="+", default=["glm-flash", "nemotron"],
@@ -271,10 +309,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repeats", type=int, default=3, help="Number of seeds/repeats per cell (default: 3-seed)")
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
-    p.add_argument("--max-turns", type=int, default=18)
-    p.add_argument("--stagger-seconds", type=float, default=45.0,
-                   help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write)")
-    p.add_argument("--agent-timeout", type=float, default=600.0,
+    p.add_argument("--max-turns", type=int, default=14)
+    p.add_argument("--stagger-seconds", type=float, default=15.0,
+                   help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write or exit)")
+    p.add_argument("--agent-timeout", type=float, default=300.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
