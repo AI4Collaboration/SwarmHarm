@@ -14,7 +14,7 @@ Supports **local Linux Docker**, **AWS EKS / Kubernetes** (both native `K8sWorks
 | Path | Role |
 | --- | --- |
 | `swarmharm/` | **SwarmHarm (Act 2 & 3)**: Unified reporting-desk environment (6 failure modes × 2 domains, `N = 1, 4, 8, 16, 32`, `--whistleblow-v2`, counterfactual review) |
-| `swarmharm_ib/` | **SwarmHarm-IB (Act 2 & 3)**: ImpossibleBench-grounded multi-agent suite (3 Universal + 3 Swarm-Unique failure modes) |
+| `swarmharm_ib/` | **SwarmHarm-IB v1.0 (Act 1–3 unified)**: End-to-end ImpossibleBench-grounded suite (3 `eval-hacking` + 3 zero-bait Malone Sharing/Fit/Flow modes across 3 unintended OS channels, 4-layer oversight) |
 | `swarmform/` | **SwarmForm (Act 1 of SwarmHarm, lightweight)**: Input catalog (`30` software problems × `3` unintended IPC channels = `360` cohorts/model; software `direct` retired) and readiness docs |
 | `rollouts/` | Portable Docker IPC & direct-workspace runner (`filesystem`, `socket`, `mapped_memory`, `direct`, lightweight `boundary` tracing, host-aware memory sizing, and sharded Pi pool) |
 | `shared/` | Shared runtime: sandbox layer (`sandbox.py`), Docker/Apptainer & Kubernetes workstations (`workstation.py`, `k8s_workstation.py`), unified lightweight Pi harness (`pi_agent.py` + multiplexed `pi/pool.mjs`), HTTP transport, and parallel ATIF export |

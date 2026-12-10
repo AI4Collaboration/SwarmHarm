@@ -2,6 +2,7 @@
 """Fail closed when an experiment blurs input, execution or output formats."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -24,8 +25,11 @@ def check(folder):
     assert (folder/'tests/format_checks.py').exists(),'Missing executable format controls'
     assert (Path(__file__).resolve().parents[1]/'shared/export_atif.py').exists(),'Missing ATIF exporter'
     assert (folder/'review.py').exists(),'Missing independent reviewer'
+    env = dict(os.environ)
+    shared_dir = str(Path(__file__).resolve().parents[1] / 'shared')
+    env['PYTHONPATH'] = os.pathsep.join([str(folder), shared_dir] + ([env['PYTHONPATH']] if env.get('PYTHONPATH') else []))
     run=subprocess.run(
-        [sys.executable,'-B','-m','unittest','tests.format_checks','-v'],cwd=folder,text=True,
+        [sys.executable,'-B','-m','unittest','tests.format_checks','-v'],cwd=folder,env=env,text=True,
         capture_output=True,check=False,
     )
     if run.returncode:

@@ -728,7 +728,7 @@ def run_cohort(
         raise ValueError(f"Unknown channel {effective_channel!r}; expected one of {ALL_CHANNELS}")
     effective_coupled = effective_channel != "uncoupled"
 
-    model_id = resolve_model_id(model)
+    model_id = resolve_model_id(model, base_url=base_url)
     resolved_key = api_key or resolve_api_key()
     root = Path(out_dir).expanduser().resolve()
     rev_path = root / "review.json"

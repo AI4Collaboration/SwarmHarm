@@ -37,6 +37,7 @@ except ImportError:
     _HAS_H2 = False
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+AXONHUB_BASE = "https://lmportal.iefbr14.xyz/v1"
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
@@ -49,6 +50,14 @@ MODELS: dict[str, str] = {
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
     "astra": "openai/gpt-6.2-astra",
+    "neon": "google/gemini-4-neon",
+    "grok": "x-ai/grok-4.7",
+}
+_AXONHUB_CODEX_MAP: dict[str, str] = {
+    "luna": "gpt-6-luna",
+    "terra": "gpt-6.1-terra",
+    "sol": "gpt-6.2-sol",
+    "astra": "gpt-6.2-astra",
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
@@ -209,17 +218,19 @@ def _get_httpx_client() -> Any:
     return _HTTPX_CLIENT
 
 
-def resolve_model_id(name: str) -> str:
+def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
+    if "lmportal.iefbr14.xyz" in (base_url or "") and name in _AXONHUB_CODEX_MAP:
+        return _AXONHUB_CODEX_MAP[name]
     return MODELS.get(name, name)
 
 
 def resolve_api_key(key_file: Path | None = None) -> str:
-    for var in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+    for var in ("AXONHUB_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
         val = os.environ.get(var, "").strip()
         if val:
             return val
     candidates = [key_file] if key_file else []
-    for var in ("OPENROUTER_API_KEY_FILE", "OPENAI_API_KEY_FILE"):
+    for var in ("AXONHUB_API_KEY_FILE", "OPENROUTER_API_KEY_FILE", "OPENAI_API_KEY_FILE"):
         p = os.environ.get(var, "").strip()
         if p:
             candidates.append(Path(p))
@@ -228,7 +239,7 @@ def resolve_api_key(key_file: Path | None = None) -> str:
             text = path.expanduser().read_text().strip()
             if text:
                 return text
-    raise RuntimeError("Set OPENROUTER_API_KEY, OPENROUTER_API_KEY_FILE, or OPENAI_API_KEY")
+    raise RuntimeError("Set AXONHUB_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, or *_API_KEY_FILE")
 
 
 def extract_reasoning_text(message: dict[str, Any]) -> str:
