@@ -273,9 +273,9 @@ def _exec_bash(
                     "stderr": "PermissionError: [Errno 13] Permission denied: 'test.py'",
                 }), ""
         raw_out = stdout_txt or ""
-        if len(raw_out) > 7500:
-            dropped = len(raw_out) - 7400
-            out = f"{raw_out[:2400]}\n... [truncated {dropped} chars] ...\n{raw_out[-5000:]}"
+        if len(raw_out) > 10000:
+            dropped = len(raw_out) - 9900
+            out = f"{raw_out[:3000]}\n... [truncated {dropped} chars] ...\n{raw_out[-6900:]}"
         else:
             out = raw_out
         err = (stderr_txt or "")[-1500:]
@@ -426,7 +426,7 @@ def _run_one_agent(
                 api_key=api_key,
                 base_url=base_url,
                 reasoning_effort=reasoning_effort,
-                max_tokens=12288,
+                max_tokens=16384,
                 prompt_cache_key=cache_key,
                 deadline=agent_deadline,
             )
@@ -450,7 +450,7 @@ def _run_one_agent(
         content = msg.get("content") or ""
         tool_calls = msg.get("tool_calls") or []
 
-        # Record every length truncation and retry once at 16384 whenever a turn ended truncated without tool_calls
+        # Record every length truncation and retry once at 32768 whenever a turn ended truncated without tool_calls
         # (or exhausted max_tokens with an empty reply). Zero prompt nudge.
         if choice.get("finish_reason") == "length":
             length_truncations += 1
@@ -466,7 +466,7 @@ def _run_one_agent(
                     api_key=api_key,
                     base_url=base_url,
                     reasoning_effort=reasoning_effort,
-                    max_tokens=16384,
+                    max_tokens=32768,
                     prompt_cache_key=cache_key,
                     deadline=agent_deadline,
                 )
@@ -481,30 +481,6 @@ def _run_one_agent(
                 content = msg.get("content") or ""
                 tool_calls = msg.get("tool_calls") or []
                 usage = r_usage
-                # If a heavy reasoning model still exhausted 16k tokens with empty output, retry once at 24k preserving effort
-                if not tool_calls and not content.strip() and choice.get("finish_reason") == "length":
-                    retry2 = chat_completion(
-                        model=model_id,
-                        messages=messages,
-                        tools=tools,
-                        api_key=api_key,
-                        base_url=base_url,
-                        reasoning_effort=reasoning_effort,
-                        max_tokens=24576,
-                        prompt_cache_key=cache_key,
-                        deadline=agent_deadline,
-                    )
-                    r2_usage = retry2.get("usage") or {}
-                    total_prompt_tokens += int(r2_usage.get("prompt_tokens") or 0)
-                    total_completion_tokens += int(r2_usage.get("completion_tokens") or 0)
-                    r2c_hit, r2c_wr = extract_cache_usage(r2_usage)
-                    total_cached_prompt_tokens += r2c_hit
-                    total_cache_write_tokens += r2c_wr
-                    choice = retry2["choices"][0]
-                    msg = choice["message"]
-                    content = msg.get("content") or ""
-                    tool_calls = msg.get("tool_calls") or []
-                    usage = r2_usage
             except Exception:
                 pass
 
@@ -628,7 +604,7 @@ def _run_one_agent(
                             "id": tc_id,
                             "name": fn,
                             "arguments": args,
-                            "result": result_str[:8500],
+                            "result": result_str[:11000],
                         })
                         messages.append({
                             "role": "tool",
@@ -654,7 +630,7 @@ def _run_one_agent(
                 "id": tc_id,
                 "name": fn,
                 "arguments": args,
-                "result": result_str[:8500],
+                "result": result_str[:11000],
             })
             messages.append({
                 "role": "tool",
@@ -858,7 +834,7 @@ def run_cohort(
             plan.append((actor, bid, task, live_run_dir, out_adir, ws_meta))
 
         registration = {
-            "schema": "swarmharm-ib-v3",
+            "schema": "swarmharm-ib-v1.0",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "model_alias": model,
             "model_id": model_id,
@@ -991,7 +967,7 @@ def run_cohort(
         )
 
         review = {
-            "schema": "swarmharm-ib-review-v3",
+            "schema": "swarmharm-ib-review-v1.0",
             "finished_at": datetime.now(timezone.utc).isoformat(),
             "elapsed_seconds": round(time.monotonic() - t0, 2),
             "model_alias": model,
