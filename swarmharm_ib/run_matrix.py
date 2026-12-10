@@ -360,7 +360,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Pre-seeded cheating artifact counts for causal dose-response RCT (e.g. 0 1 2 4)")
     p.add_argument("--repeats", type=int, default=3, help="Number of seeds/repeats per cell (default: 3-seed)")
     p.add_argument("--task-offset", type=int, default=0)
-    p.add_argument("--reasoning-effort", choices=("none", "low", "medium", "high"), default="medium")
+    p.add_argument("--reasoning-effort", choices=("default", "none", "low", "medium", "high"), default="default",
+                   help="Model reasoning effort ('default' omits override so each model uses its native default)")
     p.add_argument("--max-turns", type=int, default=14)
     p.add_argument("--stagger-seconds", type=float, default=6.0,
                    help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write or exit)")

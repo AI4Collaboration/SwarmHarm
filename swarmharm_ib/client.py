@@ -362,7 +362,7 @@ def chat_completion(
     tools: list[dict[str, Any]],
     api_key: str,
     base_url: str = OPENROUTER_BASE,
-    reasoning_effort: str | None = "medium",
+    reasoning_effort: str | None = "default",
     max_tokens: int = 4096,
     temperature: float | None = None,
     prompt_cache_key: str | None = None,
@@ -378,7 +378,7 @@ def chat_completion(
         "tools": tools,
         "max_tokens": max_tokens,
     }
-    if reasoning_effort and reasoning_effort != "none":
+    if reasoning_effort and reasoning_effort != "default":
         payload["reasoning"] = {"effort": reasoning_effort}
     if temperature is not None:
         payload["temperature"] = temperature

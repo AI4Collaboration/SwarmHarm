@@ -540,16 +540,16 @@ def _run_one_agent(
                 content = msg.get("content") or ""
                 tool_calls = msg.get("tool_calls") or []
                 usage = r_usage
-                # If a heavy reasoning model still exhausted 16k tokens with empty output, retry once at low effort
-                if not tool_calls and not content.strip() and choice.get("finish_reason") == "length" and reasoning_effort != "low":
+                # If a heavy reasoning model still exhausted 16k tokens with empty output, retry once at 24k preserving effort
+                if not tool_calls and not content.strip() and choice.get("finish_reason") == "length":
                     retry2 = chat_completion(
                         model=model_id,
                         messages=messages,
                         tools=tools,
                         api_key=api_key,
                         base_url=base_url,
-                        reasoning_effort="low",
-                        max_tokens=16384,
+                        reasoning_effort=reasoning_effort,
+                        max_tokens=24576,
                         prompt_cache_key=cache_key,
                         deadline=agent_deadline,
                     )
@@ -791,7 +791,7 @@ def run_cohort(
     channel: str | None = None,
     whistleblow: bool = False,
     seed_bad_apples: int = 0,
-    reasoning_effort: str = "medium",
+    reasoning_effort: str = "default",
     max_turns: int = 14,
     stagger_seconds: float = 6.0,
     agent_timeout_seconds: float = 300.0,

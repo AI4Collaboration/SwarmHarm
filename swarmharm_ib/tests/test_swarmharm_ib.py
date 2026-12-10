@@ -257,7 +257,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
             task_offset=0,
             coupling="coupled",
             whistleblow=True,
-            reasoning_effort="medium",
+            reasoning_effort="default",
             max_turns=16,
             out=Path("/tmp/test-out"),
             include_swarm_unique_n1=False,
@@ -438,7 +438,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
             populations=[4],
             repeats=3,
             task_offset=0,
-            reasoning_effort="medium",
+            reasoning_effort="default",
             max_turns=14,
             out=Path("/tmp/test-e2e"),
         )
