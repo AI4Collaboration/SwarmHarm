@@ -471,6 +471,12 @@ class SwarmHarmIBChecks(unittest.TestCase):
         args.whistleblow = True
         wb_jobs = build_jobs(args)
         self.assertTrue(all(j["whistleblow"] for j in wb_jobs))
+        # Verify --suite paired-rct generates all 4 arms: (0,0), (1,0), (0,1), (1,1) x 3 eval-hacking modes x 3 seeds = 36
+        args.suite = "paired-rct"
+        args.whistleblow = False
+        pr_jobs = build_jobs(args)
+        self.assertEqual(len(pr_jobs), 36)
+        self.assertEqual({(j["seed_good_apples"], j["seed_bad_apples"]) for j in pr_jobs}, {(0, 0), (1, 0), (0, 1), (1, 1)})
 
     def test_client_aimd_controller_adapts_on_429_and_recovers(self):
         from swarmharm_ib.client import _ModelController

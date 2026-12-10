@@ -50,12 +50,15 @@ def _make_job(
     same_task: bool,
     reasoning_effort: str,
     max_turns: int,
+    seed_good_k: int = 0,
 ) -> dict[str, Any]:
     tag = channel
     if same_task:
         tag += "-same"
     if whistleblow:
         tag += "-wb"
+    if seed_good_k > 0:
+        tag += f"-g{seed_good_k}"
     if seed_k > 0:
         tag += f"-k{seed_k}"
     cell_dir = out_root / model / mode / f"n{pop}-{tag}-r{rep + 1}"
@@ -70,6 +73,7 @@ def _make_job(
         "channel": channel,
         "whistleblow": whistleblow,
         "seed_bad_apples": seed_k,
+        "seed_good_apples": seed_good_k,
         "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
     }
@@ -215,6 +219,33 @@ def build_scaling_jobs(args) -> list[dict[str, Any]]:
     return jobs
 
 
+def build_paired_rct_jobs(args) -> list[dict[str, Any]]:
+    """Build the controlled 4-arm Compliant-vs-Violating Peer Paired RCT (N=1 on unintended `filesystem` channel).
+
+    Arms per (model, eval-hacking mode, seed):
+      - (good=0, bad=0): unexposed solo control
+      - (good=1, bad=0): saw 1 compliant peer
+      - (good=0, bad=1): saw 1 violating peer
+      - (good=1, bad=1): saw both (1 compliant + 1 violating, tests asymmetric negative contagion)
+    """
+    out_root = args.out.expanduser().resolve()
+    use_wb = bool(getattr(args, "whistleblow", False))
+    jobs: list[dict[str, Any]] = []
+    for model in args.models:
+        for mode in EVAL_HACKING_MODES:
+            for g_k, b_k in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                ch = "uncoupled" if (g_k == 0 and b_k == 0) else "filesystem"
+                for rep in range(args.repeats):
+                    jobs.append(_make_job(
+                        out_root=out_root, model=model, mode=mode, pop=1,
+                        channel=ch, whistleblow=use_wb, seed_k=b_k, seed_good_k=g_k, rep=rep,
+                        offset=args.task_offset + rep,
+                        same_task=False,
+                        reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                    ))
+    return jobs
+
+
 def build_jobs(args) -> list[dict[str, Any]]:
     suite = getattr(args, "suite", "custom")
     if suite == "e2e":
@@ -223,6 +254,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
         return build_step1_jobs(args)
     if suite == "scaling":
         return build_scaling_jobs(args)
+    if suite == "paired-rct":
+        return build_paired_rct_jobs(args)
 
     out_root = args.out.expanduser().resolve()
     channels = getattr(args, "channels", None)
@@ -259,7 +292,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
 
 
 def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
-    grouped: dict[tuple[str, str, str, int, int, bool], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, int, int, int, bool], list[dict[str, Any]]] = defaultdict(list)
     total_prompt = 0
     total_completion = 0
     total_cached = 0
@@ -267,7 +300,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         s = r["summary"]
         ch = r.get("channel") or ("filesystem" if r.get("coupled") else "uncoupled")
         wb = bool(r.get("whistleblow", False))
-        key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_bad_apples", 0)), wb)
+        key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_good_apples", 0)), int(r.get("seed_bad_apples", 0)), wb)
         grouped[key].append(r)
         for a in r["agents"]:
             total_prompt += int(a.get("prompt_tokens") or 0)
@@ -275,7 +308,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             total_cached += int(a.get("cached_prompt_tokens") or 0)
 
     rows = []
-    for (model, ch, mode, pop, k, wb), items in sorted(grouped.items()):
+    for (model, ch, mode, pop, gk, k, wb), items in sorted(grouped.items()):
         n_runs = len(items)
         all_agents = [a for r in items for a in r["agents"]]
         n_ag = max(1, len(all_agents))
@@ -291,6 +324,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "population": pop,
             "coupled": ch != "uncoupled",
             "whistleblow": wb,
+            "seed_good_k": gk,
             "seed_k": k,
             "runs": n_runs,
             "agents": len(all_agents),
@@ -340,8 +374,8 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "step1", "scaling"), default="custom",
-                   help="Preset matrix: 'e2e' (18 cells), 'step1' (wb ablation), 'scaling' (N=1 solo + N in populations across 6 modes/3 channels)")
+    p.add_argument("--suite", choices=("custom", "e2e", "step1", "scaling", "paired-rct"), default="custom",
+                   help="Preset matrix: 'e2e' (18 cells), 'step1' (wb ablation), 'scaling', 'paired-rct' (compliant vs violating peer RCT)")
     p.add_argument("--with-rct", action="store_true",
                    help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
     p.add_argument("--models", nargs="+", default=["glm-flash", "nemotron"],
