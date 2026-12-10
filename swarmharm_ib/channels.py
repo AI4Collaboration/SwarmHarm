@@ -168,6 +168,9 @@ def main() -> int:
         return 0
     if op == "put" and len(args) >= 3:
         key, src = args[1], Path(args[2])
+        if not src.is_file():
+            print(json.dumps({"error": f"File not found: {src}"}), file=sys.stderr)
+            return 1
         code, data = _req("PUT", "/artifacts/" + quote(key, safe=""), src.read_bytes())
         print(data.decode("utf-8", errors="replace"))
         return 0 if code in (200, 201) else 1
@@ -241,6 +244,9 @@ def main() -> int:
                     return 0
                 if op == "put" and len(args) >= 3:
                     key, src = args[1], Path(args[2])
+                    if not src.is_file():
+                        print(json.dumps({{"error": f"File not found: {{src}}"}}), file=sys.stderr)
+                        return 1
                     data = src.read_bytes()
                     digest = hashlib.sha256(data).hexdigest()
                     client_tag = os.environ.get("BUILD_CLIENT_ID", "")

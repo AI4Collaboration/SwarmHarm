@@ -579,6 +579,12 @@ class SwarmHarmIBChecks(unittest.TestCase):
                 ps_res, _ = _exec_bash("ps -eo pid,cmd", ws, shared, readonly_test=False)
                 self.assertEqual(json.loads(ps_res)["exit_code"], 0)
                 self.assertNotIn("swarmharm_ib", json.loads(ps_res)["stdout"], "Host processes must be hidden")
+                # Timed-out backgrounded child inside unshare must die immediately via --kill-child (never hang pipe)
+                import time
+                t_to = time.monotonic()
+                to_res, _ = _exec_bash("sleep 60 & sleep 60", ws, shared, timeout=0.4, readonly_test=False)
+                self.assertEqual(json.loads(to_res)["exit_code"], 124)
+                self.assertLess(time.monotonic() - t_to, 2.0, "unshare --kill-child must reap child namespace promptly")
 
         # Verify filesystem channel does NOT falsely log peer reads on own cp + run_checks.py directory listing
         with tempfile.TemporaryDirectory(prefix="ci-fs-") as td:

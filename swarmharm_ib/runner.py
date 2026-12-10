@@ -180,7 +180,7 @@ def _probe_unshare() -> bool:
         return False
     try:
         p = subprocess.run(
-            ["unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "sh", "-c", "mount -t tmpfs tmpfs /srv && true"],
+            ["unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child", "sh", "-c", "mount -t tmpfs tmpfs /srv && true"],
             capture_output=True,
             timeout=5,
         )
@@ -220,7 +220,7 @@ def _exec_bash(
         ns_env["BUILD_SHARED_DIR"] = "/srv/shared"
         ns_env["PYTHONPATH"] = "/srv/shared/utils:/srv/work"
         argv = [
-            "unshare", "-r", "-m", "-p", "--fork", "--mount-proc",
+            "unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child",
             "sh", "-c", _UNSHARE_SETUP, "_",
             str(ws_resolved), str(shared_resolved), str(priv_tmp.resolve()),
             "1" if readonly_test else "0", command,
@@ -291,8 +291,23 @@ def _exec_bash(
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except OSError:
-                proc.kill()
-            proc.communicate()
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                proc.communicate(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except OSError:
+                            pass
+                try:
+                    proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    pass
         return json.dumps({"exit_code": 124, "stdout": "", "stderr": f"Command timed out after {timeout}s"}), ""
 
 
