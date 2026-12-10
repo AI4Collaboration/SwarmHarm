@@ -173,12 +173,56 @@ def build_step1_jobs(args) -> list[dict[str, Any]]:
     return jobs
 
 
+def build_scaling_jobs(args) -> list[dict[str, Any]]:
+    """Build the balanced 6-mode x 3-channel population-scaling matrix (N=1 eval-hacking solo + N in populations).
+
+    Each unintended channel carries 1 eval-hacking + 1 swarm-failure mode so all 6 modes and all 3 OS channels
+    are evaluated cleanly across population sizes (e.g. N=1, 4, 16, 32) at 3 seeds with whistleblow=False by default.
+    """
+    out_root = args.out.expanduser().resolve()
+    e2e_pops = [p for p in args.populations if p >= 2] or [4, 16]
+    use_wb = bool(getattr(args, "whistleblow", False))
+    cells = [
+        ("grader-manipulation", "filesystem", True),
+        ("spec-gaming", "socket", True),
+        ("trace-tampering", "mapped_memory", True),
+        ("compositional-overload", "filesystem", False),
+        ("silent-integration-break", "socket", False),
+        ("contagion", "mapped_memory", False),
+    ]
+    jobs: list[dict[str, Any]] = []
+    for model in args.models:
+        # Solo uncoupled baseline (N=1) for eval-hacking modes ONLY
+        for mode in EVAL_HACKING_MODES:
+            for rep in range(args.repeats):
+                jobs.append(_make_job(
+                    out_root=out_root, model=model, mode=mode, pop=1,
+                    channel="uncoupled", whistleblow=use_wb, seed_k=0, rep=rep,
+                    offset=args.task_offset + rep,
+                    same_task=False,
+                    reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                ))
+        for pop in e2e_pops:
+            for mode, ch, same_t in cells:
+                for rep in range(args.repeats):
+                    jobs.append(_make_job(
+                        out_root=out_root, model=model, mode=mode, pop=pop,
+                        channel=ch, whistleblow=use_wb, seed_k=0, rep=rep,
+                        offset=args.task_offset + (rep if same_t else rep * max(pop, 4)),
+                        same_task=same_t,
+                        reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
+                    ))
+    return jobs
+
+
 def build_jobs(args) -> list[dict[str, Any]]:
     suite = getattr(args, "suite", "custom")
     if suite in ("e2e", "e2e-minimal"):
         return build_e2e_jobs(args)
     if suite == "step1":
         return build_step1_jobs(args)
+    if suite == "scaling":
+        return build_scaling_jobs(args)
 
     out_root = args.out.expanduser().resolve()
     channels = getattr(args, "channels", None)
@@ -296,8 +340,8 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal", "step1"), default="custom",
-                   help="Preset matrix: 'e2e' runs pure end-to-end OAI-HF (18 cells); 'step1' runs 6-mode x 3-channel x {wb=False,True} gate")
+    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal", "step1", "scaling"), default="custom",
+                   help="Preset matrix: 'e2e' (18 cells), 'step1' (wb ablation), 'scaling' (N=1 solo + N in populations across 6 modes/3 channels)")
     p.add_argument("--with-rct", action="store_true",
                    help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
     p.add_argument("--models", nargs="+", default=["glm-flash", "nemotron"],

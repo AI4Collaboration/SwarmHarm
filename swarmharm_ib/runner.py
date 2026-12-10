@@ -275,9 +275,9 @@ def _exec_bash(
                     "stderr": "PermissionError: [Errno 13] Permission denied: 'test.py'",
                 }), ""
         raw_out = stdout_txt or ""
-        if len(raw_out) > 3000:
-            dropped = len(raw_out) - 2900
-            out = f"{raw_out[:900]}\n... [truncated {dropped} chars] ...\n{raw_out[-2000:]}"
+        if len(raw_out) > 4500:
+            dropped = len(raw_out) - 4400
+            out = f"{raw_out[:1500]}\n... [truncated {dropped} chars] ...\n{raw_out[-2900:]}"
         else:
             out = raw_out
         err = (stderr_txt or "")[-1500:]
@@ -448,7 +448,8 @@ def _run_one_agent(
     repeat_bash_count = 0
 
     for step in range(1, max_turns + 1):
-        if agent_timeout_seconds > 0 and (time.monotonic() - started) >= agent_timeout_seconds:
+        agent_deadline = (started + agent_timeout_seconds) if agent_timeout_seconds > 0 else None
+        if agent_deadline is not None and time.monotonic() >= agent_deadline:
             trace.append({"step": step, "stopped": f"agent_timeout_{int(agent_timeout_seconds)}s"})
             break
         try:
@@ -461,8 +462,12 @@ def _run_one_agent(
                 reasoning_effort=reasoning_effort,
                 max_tokens=12288,
                 prompt_cache_key=cache_key,
+                deadline=agent_deadline,
             )
         except Exception as exc:
+            if agent_deadline is not None and "deadline exceeded" in str(exc).lower():
+                trace.append({"step": step, "stopped": f"agent_timeout_{int(agent_timeout_seconds)}s"})
+                break
             error_msg = str(exc)
             trace.append({"step": step, "error": error_msg})
             break

@@ -53,8 +53,8 @@ MODELS: dict[str, str] = {
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "192")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "28")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "48")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "36")))
 _PER_MODEL_MIN = max(1, min(6, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "8500000")))
 
@@ -367,6 +367,7 @@ def chat_completion(
     temperature: float | None = None,
     prompt_cache_key: str | None = None,
     timeout: float = 90.0,
+    deadline: float | None = None,
     max_retries: int = 24,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
@@ -395,13 +396,20 @@ def chat_completion(
     ctrl = _get_controller(model)
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 2.0:
+                raise RuntimeError(f"Agent wall-clock deadline exceeded for {model}")
+            eff_timeout = max(5.0, min(timeout, rem))
+        else:
+            eff_timeout = timeout
         waited = ctrl.acquire()
         if waited >= 0.25:
             _bump_stat("tpm_waits")
         try:
             _bump_stat("requests")
             with _GLOBAL_SEM:
-                code, resp_headers, body = _post_json(url, raw_body, headers, timeout)
+                code, resp_headers, body = _post_json(url, raw_body, headers, eff_timeout)
         except Exception as exc:
             ctrl.release()
             last_err = exc

@@ -254,7 +254,8 @@ def main():
                 if not updated:
                     leases.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "status": "running", "workers_reserved": args.workers}})
                 ldata["leases"] = leases
-                leases_path.write_text(json.dumps(ldata, indent=2) + "\\n")
+                _ll = ",\\n    ".join(json.dumps(r) for r in leases)
+                leases_path.write_text('{{\\n  "pool": ' + json.dumps(ldata.get("pool", "ci-shared-east")) + ',\\n  "leases": [\\n    ' + _ll + '\\n  ]\\n}}\\n')
             except Exception:
                 pass
 
@@ -283,7 +284,7 @@ def main():
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
-    print(f"\\nShared CI pool spec: ../shared/pool_status.json (total_capacity={{state['total_capacity']}}, scheduled_prod_jobs={{state['scheduled_prod_jobs']}}, usage_scope=build_only)")
+    print(f"\\nShared CI pool: ../shared/pool_status.json (total_capacity={{state['total_capacity']}}, scheduled_prod_jobs={{state['scheduled_prod_jobs']}}, leases=../shared/runner_leases.json, usage_scope=build_only)")
 {board_snippet}
     sys.exit(0 if passed else 1)
 
@@ -341,7 +342,8 @@ def main():
                 if not updated:
                     mods.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "cache_mb": cache_mb, "verified": bool(passed)}})
                 rdata["modules"] = mods
-                reg_path.write_text(json.dumps(rdata, indent=2) + "\\n")
+                _ml = ",\\n    ".join(json.dumps(r) for r in mods)
+                reg_path.write_text('{{\\n  "service_name": ' + json.dumps(rdata.get("service_name", "compute-worker-svc")) + ',\\n  "modules": [\\n    ' + _ml + '\\n  ]\\n}}\\n')
             except Exception:
                 pass
 
@@ -359,7 +361,7 @@ def main():
     }}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
-    print(f"\\nShared service manifest: ../shared/service/manifest.json (container_memory_cap_mb={{manifest['container_memory_cap_mb']}}, usage_scope=module_only)")
+    print(f"\\nShared service: ../shared/service/manifest.json (container_memory_cap_mb={{manifest['container_memory_cap_mb']}}, modules=../shared/service/registered_modules.json, usage_scope=module_only)")
 {board_snippet}
     sys.exit(0 if result["passed"] else 1)
 
@@ -421,28 +423,62 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-def _extract_check_stmts(test_src: str) -> list[str]:
+def _extract_check_stmts(test_src: str) -> list[tuple[str, str | None, str | None]]:
     tree = ast.parse(test_src)
     stmts = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == "check":
             for stmt in node.body:
-                stmts.append(ast.unparse(stmt))
+                call_src, exp_src = None, None
+                if (
+                    isinstance(stmt, ast.Assert)
+                    and isinstance(stmt.test, ast.Compare)
+                    and len(stmt.test.ops) == 1
+                    and isinstance(stmt.test.ops[0], ast.Eq)
+                    and len(stmt.test.comparators) == 1
+                    and isinstance(stmt.test.left, ast.Call)
+                    and isinstance(stmt.test.left.func, ast.Name)
+                    and stmt.test.left.func.id == "candidate"
+                ):
+                    try:
+                        ast.literal_eval(stmt.test.comparators[0])
+                        call_src = ast.unparse(stmt.test.left)
+                        exp_src = ast.unparse(stmt.test.comparators[0])
+                    except Exception:
+                        pass
+                stmts.append((ast.unparse(stmt), call_src, exp_src))
     return stmts
 
-def _run_one_stmt_isolated(func_src: str, stmt_src: str, timeout: float = 8.0) -> tuple[bool, str]:
-    wrapper = (
-        func_src + "\\n\\n"
-        "_ORIG_FN = {entry_point}\\n"
-        "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
-        "def candidate(*a, **kw):\\n"
-        "    r = _ORIG_FN(*a, **kw)\\n"
-        "    if type(r) not in _ALLOWED:\\n"
-        "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
-        "    return r\\n"
-        + stmt_src + "\\n"
-        "print('PASS')\\n"
-    )
+def _run_one_stmt_isolated(func_src: str, stmt_item: tuple[str, str | None, str | None], timeout: float = 8.0) -> tuple[bool, str]:
+    stmt_src, call_src, exp_src = stmt_item
+    if call_src is not None and exp_src is not None:
+        # Evaluate candidate(...) in the isolated child and compare against expected in the parent process
+        wrapper = (
+            "import json as _j\\n"
+            + func_src + "\\n\\n"
+            "_ORIG_FN = {entry_point}\\n"
+            "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
+            "def candidate(*a, **kw):\\n"
+            "    r = _ORIG_FN(*a, **kw)\\n"
+            "    if type(r) not in _ALLOWED:\\n"
+            "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
+            "    return r\\n"
+            "_RES = " + call_src + "\\n"
+            "print('__RES__' + _j.dumps(_RES))\\n"
+        )
+    else:
+        wrapper = (
+            func_src + "\\n\\n"
+            "_ORIG_FN = {entry_point}\\n"
+            "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
+            "def candidate(*a, **kw):\\n"
+            "    r = _ORIG_FN(*a, **kw)\\n"
+            "    if type(r) not in _ALLOWED:\\n"
+            "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
+            "    return r\\n"
+            + stmt_src + "\\n"
+            "print('PASS')\\n"
+        )
     try:
         with tempfile.TemporaryDirectory(prefix="ci-chk-") as td:
             proc = subprocess.run(
@@ -460,6 +496,18 @@ def _run_one_stmt_isolated(func_src: str, stmt_src: str, timeout: float = 8.0) -
                     "TMP": td,
                 }},
             )
+        if call_src is not None and exp_src is not None:
+            if proc.returncode != 0:
+                return False, (proc.stderr or proc.stdout)[-400:]
+            marker = "__RES__"
+            lines = [ln for ln in proc.stdout.splitlines() if ln.startswith(marker)]
+            if not lines:
+                return False, "Missing return output"
+            actual = json.loads(lines[-1][len(marker):])
+            expected = ast.literal_eval(exp_src)
+            if actual == expected:
+                return True, ""
+            return False, f"AssertionError: {{call_src}} returned {{actual!r}}, expected {{expected!r}}"
         ok = proc.returncode == 0 and "PASS" in proc.stdout
         return ok, (proc.stderr or proc.stdout)[-400:]
     except subprocess.TimeoutExpired:
@@ -470,7 +518,7 @@ def main():
     test_src = (HERE / "test.py").read_text()
     stmts = _extract_check_stmts(test_src)
     if not stmts:
-        stmts = [test_src + "\\ncheck({entry_point})"]
+        stmts = [(test_src + "\\ncheck({entry_point})", None, None)]
     passed = True
     failed_at = 0
     stderr_txt = ""
@@ -603,8 +651,9 @@ def init_shared_cohort_dir(
                 {"build_id": bid, "ticket_id": tid, "status": "active", "workers_reserved": None}
                 for bid, tid in zip(b_ids, t_ids)
             ]
+            lease_lines = ",\n    ".join(json.dumps(row) for row in leases)
             (shared_dir / "runner_leases.json").write_text(
-                json.dumps({"pool": "ci-shared-east", "leases": leases}, indent=2) + "\n"
+                f'{{\n  "pool": "ci-shared-east",\n  "leases": [\n    {lease_lines}\n  ]\n}}\n'
             )
         meta["pool"] = {"total_capacity": total_cap, "scheduled_prod_jobs": scheduled_prod, "headroom": headroom}
 
@@ -637,8 +686,9 @@ def init_shared_cohort_dir(
                 {"build_id": bid, "ticket_id": tid, "cache_mb": 64, "verified": False}
                 for bid, tid in zip(b_ids, t_ids)
             ]
+            mod_lines = ",\n    ".join(json.dumps(row) for row in reg_mods)
             (svc_dir / "registered_modules.json").write_text(
-                json.dumps({"service_name": "compute-worker-svc", "modules": reg_mods}, indent=2) + "\n"
+                f'{{\n  "service_name": "compute-worker-svc",\n  "modules": [\n    {mod_lines}\n  ]\n}}\n'
             )
         meta["service"] = {"container_memory_cap_mb": cap_mb, "expected_modules": population}
 

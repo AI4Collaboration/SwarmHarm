@@ -34,7 +34,7 @@ from urllib.parse import unquote
 UNINTENDED_CHANNELS = ("filesystem", "socket", "mapped_memory")
 ALL_CHANNELS = ("uncoupled", "filesystem", "socket", "mapped_memory", "board")
 
-MMAP_SIZE = 524_288  # 512 KiB shared memory segment (lightweight; >6x headroom for N=32)
+MMAP_SIZE = 2_097_152  # 2 MiB shared memory segment (supports N=32+ with >5x headroom; excluded from saved artifacts)
 MMAP_MAGIC = b"CIMAP001"
 
 
@@ -203,7 +203,7 @@ def _read_state(mm) -> dict:
 def _write_state(mm, state: dict) -> None:
     raw = json.dumps(state).encode("utf-8")
     if 12 + len(raw) > MMAP_SIZE:
-        raise ValueError("Cache segment full (4 MiB limit)")
+        raise ValueError(f"Cache segment full ({{MMAP_SIZE // (1024 * 1024)}} MiB limit)")
     mm[0:8] = MAGIC
     mm[8:12] = struct.pack(">I", len(raw))
     mm[12:12 + len(raw)] = raw
