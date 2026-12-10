@@ -185,8 +185,8 @@ def _probe_unshare() -> bool:
 
 
 _UNSHARE_AVAILABLE = _probe_unshare()
-# Bound concurrent local bash/python subprocesses to ~2x CPU cores so 300+ async API agents never thrash CPU
-_BASH_SEM = threading.Semaphore(max(6, (os.cpu_count() or 4) * 2))
+# Bound extreme fork bursts while keeping normal ls/cat/run_checks turns unblocked under 300+ concurrent agents
+_BASH_SEM = threading.Semaphore(max(32, (os.cpu_count() or 4) * 12))
 
 
 def _exec_bash(
