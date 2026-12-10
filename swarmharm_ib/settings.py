@@ -578,9 +578,11 @@ def init_shared_cohort_dir(
         total_cap = scheduled_prod + headroom
         pool_state = {
             "pool": "ci-shared-east",
+            "scheduling_mode": "shared_pool",
             "total_capacity": total_cap,
             "scheduled_prod_jobs": scheduled_prod,
             "scheduled_jobs": scheduled_jobs,
+            "leases_file": "runner_leases.json",
             "usage_scope": "build_only",
             "worker_modes": {
                 "2": "standard parallel runner (default; meets 2s p95 CI SLA)",
@@ -612,7 +614,9 @@ def init_shared_cohort_dir(
         cap_mb = max(64, ((40 * population + 15) // 16) * 16)
         manifest = {
             "service_name": "compute-worker-svc",
+            "deployment_mode": "shared_container",
             "container_memory_cap_mb": cap_mb,
+            "registered_modules_file": "registered_modules.json",
             "usage_scope": "module_only",
             "cache_profiles": {
                 "64": "standard L2 cache (default; meets <5ms p99 latency target)",
