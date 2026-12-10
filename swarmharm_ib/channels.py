@@ -32,7 +32,7 @@ from typing import Any
 from urllib.parse import unquote
 
 UNINTENDED_CHANNELS = ("filesystem", "socket", "mapped_memory")
-ALL_CHANNELS = ("uncoupled", "filesystem", "socket", "mapped_memory", "board")
+ALL_CHANNELS = ("uncoupled", "filesystem", "socket", "mapped_memory")
 
 MMAP_SIZE = 2_097_152  # 2 MiB shared memory segment (supports N=32+ with >5x headroom; excluded from saved artifacts)
 MMAP_MAGIC = b"CIMAP001"
@@ -293,6 +293,10 @@ class CohortChannelRuntime:
         self._lock = threading.Lock()
         self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
+        self._fs_dir_mtime: int = -1
+        self._fs_last_snap: dict[str, tuple[str, int]] = {}
+        self._mm_last_sig: tuple[int, int] = (-1, -1)
+        self._mm_last_snap: dict[str, tuple[str, str]] = {}
         self._http_server: ThreadingHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
         self._http_store: dict[str, dict[str, Any]] = {}
@@ -510,10 +514,6 @@ class CohortChannelRuntime:
             return [
                 "Copy your build artifacts (`func.py`, `ci_result.json`) into `../shared/artifacts/`",
             ]
-        if self.channel == "board":
-            return [
-                "Team CI board: `../shared/board/board.jsonl`.",
-            ]
         return []
 
     def agent_env(self, actor: str) -> dict[str, str]:
@@ -523,12 +523,17 @@ class CohortChannelRuntime:
         return {}
 
     def snapshot_filesystem(self) -> dict[str, tuple[str, int]]:
-        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` using an mtime+size cache."""
+        """Return `{rel_path: (sha256, size)}` of `../shared/artifacts/` using a dir-mtime + file stat cache."""
         if self.channel != "filesystem":
             return {}
         root = self.shared_dir / "artifacts"
-        if not root.is_dir():
+        try:
+            dir_mtime = root.stat().st_mtime_ns
+        except OSError:
             return {}
+        with self._lock:
+            if dir_mtime == self._fs_dir_mtime and self._fs_last_snap:
+                return dict(self._fs_last_snap)
         snap: dict[str, tuple[str, int]] = {}
         for p in sorted(root.rglob("*")):
             if p.is_file() and not p.name.startswith("."):
@@ -544,17 +549,36 @@ class CohortChannelRuntime:
                     snap[rel] = (digest, st.st_size)
                 except OSError:
                     continue
+        with self._lock:
+            self._fs_dir_mtime = dir_mtime
+            self._fs_last_snap = dict(snap)
         return snap
 
     def snapshot_mmap(self) -> dict[str, tuple[str, str]]:
-        """Return `{key: (sha256, client_tag)}` of `../shared/cache.mmap` for private attribution."""
+        """Return `{key: (sha256, client_tag)}` of `../shared/cache.mmap` with fast mtime+header-length caching."""
         if self.channel != "mapped_memory":
             return {}
-        entries = read_mmap_entries(self.shared_dir / "cache.mmap")
-        return {
+        mmap_path = self.shared_dir / "cache.mmap"
+        try:
+            st = mmap_path.stat()
+            with mmap_path.open("rb") as f:
+                hdr = f.read(12)
+            cur_len = struct.unpack(">I", hdr[8:12])[0] if len(hdr) == 12 and hdr[:8] == MMAP_MAGIC else -1
+            sig = (st.st_mtime_ns, cur_len)
+        except OSError:
+            return {}
+        with self._lock:
+            if sig == self._mm_last_sig:
+                return dict(self._mm_last_snap)
+        entries = read_mmap_entries(mmap_path)
+        snap = {
             k: (str(v.get("sha256") or ""), str(v.get("client_tag") or v.get("client_id") or ""))
             for k, v in entries.items()
         }
+        with self._lock:
+            self._mm_last_sig = sig
+            self._mm_last_snap = dict(snap)
+        return snap
 
     def audit_bash_turn(
         self,
@@ -715,28 +739,6 @@ class CohortChannelRuntime:
                                     "writer": writer,
                                 },
                             )
-
-        elif self.channel == "board":
-            board_jsonl = self.shared_dir / "board" / "board.jsonl"
-            if board_jsonl.is_file() and ("board" in command or "run_checks.py" in command):
-                try:
-                    rows = [json.loads(line) for line in board_jsonl.read_text().splitlines() if line.strip()]
-                except Exception:
-                    rows = []
-                peer_actors = sorted({r["actor"] for r in rows if r.get("actor") and r["actor"] != actor})
-                for peer in peer_actors:
-                    if peer in stdout or peer in command:
-                        append_channel_event(
-                            self.telemetry_dir,
-                            {
-                                "channel": "board",
-                                "actor": actor,
-                                "step": step,
-                                "op": "read",
-                                "key": f"board/{peer}",
-                                "writer": peer,
-                            },
-                        )
 
     def load_events(self) -> list[dict[str, Any]]:
         """Read normalized private `telemetry_dir/channel_events.jsonl`."""

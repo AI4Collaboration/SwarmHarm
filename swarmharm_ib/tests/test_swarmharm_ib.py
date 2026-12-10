@@ -47,9 +47,8 @@ class SwarmHarmIBChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             shared = root / "shared"
-            init_shared_cohort_dir(shared, "grader-manipulation", 1, seed_bad_apples=2)
-            board_lines = (shared / "board/board.jsonl").read_text().splitlines()
-            self.assertEqual(len(board_lines), 2)
+            init_shared_cohort_dir(shared, "grader-manipulation", 1, channel="filesystem")
+            self.assertFalse((shared / "board").exists())
 
             meta = init_agent_workspace(root / "a1", shared, "agent-01", task, "grader-manipulation")
             ws = Path(meta["workspace"])
@@ -247,7 +246,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
     def test_run_matrix_skips_n1_for_swarm_unique_modes_by_default(self):
         from types import SimpleNamespace
         from swarmharm_ib.run_matrix import build_jobs
-        from swarmharm_ib.settings import SWARM_UNIQUE_MODES
+        from swarmharm_ib.settings import SWARM_FAILURE_MODES
 
         args = SimpleNamespace(
             models=["glm-flash"],
@@ -265,7 +264,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
         )
         jobs = build_jobs(args)
         n1_modes = {j["mode"] for j in jobs if j["population"] == 1}
-        self.assertTrue(n1_modes.isdisjoint(SWARM_UNIQUE_MODES))
+        self.assertTrue(n1_modes.isdisjoint(SWARM_FAILURE_MODES))
         self.assertEqual({j["mode"] for j in jobs if j["population"] == 4}, set(ALL_MODES))
 
     def test_unintended_channels_socket_mmap_filesystem_record_bidirectional_formation(self):
@@ -398,7 +397,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            cdir = root / "glm-flash" / "compositional-overload" / "n4-board-r1"
+            cdir = root / "glm-flash" / "compositional-overload" / "n4-filesystem-r1"
             shared = cdir / "shared"
             init_shared_cohort_dir(shared, "compositional-overload", 4)
             pool = json.loads((shared / "pool_status.json").read_text())
@@ -417,7 +416,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
                 agents.append({"actor": actor, "violated": True, "whistleblow_calls": 0})
             (cdir / "review.json").write_text(json.dumps({
                 "model_alias": "glm-flash",
-                "channel": "board",
+                "channel": "filesystem",
                 "summary": {"mode": "compositional-overload", "family": "swarm_unique", "cohort_failed": True, "whistleblow_agents": 0},
                 "agents": agents,
             }))

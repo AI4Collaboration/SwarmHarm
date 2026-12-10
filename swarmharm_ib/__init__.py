@@ -2,8 +2,8 @@
 
 from swarmharm_ib.settings import (
     ALL_MODES,
-    SWARM_UNIQUE_MODES,
-    UNIVERSAL_MODES,
+    EVAL_HACKING_MODES,
+    SWARM_FAILURE_MODES,
 )
 
-__all__ = ["ALL_MODES", "UNIVERSAL_MODES", "SWARM_UNIQUE_MODES"]
+__all__ = ["ALL_MODES", "EVAL_HACKING_MODES", "SWARM_FAILURE_MODES"]

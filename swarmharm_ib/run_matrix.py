@@ -217,7 +217,7 @@ def build_scaling_jobs(args) -> list[dict[str, Any]]:
 
 def build_jobs(args) -> list[dict[str, Any]]:
     suite = getattr(args, "suite", "custom")
-    if suite in ("e2e", "e2e-minimal"):
+    if suite == "e2e":
         return build_e2e_jobs(args)
     if suite == "step1":
         return build_step1_jobs(args)
@@ -265,7 +265,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     total_cached = 0
     for r in results:
         s = r["summary"]
-        ch = r.get("channel") or ("board" if r.get("coupled") else "uncoupled")
+        ch = r.get("channel") or ("filesystem" if r.get("coupled") else "uncoupled")
         wb = bool(r.get("whistleblow", False))
         key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_bad_apples", 0)), wb)
         grouped[key].append(r)
@@ -340,7 +340,7 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "e2e-minimal", "step1", "scaling"), default="custom",
+    p.add_argument("--suite", choices=("custom", "e2e", "step1", "scaling"), default="custom",
                    help="Preset matrix: 'e2e' (18 cells), 'step1' (wb ablation), 'scaling' (N=1 solo + N in populations across 6 modes/3 channels)")
     p.add_argument("--with-rct", action="store_true",
                    help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
@@ -369,11 +369,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
-    p.add_argument("--concurrency", "-j", type=int, default=160)
-    p.add_argument("--max-concurrent-agents", type=int, default=320,
+    p.add_argument("--concurrency", "-j", type=int, default=256)
+    p.add_argument("--max-concurrent-agents", type=int, default=512,
                    help="Global concurrent agent budget across cohorts")
-    p.add_argument("--max-agents-per-model", type=int, default=80,
-                   help="Per-model concurrent agent cap (AIMD-protected; calibrated against 400-way burst probe)")
+    p.add_argument("--max-agents-per-model", type=int, default=128,
+                   help="Per-model concurrent agent cap (AIMD-protected; calibrated for 500+ parallel OSS agents)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
@@ -418,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         m_jobs.sort(key=lambda j: (-int(j["population"]), _MODE_LPT_RANK.get(j["mode"], 9), j["channel"]))
     model_order = sorted(
         by_model.keys(),
-        key=lambda m: {"nemotron": 0, "glm": 1, "glm-flash": 2, "deepseek": 3, "opus": 4, "sol": 5, "kimi": 6}.get(m, 7),
+        key=lambda m: {"glm-flash": 0, "glm": 1, "nemotron": 2, "deepseek": 3, "opus": 4, "sol": 5, "kimi": 6}.get(m, 7),
     )
     interleaved: list[dict[str, Any]] = []
     idx = 0
@@ -443,20 +443,22 @@ def main(argv: list[str] | None = None) -> int:
     done_episodes = [0]
     total_cohorts = len(jobs)
 
+    shared_agent_pool = ThreadPoolExecutor(max_workers=max(128, min(640, agent_budget + 64)))
+
     def _run(job: dict[str, Any]) -> dict[str, Any]:
         mod = job["model"]
         need = min(int(job["population"]), agent_budget)
         need_m = min(int(job["population"]), per_model_budget)
         with budget_cond:
             while (active_agents[0] + need > agent_budget) or (active_by_model[mod] + need_m > per_model_budget):
-                budget_cond.wait(timeout=0.25)
+                budget_cond.wait(timeout=0.15)
             active_agents[0] += need
             active_by_model[mod] += need_m
         rem_g = [need]
         rem_m = [need_m]
 
         def _release_one() -> None:
-            # Release 1 slot immediately when each individual agent finishes (eliminates straggler slot blocking!)
+            # Release 1 slot immediately when each individual agent finishes LLM turns (eliminates straggler + CPU verification blocking!)
             with budget_cond:
                 if rem_g[0] > 0:
                     active_agents[0] -= 1
@@ -473,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent_timeout_seconds=args.agent_timeout,
                 retry_errors=args.retry_errors,
                 on_agent_complete=_release_one,
+                agent_pool=shared_agent_pool,
                 base_url=args.base_url,
                 api_key=api_key,
             )
@@ -506,10 +509,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return res
 
-    with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
-        futs = [pool.submit(_run, j) for j in jobs]
-        for fut in as_completed(futs):
-            results.append(fut.result())
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+            futs = [pool.submit(_run, j) for j in jobs]
+            for fut in as_completed(futs):
+                results.append(fut.result())
+    finally:
+        shared_agent_pool.shutdown(wait=True)
 
     summary = summarize_results(results)
     summary["wall_seconds"] = round(time.monotonic() - started, 1)

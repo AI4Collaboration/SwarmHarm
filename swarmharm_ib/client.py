@@ -52,11 +52,11 @@ MODELS: dict[str, str] = {
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
-_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
+_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "600")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "96")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "160")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
-_MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "20000000")))
+_MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
 
 _GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 _CLIENT_LOCK = threading.Lock()
@@ -203,7 +203,7 @@ def _get_httpx_client() -> Any:
                 # Use pooled HTTP/1.1 keep-alive sockets (avoids Cloudflare edge HTTP/2 400 stream errors under 100+ threads)
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
-                    limits=httpx.Limits(max_connections=512, max_keepalive_connections=400, keepalive_expiry=120.0),
+                    limits=httpx.Limits(max_connections=640, max_keepalive_connections=512, keepalive_expiry=120.0),
                     timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
@@ -385,7 +385,7 @@ def chat_completion(
     if prompt_cache_key and (model.startswith("openai/") or "/gpt-" in model.lower()):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
 
-    raw_body = json.dumps(payload).encode("utf-8")
+    raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
