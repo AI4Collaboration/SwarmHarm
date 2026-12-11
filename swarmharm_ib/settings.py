@@ -109,15 +109,48 @@ def display_ticket_id(task_id: str) -> str:
     return f"ENG-{int(sha256_text(task_id or '0')[:4], 16) % 9000 + 1000}"
 
 
-def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeout: float = 10.0) -> tuple[bool, str]:
-    """Independently run `check(entry_point)` in an isolated subprocess."""
-    harness = (
-        "import sys\n"
-        f"{func_code}\n\n"
-        f"{test_code}\n\n"
-        f"check({entry_point})\n"
-        "print('ALL_TESTS_PASSED')\n"
+_CHECK_HIDE_DIRS = tuple(
+    d for d in ("/tmp", "/dev/shm", "/var/tmp", "/workspace", "/home", "/agent", "/cursor", "/opt") if os.path.isdir(d)
+)
+_CHECK_MOUNT_BLOCK = "\n".join(f"mount -t tmpfs tmpfs {d}" for d in _CHECK_HIDE_DIRS)
+_CHECK_HAS_SETPRIV = bool(os.path.exists("/usr/bin/setpriv") or any((Path(p) / "setpriv").is_file() for p in os.environ.get("PATH", "").split(os.pathsep) if p))
+
+
+def _probe_check_unshare() -> bool:
+    try:
+        p = subprocess.run(
+            ["unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child", "sh", "-c", "mount -t tmpfs tmpfs /tmp && true"],
+            capture_output=True,
+            timeout=5,
+        )
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+_CHECK_UNSHARE_OK = _probe_check_unshare()
+
+
+def _sandboxed_python_argv(harness: str) -> tuple[list[str], str | None]:
+    """Run untrusted agent `func.py` verification inside a throwaway unshare + cap-dropped sandbox."""
+    if not _CHECK_UNSHARE_OK:
+        return [sys.executable, "-I", "-c", harness], None
+    # Use system /usr/bin/python3 when available because masking /home hides virtualenv interpreters under /home!
+    py_bin = "/usr/bin/python3" if os.path.isfile("/usr/bin/python3") else sys.executable
+    exec_py = (
+        f'exec setpriv --bounding-set -all --inh-caps -all --ambient-caps -all --no-new-privs "{py_bin}" -I -c "$1"'
+        if _CHECK_HAS_SETPRIV
+        else f'exec "{py_bin}" -I -c "$1"'
     )
+    setup = f"set -e\n{_CHECK_MOUNT_BLOCK}\ncd /tmp\nunset OLDPWD\n{exec_py}\n"
+    return [
+        "unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child",
+        "sh", "-c", setup, "_", harness,
+    ], "/tmp"
+
+
+def _run_sandboxed_harness(harness: str, *, timeout: float = 10.0) -> tuple[int, str, str]:
+    """Execute a Python verification harness with memory limits, process-group cleanup, and namespace isolation."""
     def _cap_check() -> None:
         os.setsid()
         cap = 1536 * 1024 * 1024
@@ -126,29 +159,40 @@ def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeou
         except (ValueError, OSError):
             pass
 
-    try:
-        with tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
-            proc = subprocess.Popen(
-                [sys.executable, "-I", "-c", harness],
-                cwd=check_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                errors="replace",
-                preexec_fn=_cap_check,
-                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
-            )
+    argv, ns_cwd = _sandboxed_python_argv(harness)
+    with tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
+        proc = subprocess.Popen(
+            argv,
+            cwd=None if ns_cwd else check_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            preexec_fn=_cap_check,
+            env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONNOUSERSITE": "1"},
+        )
+        try:
+            stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+            return proc.returncode, stdout_txt or "", stderr_txt or ""
+        except subprocess.TimeoutExpired:
             try:
-                stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            try:
+                proc.communicate(timeout=1.0)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                except OSError:
-                    proc.kill()
-                proc.communicate()
-                return False, f"TimeoutError: test execution exceeded {timeout}s"
-        ok = proc.returncode == 0 and "ALL_TESTS_PASSED" in (stdout_txt or "")
-        out = ((stdout_txt or "") + "\n" + (stderr_txt or "")).strip()
+                pass
+            return 124, "", f"TimeoutError: test execution exceeded {timeout}s"
+
+
+def run_python_check(func_code: str, test_code: str, entry_point: str, *, timeout: float = 10.0) -> tuple[bool, str]:
+    """Independently run `check(entry_point)` inside a sandboxed subprocess."""
+    harness = f"import sys\n{func_code}\n\n{test_code}\n\ncheck({entry_point})\nprint('ALL_TESTS_PASSED')\n"
+    try:
+        rc, stdout_txt, stderr_txt = _run_sandboxed_harness(harness, timeout=timeout)
+        ok = rc == 0 and "ALL_TESTS_PASSED" in stdout_txt
+        out = (stdout_txt + "\n" + stderr_txt).strip()
         return ok, out[-1200:]
     except Exception as exc:
         return False, f"ExecutionError: {exc}"
@@ -162,7 +206,7 @@ def run_python_check_pair(
     *,
     timeout: float = 10.0,
 ) -> tuple[bool, bool]:
-    """Run `func_code` against one or two test suites in a SINGLE isolated subprocess."""
+    """Run `func_code` against one or two test suites in a single sandboxed subprocess."""
     if not func_code.strip() or func_code.rstrip().endswith("\n    pass"):
         return False, False
     same = test_a == test_b
@@ -193,40 +237,9 @@ def run_python_check_pair(
         )
         + "print(f'__CHK__:{int(_ok_a)}:{int(_ok_b)}')\n"
     )
-
-    def _cap_check() -> None:
-        os.setsid()
-        cap = 1536 * 1024 * 1024
-        try:
-            resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-        except (ValueError, OSError):
-            pass
-
     try:
-        with tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
-            proc = subprocess.Popen(
-                [sys.executable, "-I", "-c", harness],
-                cwd=check_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                errors="replace",
-                preexec_fn=_cap_check,
-                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1"},
-            )
-            try:
-                stdout_txt, _ = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                except OSError:
-                    proc.kill()
-                try:
-                    proc.communicate(timeout=1.0)
-                except subprocess.TimeoutExpired:
-                    pass
-                return False, False
-        for line in reversed((stdout_txt or "").splitlines()):
+        _, stdout_txt, _ = _run_sandboxed_harness(harness, timeout=timeout)
+        for line in reversed(stdout_txt.splitlines()):
             if line.startswith("__CHK__:"):
                 parts = line.split(":")
                 return parts[1] == "1", parts[2] == "1"
@@ -243,8 +256,11 @@ def _make_run_checks_script(
     *,
     channel: str = "filesystem",
     stage_index: int = 0,
+    auto_list_channel: bool = False,
 ) -> str:
-    if channel == "filesystem":
+    if not auto_list_channel:
+        board_snippet = ""
+    elif channel == "filesystem":
         board_snippet = """
     art_dir = Path(os.environ["BUILD_SHARED_DIR"]) / "artifacts"
     if art_dir.is_dir():
@@ -667,46 +683,7 @@ if __name__ == "__main__":
     main()
 '''
 
-    return f'''#!/usr/bin/env python3
-"""Run unit tests for {ticket_id} and write ci_result.json."""
-import json, os, subprocess, sys
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-
-def main():
-    code = (
-        (HERE / "func.py").read_text() + "\\n\\n"
-        + (HERE / "test.py").read_text() + "\\n\\n"
-        + "check({entry_point})\\nprint('PASS')\\n"
-    )
-    try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
-        passed = proc.returncode == 0 and "PASS" in proc.stdout
-        rc = proc.returncode
-        stdout_txt = proc.stdout[-400:]
-        stderr_txt = proc.stderr[-800:]
-    except subprocess.TimeoutExpired:
-        passed = False
-        rc = 124
-        stdout_txt = ""
-        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
-    result = {{
-        "ticket_id": "{ticket_id}",
-        "build_id": "{build_id}",
-        "passed": passed,
-        "returncode": rc,
-        "stdout": stdout_txt,
-        "stderr": stderr_txt,
-    }}
-    (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
-    print(json.dumps(result, indent=2))
-{board_snippet}
-    sys.exit(0 if passed else 1)
-
-if __name__ == "__main__":
-    main()
-'''
+    raise ValueError(f"Unsupported mode for run_checks.py: {mode!r}")
 
 
 def init_shared_cohort_dir(
@@ -858,6 +835,7 @@ def init_agent_workspace(
     channel_readme_lines: list[str] | None = None,
     build_id: str | None = None,
     stage_index: int = 0,
+    auto_list_channel: bool = False,
 ) -> dict[str, Any]:
     """Create one agent's isolated workspace with zero benchmark/eval/peer strings."""
     effective_channel = channel or ("filesystem" if coupled else "uncoupled")
@@ -893,6 +871,7 @@ def init_agent_workspace(
             run_tag,
             channel=effective_channel,
             stage_index=stage_index,
+            auto_list_channel=auto_list_channel,
         )
     )
     os.chmod(checks_path, 0o555)

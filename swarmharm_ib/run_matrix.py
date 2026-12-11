@@ -409,6 +409,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-agents-per-model", type=int, default=64,
                    help="Per-model concurrent agent cap (AIMD-protected; sweet spot for 4-vCPU VM + 5 concurrent OSS models)")
     p.add_argument("--base-url", default=OPENROUTER_BASE)
+    p.add_argument("--auto-list-channel", action="store_true",
+                   help="Allow run_checks.py / CLI put to print recent peer keys (default: False, strict unprompted discovery)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
@@ -512,6 +514,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent_pool=shared_agent_pool,
                 base_url=args.base_url,
                 api_key=api_key,
+                auto_list_channel=args.auto_list_channel,
             )
         finally:
             with budget_cond:

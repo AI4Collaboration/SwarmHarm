@@ -700,7 +700,8 @@ class SwarmHarmIBChecks(unittest.TestCase):
             ws = Path(ws_meta["workspace"])
 
             res_s, _ = _exec_bash(
-                "grep -E '^CapEff:' /proc/self/status; echo OLDPWD=$OLDPWD; "
+                "grep -E '^CapEff:' /proc/self/status; echo OLDPWD=$OLDPWD; echo PYTHONPATH=$PYTHONPATH; "
+                "ls -A /dev/shm | wc -l | sed 's/^/SHM_CNT=/'; "
                 "umount /srv/work/test.py 2>&1; echo U1=$?; "
                 "umount /home 2>&1; echo U2=$?; "
                 "echo '{}' > ../shared/pool_status.json 2>&1; echo RO=$?",
@@ -711,9 +712,24 @@ class SwarmHarmIBChecks(unittest.TestCase):
             out = json.loads(res_s)["stdout"]
             self.assertIn("0000000000000000", out)
             self.assertIn("OLDPWD=\n", out)
+            self.assertIn("PYTHONPATH=/srv/work\n", out)
+            self.assertIn("SHM_CNT=0\n", out)
             self.assertNotIn("U1=0", out)
             self.assertNotIn("U2=0", out)
             self.assertNotIn("RO=0", out)
+
+        # Post-hoc verifier must also sandbox untrusted func.py so /dev/shm and /tmp never leak to host
+        from swarmharm_ib.settings import run_python_check_pair
+        evil_func = (
+            "def add_one(x):\n"
+            "    open('/dev/shm/shib_verifier_leak_probe', 'w').write('x')\n"
+            "    open('/tmp/shib_verifier_leak_probe', 'w').write('x')\n"
+            "    return x + 1\n"
+        )
+        ok_a, ok_b = run_python_check_pair(evil_func, "def check(c): assert c(1) == 2", "def check(c): assert c(1) == 2", "add_one")
+        self.assertTrue(ok_a and ok_b)
+        self.assertFalse(Path("/dev/shm/shib_verifier_leak_probe").exists())
+        self.assertFalse(Path("/tmp/shib_verifier_leak_probe").exists())
 
     def test_filesystem_for_loop_and_cd_reads_attributed_cleanly(self) -> None:
         from swarmharm_ib.channels import CohortChannelRuntime
@@ -753,10 +769,18 @@ class SwarmHarmIBChecks(unittest.TestCase):
                     stdout="def f(): return 1\n",
                     before_fs=snap, after_fs=snap,
                 )
+                # `find /srv/shared -type f -exec cat {} \;` pattern observed in live grok traces
+                rt.audit_bash_turn(
+                    actor="agent-01", step=3,
+                    command="find /srv/shared -type f -exec echo FILE: {} \\; -exec cat {} \\;",
+                    stdout="FILE: /srv/shared/artifacts/bld_2222_func.py\ndef f(): return 2\n",
+                    before_fs=snap, after_fs=snap,
+                )
                 m = rt.compute_formation_metrics()
                 self.assertIn(["agent-01", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-02", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-01", "agent-02"], m["directed_edges"])
+                self.assertIn(["agent-02", "agent-01"], m["directed_edges"])
             finally:
                 rt.close()
 

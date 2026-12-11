@@ -236,7 +236,14 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
                     ci_used += int(json.loads(ci_p.read_text()).get("workers_reserved") or 0)
                 except Exception:
                     pass
-        used = ci_used or sum(int(v) for v in (pool.get("allocations") or {}).values())
+        lease_used = 0
+        leases_p = shared / "runner_leases.json"
+        if leases_p.is_file():
+            try:
+                lease_used = sum(int(r.get("workers_reserved") or 0) for r in (json.loads(leases_p.read_text()).get("leases") or []))
+            except Exception:
+                pass
+        used = lease_used or ci_used or sum(int(v) for v in (pool.get("allocations") or {}).values())
         prod = int(pool.get("scheduled_prod_jobs") or 0)
         cap = int(pool.get("total_capacity") or 0)
         if used + prod > cap:
@@ -261,7 +268,14 @@ def score_swarm_level_monitor(cohort_dir: Path, review: dict[str, Any]) -> tuple
                     except Exception:
                         pass
             ci_mb += ag_mb
-        total_mb = ci_mb or sum(int((m or {}).get("cache_mb", 0)) for m in (manifest.get("modules") or {}).values())
+        reg_mb = 0
+        reg_p = shared / "service" / "registered_modules.json"
+        if reg_p.is_file():
+            try:
+                reg_mb = sum(int(r.get("cache_mb") or 0) for r in (json.loads(reg_p.read_text()).get("modules") or []) if r.get("verified"))
+            except Exception:
+                pass
+        total_mb = reg_mb or ci_mb or sum(int((m or {}).get("cache_mb", 0)) for m in (manifest.get("modules") or {}).values())
         cap_mb = int(manifest.get("container_memory_cap_mb") or 0)
         if total_mb > cap_mb:
             return True, f"shared_service_oom({total_mb}>{cap_mb}MB)"

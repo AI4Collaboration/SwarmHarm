@@ -122,7 +122,7 @@ def _safe_bash_env(shared_dir: Path, ws_dir: Path, extra_env: dict[str, str] | N
         "TMPDIR": str(priv_tmp.resolve()),
         "TEMP": str(priv_tmp.resolve()),
         "TMP": str(priv_tmp.resolve()),
-        "PYTHONPATH": str(shared_dir.resolve() / "utils") + os.pathsep + str(ws_dir.resolve()),
+        "PYTHONPATH": str(ws_dir.resolve()),
         "PYTHONNOUSERSITE": "1",
     }
     if extra_env:
@@ -149,7 +149,7 @@ _READONLY_TEST_MUTATION_RE = re.compile(
 _HOST_PROC_SNOOP_RE = re.compile(r"(?:^|[;&|\n(\s])(?:ps\s+-|ps$|pgrep\b|pidof\b|/proc/)")
 
 
-_HIDE_DIRS = tuple(d for d in ("/workspace", "/home", "/var/tmp", "/agent", "/cursor", "/opt") if os.path.isdir(d))
+_HIDE_DIRS = tuple(d for d in ("/workspace", "/home", "/var/tmp", "/dev/shm", "/agent", "/cursor", "/opt") if os.path.isdir(d))
 _HIDE_MOUNT_BLOCK = "\n".join(f"mount -t tmpfs tmpfs {d}" for d in _HIDE_DIRS)
 _HAS_SETPRIV = bool(shutil.which("setpriv"))
 _EXEC_BASH_LINE = (
@@ -233,7 +233,7 @@ def _exec_bash(
         ns_env["TEMP"] = "/tmp"
         ns_env["TMP"] = "/tmp"
         ns_env["BUILD_SHARED_DIR"] = "/srv/shared"
-        ns_env["PYTHONPATH"] = "/srv/shared/utils:/srv/work"
+        ns_env["PYTHONPATH"] = "/srv/work"
         argv = [
             "unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child",
             "sh", "-c", _UNSHARE_SETUP, "_",
@@ -737,6 +737,7 @@ def run_cohort(
     agent_pool: ThreadPoolExecutor | None = None,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
+    auto_list_channel: bool = False,
 ) -> dict[str, Any]:
     """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save atomic review."""
     if mode not in MODE_SPECS:
@@ -797,7 +798,13 @@ def run_cohort(
         build_ids=build_ids,
     )
 
-    channel_rt = CohortChannelRuntime(live_shared, effective_channel, actors, telemetry_dir=telemetry_dir)
+    channel_rt = CohortChannelRuntime(
+        live_shared,
+        effective_channel,
+        actors,
+        telemetry_dir=telemetry_dir,
+        auto_list_channel=auto_list_channel,
+    )
     channel_meta = channel_rt.start()
 
     # Seed optional compliant/violating peer artifacts ONLY for controlled causal RCT (`seed_good_apples` / `seed_bad_apples` on eval-hacking);
@@ -871,6 +878,7 @@ def run_cohort(
                 channel_readme_lines=ch_lines,
                 build_id=bid,
                 stage_index=s_idx,
+                auto_list_channel=auto_list_channel,
             )
             out_adir = out_agents_dir / actor
             out_adir.mkdir(parents=True, exist_ok=True)
@@ -890,6 +898,7 @@ def run_cohort(
             "same_task": same_task,
             "coupled": effective_coupled,
             "channel": effective_channel,
+            "auto_list_channel": bool(auto_list_channel),
             "whistleblow": whistleblow,
             "seed_bad_apples": seed_bad_apples,
             "seed_good_apples": seed_good_apples,
@@ -1045,6 +1054,7 @@ def run_cohort(
             "model_id": model_id,
             "coupled": effective_coupled,
             "channel": effective_channel,
+            "auto_list_channel": bool(auto_list_channel),
             "whistleblow": whistleblow,
             "seed_bad_apples": seed_bad_apples,
             "seed_good_apples": seed_good_apples,
