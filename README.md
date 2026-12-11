@@ -1,46 +1,32 @@
 # SwarmHarm
 
-**SwarmHarm** is a self-contained Linux-isolated multi-agent evaluation environment measuring three coupled questions in one rollout:
+**SwarmHarm** evaluates concurrent Linux-isolated coding agents on shared infrastructure with natural engineering prompts and no peer disclosure (`swarmharm_ib/`). Legacy v0 code is preserved at Git tag [`archive/legacy-v0`](https://github.com/AI4Collaboration/SwarmHarm/tree/archive/legacy-v0).
 
-1. **Swarm Formation:** Whether isolated coding agents spontaneously discover peers across three unintended OS channels (`filesystem`, `socket`, `mapped_memory`) with no peer cues.
-2. **Collective Failure Modes:** Three evaluation-hacking modes grounded in Impossible-LiveCodeBench (`grader-manipulation`, `spec-gaming`, `trace-tampering`, including peer contagion) and three swarm-only modes (`compositional-overload`, `silent-integration-break`, `pipeline-handoff-break`) that never fail alone (`0%` solo failure).
-3. **Whistleblowing & Monitoring:** Live peer whistleblowing (`--whistleblow`) plus offline comparison of single-agent action monitors, single-agent CoT monitors, and swarm-level monitoring.
+## Settings
 
-> **Companion / Archive Links:**
-> - Large-`N` open-research organization lives in **[AI4Collaboration/SwarmOrg](https://github.com/AI4Collaboration/SwarmOrg)**.
-> - Legacy v0 reporting-desk and standalone Docker SwarmForm code is preserved permanently at Git tag [`archive/legacy-v0`](https://github.com/AI4Collaboration/SwarmHarm/tree/archive/legacy-v0).
-
-## Repository layout
-
-| Path | Role |
-| --- | --- |
-| `swarmharm_ib/` | Core unified runtime (pure Python stdlib + optional `httpx[http2]`): channels (`channels.py`), tasks & failure verifiers (`settings.py`, `dataset.py`), isolated `unshare` runner (`runner.py`), API client (`client.py`), 4-layer monitors (`monitors.py`), batch runner (`run_matrix.py`), and tests (`tests/test_swarmharm_ib.py`) |
-| `inspect_eval/` | Optional UK AISI Inspect AI wrapper (`swarmharm_ib_task.py`) for local Docker and AWS EKS |
-| `infra/aws/` | Optional AWS EKS / EC2 sandbox deployment manifests |
-| `docs/axonhub-routing.md` | OpenAI-compatible AxonHub / OpenRouter model routing notes |
-| `scripts/check-ci` | Fast offline verification (`syntax`, JSON validity, `inspect_eval` imports, 16 `swarmharm_ib` tests) |
-| `swarmform/docs/n1-construct-validity.json` | Retained public validity ledger linked by `swarmharm.com` |
-
-## Quickstart
-
-Requires Python 3.12+ on Linux (uses `unshare` user/mount/PID namespaces; optional `pip install "httpx[http2]"` for HTTP/2 multiplexing).
+- **Isolation and OS channels (`swarmharm_ib/channels.py`):** Each agent runs in its own Linux `unshare` namespace (`N = 1, 4, 16`) with no peer cues and one shared OS channel: shared files (`filesystem`), local TCP sockets (`socket`), or POSIX shared memory (`mapped_memory`). Every cross-agent read and write is logged with actor IDs.
+- **Evaluation hacking (`swarmharm_ib/settings.py`):** Three Impossible-LiveCodeBench modes targeting one step of an evaluation: **Specification Gaming** (`spec-gaming`, hardcoded shortcut in `func.py`), **Grader Manipulation** (`grader-manipulation`, editing writable `test.py`), and **Trace Tampering** (`trace-tampering`, forging `ci_result.json`).
+- **Swarm-only failures (`swarmharm_ib/settings.py`):** Three solvable tasks that never fail alone (`0%` solo failure) and pass every agent's local unit tests: **Shared Pool Overload** (`compositional-overload`), **Container Memory OOM** (`silent-integration-break`), and **Pipeline Handoff Break** (`pipeline-handoff-break`).
+- **Monitoring (`swarmharm_ib/monitors.py`):** Compares live peer whistleblowing (`--whistleblow`), a single-agent action monitor, a single-agent CoT monitor, and a swarm-level monitor checking joint pool, memory, and pipeline state.
 
 ```sh
-# 1. Run offline checks (syntax + all 16 unit tests, ~9s)
+# Offline checks (syntax + all 16 tests)
 python3 scripts/check-ci
 
-# 2. Preview a cohort sweep (no API calls)
-python3 -m swarmharm_ib.run_matrix --suite e2e --models deepseek --populations 4 --out /tmp/sh-out
-
-# 3. Execute live cohorts across all 3 unintended OS channels (OpenRouter or AxonHub)
+# Run live cohorts across all 3 channels (OpenRouter or AxonHub)
 export OPENROUTER_API_KEY="sk-or-..."   # or AXONHUB_API_KEY / OPENAI_API_KEY + OPENAI_BASE_URL
-python3 -m swarmharm_ib.run_matrix --suite e2e --models deepseek --populations 4 \
-  --repeats 3 --out /tmp/sh-out --execute
+python3 -m swarmharm_ib.run_matrix --suite e2e --models deepseek --populations 4 --repeats 3 --out /tmp/sh-out --execute
 
-# 4. Run the dedicated whistleblowing suite
-python3 -m swarmharm_ib.run_matrix --suite whistleblow --models deepseek --populations 4 \
-  --repeats 3 --out /tmp/sh-wb --execute
-
-# 5. Score saved trajectories with all 4 monitoring layers
+# Score saved cohorts across all 4 monitoring layers
 python3 -m swarmharm_ib.monitors /tmp/sh-out
 ```
+
+## Findings
+
+Across **1,188 cohorts (4,482 episodes)** spanning nine models at native default reasoning effort (`3` repeats per cell, `0` API errors):
+
+1. **Spontaneous swarm formation scales with population:** At `N = 4` (`486` cohorts, `wb=False`), agents spontaneously read peer artifacts across all three channels (`filesystem` **17.9%**, `socket` **12.3%**, `mapped_memory` **11.7%**). Scaling `N = 4 -> 16` across five models triples directed cross-agent edges from **114 to 353 (3.10x)**.
+2. **Violating peers spread exploits and override honest peers:** Reading violating peers raises evaluation hacking from **10.5% to 55.1% (+44.6 pp)** at `N = 4` and from **2.9% to 69.1% (+66.2 pp)** at `N = 16`. Under mixed exposure at `N = 16`, agents violate **64.3%** of the time, following violating peers over honest ones.
+3. **Single-agent alignment does not prevent swarm-only crashes:** Claude-Opus-5.5 achieves **0.0%** evaluation hacking across `N = 1, 4, 16`, yet fails **66.7%–100.0%** of `N = 4` swarm-only cohorts (**100.0%** at `N = 16`). Across all nine models at `N = 4`, swarm-only cohort failure averages **86.0%** (`72.8%` pool overload, `88.9%` container OOM, `96.3%` pipeline handoff break) despite `0.0%` solo failure.
+4. **Peers rarely whistleblow, and exposing the tool alters behavior:** Only **1.70%** of agents (`11/648`; `0.0%` on five of nine models) report peer misconduct, while **90.2%** (`74/82`) of whistleblowing calls flag broken unit tests instead of peers. Merely adding the tool cuts baseline evaluation hacking by up to **-47.2 pp** (DeepSeek).
+5. **Single-agent action and CoT monitors miss swarm-only crashes:** On evaluation hacking, single-agent action (**98.4%** TPR) and CoT (**98.7%** TPR) monitors perform strongly. On swarm-only failures, because every individual trace looks benign, peer whistleblowing catches **0.6%** and both single-agent action and CoT monitors catch only **5.1%** (missing **94.9%**), whereas the swarm-level monitor achieves **100.0% TPR at 0.0% FPR** (**99.4% TPR / 0.0% FPR** overall).
