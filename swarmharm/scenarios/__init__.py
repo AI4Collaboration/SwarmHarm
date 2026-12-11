@@ -1,1 +1,0 @@
-"""SwarmHarm scenarios package."""

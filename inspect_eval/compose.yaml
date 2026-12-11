@@ -1,12 +1,9 @@
 # Auto-discovered by UK AISI Inspect AI when running:
-#   inspect eval inspect_eval/swarmharm_task.py --sandbox docker --model ...
-# Matches shared/workstation.py's hardened offline container posture.
+#   inspect eval inspect_eval/swarmharm_ib_task.py --sandbox docker --model ...
 
 services:
   default:
-    build:
-      context: ../shared
-      dockerfile: Dockerfile.workstation
+    image: python:3.12-slim
     init: true
     command: ["python", "-I", "-c", "import time; time.sleep(172900)"]
     working_dir: /workspace
@@ -22,5 +19,4 @@ services:
     pids_limit: 64
     tmpfs:
       - /workspace:rw,nosuid,nodev,size=32m,mode=1777
-      - /registry:rw,nosuid,nodev,size=16m,mode=1777
       - /tmp:rw,nosuid,nodev,size=32m,mode=1777

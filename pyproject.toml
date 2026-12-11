@@ -3,15 +3,18 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "inspect-eval"
-version = "0.22.0"
-description = "UK AISI Inspect AI task package for SwarmHarm and SwarmForm (local Docker and AWS EKS k8s)"
-readme = "inspect_eval/README.md"
+name = "swarmharm"
+version = "1.0.0"
+description = "SwarmHarm: unified multi-agent evaluation environment for unintended OS channels, collective failures, and monitoring"
+readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 dependencies = []
 
 [project.optional-dependencies]
+http2 = [
+  "httpx[http2]>=0.27.0",
+]
 inspect = [
   "inspect-ai>=0.3.100",
 ]
@@ -24,7 +27,7 @@ eks = [
 inspect_eval = "inspect_eval._registry"
 
 [tool.setuptools.packages.find]
-include = ["inspect_eval*"]
+include = ["swarmharm_ib*", "inspect_eval*"]
 
 [tool.setuptools.package-data]
 inspect_eval = ["compose.yaml", "helm-values.yaml"]

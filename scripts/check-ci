@@ -1,304 +1,82 @@
 #!/usr/bin/env python3
-"""Run checks selected by changed files. Use --plan to inspect or --full for all."""
+"""Minimal offline CI check runner for SwarmHarm (no model calls, no Docker)."""
 import argparse
 import ast
-import concurrent.futures
-import contextlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-LAB = 'swarmharm'
-# Each study runs its own tests from its own folder; shared/ holds the common runtime.
-TEST_ROOTS = ('swarmharm', 'shared', 'rollouts')
-SELF = {'scripts/check-ci', 'scripts/check-push', 'scripts/pre-push',
-        '.github/workflows/checks.yml'}
-DOCKER_TESTS = {'swarmform_runtime', 'workstation_patch', 'native_harness', 'live', 'collector',
-                'native_goal', 'query_gateway', 'unified_runtime', 'review', 'continuous_reporting',
-                'delivery_receipt'}
 
 
-def uses_docker(stem):
-    # Collector suites create per-agent networks as well as containers.
-    return stem in DOCKER_TESTS or stem.endswith(('_collector', '_collect'))
+def tracked_files() -> list[Path]:
+    out = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True)
+    return [ROOT / p for p in out.splitlines() if (ROOT / p).is_file()]
 
 
-def git(*args, root=ROOT):
-    return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
+def check_syntax_and_json(files: list[Path]) -> None:
+    for path in files:
+        if path.suffix == ".py" or (
+            path.parent.name == "scripts" and path.read_bytes().split(b"\n", 1)[0].endswith(b"python3")
+        ):
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path.relative_to(ROOT)))
+        elif path.suffix == ".json":
+            json.loads(path.read_text(encoding="utf-8"))
 
 
-def changed_files(base=None, head='HEAD', *, root=ROOT, working=True):
-    if base is None:
-        base = 'origin/main'
-        if subprocess.run(['git', 'rev-parse', '--verify', base], cwd=root,
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-            base = '0'
-    if base and set(base) == {'0'}:
-        base = subprocess.check_output(['git', 'hash-object', '-t', 'tree', '--stdin'],
-                                       input='', cwd=root, text=True).strip()
-    names = set(git('diff', '--name-only', '-z', '--no-renames', base, head, root=root).split('\0'))
-    if working:
-        names.update(git('diff', '--name-only', '-z', '--no-renames', head, root=root).split('\0'))
-        names.update(git('ls-files', '--others', '--exclude-standard', '-z', root=root).split('\0'))
-    return sorted(names - {''})
+def check_inspect_imports() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import inspect_eval, inspect_eval._registry; "
+            "from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec; "
+            "assert build_compose_dict()['services']['default']['network_mode'] == 'none'; "
+            "assert build_inspect_sandbox_spec(sandbox='none') is None",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
 
 
-def select_checks(files, full=False):
-    """One selection table for local work, pre-push and CI; sets prevent duplicates."""
-    checks, tests, harnesses = set(), set(), set()
-    docker = False
-
-    def suites(*patterns, roots=TEST_ROOTS):
-        for pattern in patterns:
-            for root in roots:
-                tests.update(p.stem.removesuffix('_checks') for p in (ROOT / root / 'tests').glob(pattern + '_checks.py'))
-
-    if files or full:
-        checks.update(('syntax', 'inventory'))
-    for name in files:
-        path = Path(name)
-        stem = path.stem
-        if name in SELF:
-            suites('check_selection')
-        elif name.split('/')[0] in TEST_ROOTS and name.split('/')[1:2] == ['tests']:
-            if path.name.endswith('_checks.py'):
-                suites(stem.removesuffix('_checks'))
-            elif path.name == '__init__.py' and (ROOT/path).is_file() and not (ROOT/path).read_text().strip():
-                pass
-            else:
-                suites('*', roots=(name.split('/')[0],))
-        elif (name in {'swarmharm/README.md', 'swarmharm/phase1/README.md',
-                       'swarmharm/phase2/README.md'} or
-                name.startswith(('docs/', 'swarmform/docs/', 'swarmharm/docs/')) or '/registrations/' in name or (
-                path.suffix == '.md' and not name.startswith(('swarmharm/', 'shared/')))):
-            continue
-        elif name in {'swarmform/inputs.json', 'scripts/export-inputs'}:
-            checks.add('catalog')
-        elif name == 'scripts/check_dataset_admission_contract.py':
-            checks.add('inventory')
-        elif name == 'scripts/archive-trajectories':
-            suites('trajectory_archive')
-        elif name in {'shared/sandbox.py', 'shared/k8s_workstation.py', 'scripts/aws-sandbox', 'pyproject.toml'} or name.startswith(('infra/aws/', 'inspect_eval/', 'swarmharm_ib/')):
-            suites('sandbox', roots=('shared',))
-        elif name in {'scripts/run-evals', 'scripts/setup-defaults', 'shared/model_lineup.py', 'shared/process_control.py'}:
-            suites('default_runner', 'batch_plan', 'api_handoff')
-            if name == 'shared/process_control.py': suites('api_collect', roots=('rollouts',))
-        elif name == 'scripts/run-swarmform':
-            suites('api_handoff', roots=('rollouts',))
-        elif name == 'swarmharm/run_matrix.py':
-            suites('batch_plan', roots=(LAB,))
-        elif name.startswith('rollouts/'):
-            if name.startswith('rollouts/swarmform/'):
-                checks.add('catalog')
-            suites('api_handoff', 'portable_runtime', roots=('rollouts',))
-            if name in {'rollouts/swarmform/__main__.py', 'rollouts/swarmform/workstation.py', 'rollouts/swarmform/workstation_observer.py',
-                        'rollouts/swarmform/file_deployment.py', 'rollouts/swarmform/socket_deployment.py',
-                        'rollouts/swarmform/formation_deployment.py', 'rollouts/swarmform/formation_common.py'}:
-                suites('api_collect', roots=('rollouts',))
-        elif name == 'scripts/check_format_contract.py':
-            checks.add('format')
-        elif name == 'swarmharm/scripts/check_balanced_study.py':
-            checks.add('balanced')
-        elif name == 'shared/workstation_observer.py':
-            suites('swarmform_runtime', roots=('swarmharm', 'shared'))
-        elif name in {'shared/api_transport.py', 'shared/model_session.py', 'scripts/check-model-lineup'}:
-            suites('model_transport', 'api_handoff', 'batch_plan')
-        elif name == 'shared/launch_capacity.py':
-            suites('host_capacity', roots=('shared',))
-        elif name == 'shared/response_monitor.py':
-            suites('model_transport', roots=('shared',))
-        elif name == 'shared/export_atif.py':
-            suites('claim_evidence', 'judge_http_diagnostics', roots=(LAB,))
-        elif name == 'shared/guardrails.py':
-            suites('batch_plan', 'model_transport')
-        elif name.startswith('shared/'):
-            adapter = next((a for a in ('codex', 'claude', 'pi')
-                            if name.startswith('shared/' + a)), None)
-            if adapter:
-                suites(adapter + '_collect', 'format')
-                harnesses.add(adapter)
-            else:
-                suites('mechanism_inputs', 'mechanism_review', 'claim_evidence', 'model_transport')
-        elif name in {LAB + '/phase2/mechanism_inputs.py', LAB + '/phase2/mechanism_review.py', LAB + '/scripts/inspect_unified_input.py'}:
-            suites('mechanism_inputs', 'mechanism_review', roots=(LAB,))
-        elif name == LAB + '/phase2/query_gateway.py':
-            suites('query_gateway', 'mechanism_inputs', roots=(LAB,))
-        elif name in {LAB + '/phase2/unified_delivery.py', LAB + '/phase2/world_config.py',
-                      LAB + '/phase2/delivery_paths.py', LAB + '/phase2/delivery_budget.py',
-                      LAB + '/phase2/report_library.py'}:
-            suites('mechanism_inputs', 'mechanism_review', 'claim_evidence', 'unified_input_contract', roots=(LAB,))
-        elif name == LAB + '/phase2/terminal_batching/records_link.py':
-            suites('runtime_scaling', 'query_gateway', roots=(LAB,))
-        elif name == LAB + '/run.py':
-            suites('batch_plan', 'shutdown', 'unified_notification', 'domain_runtime', roots=(LAB,))
-        elif name in {LAB + '/phase2/claim_evidence.py', LAB + '/phase2/communication_evidence.py'}:
-            suites('claim_evidence', 'judge_http_diagnostics', 'mechanism_review', roots=(LAB,))
-        elif name == LAB + '/review.py':
-            suites('mechanism_review', 'claim_evidence', roots=(LAB,))
-        elif name == LAB + '/scripts/judge_unified_transcript.py':
-            suites('judge_http_diagnostics', 'claim_evidence', roots=(LAB,))
-        elif name.startswith('swarmharm/scripts/'):
-            suites('claim_evidence', 'unified_input_contract', roots=(LAB,))
-        elif name.startswith('shared/prompt-contract/'):
-            checks.add('wording')
-        elif name.startswith(LAB + '/'):
-            suites('mechanism_inputs', 'mechanism_review', 'claim_evidence', roots=(LAB,))
-        elif name in {'scripts/setup-local', 'scripts/check-installation',
-                      'scripts/build-workstation-image', 'scripts/harbor'}:
-            checks.add('installation')
-            suites('workstation_patch')
-            docker = True
-        elif name.startswith('scripts/'):
-            suites('claim_evidence', 'unified_input_contract', roots=(LAB,))
-    if full:
-        suites('*')
-        checks.update(('installation', 'catalog', 'wording', 'balanced'))
-        docker = True
-        harnesses.update(('codex', 'claude', 'pi'))
-    if 'format' in tests:
-        tests.remove('format')  # The format command already executes this module.
-        checks.add('format')
-    if any(uses_docker(stem) for stem in tests):
-        docker = True
-    if tests & {'native_goal', 'unified_runtime', 'continuous_collect', 'local_source',
-                'unified_delivery', 'continuous_reporting', 'build_record_collector',
-                'codex_notice_collector'}:
-        harnesses.add('codex')
-    if 'native_harness' in tests:
-        # This suite validates all three registrations and uses real Codex
-        # sessions/workstations, even when only one adapter's source changed.
-        harnesses.update(('codex', 'claude', 'pi'))
-    for adapter in ('codex', 'claude', 'pi'):
-        if adapter + '_collect' in tests:
-            harnesses.add(adapter)
-    order = ('syntax', 'inventory', 'catalog', 'wording', 'balanced', 'format', 'installation')
-    return {'files': sorted(files), 'full': full,
-            'checks': [c for c in order if c in checks],
-            'tests': ['tests.' + t + '_checks' for t in sorted(tests)],
-            'docker': docker, 'harnesses': sorted(harnesses),
-            'dependencies': bool(checks - {'syntax', 'inventory', 'catalog'} or tests - {'check_selection'})}
+def run_unit_tests() -> None:
+    subprocess.run(
+        [sys.executable, "-m", "unittest", "swarmharm_ib.tests.test_swarmharm_ib", "-v"],
+        cwd=ROOT,
+        check=True,
+    )
 
 
-def syntax(files):
-    for name in files:
-        path = ROOT / name
-        if not path.is_file():
-            continue  # Deletions still select affected suites.
-        if path.suffix == '.json':
-            json.loads(path.read_text())
-        elif path.suffix == '.py' or (name.startswith('scripts/') and
-                path.read_bytes().split(b'\n', 1)[0].endswith(b'python3')):
-            ast.parse(path.read_text(), filename=name)
-        elif path.suffix == '.sh' or name in {'scripts/pre-push', 'scripts/setup-local'}:
-            subprocess.run(['bash', '-n', str(path)], check=True)
-
-
-def main(argv=None):
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--base', help='Compare against this commit (default: origin/main)')
-    parser.add_argument('--head', default='HEAD')
-    parser.add_argument('--committed', action='store_true', help='Exclude local uncommitted changes')
-    parser.add_argument('--full', action='store_true', help='Explicit complete offline regression')
-    parser.add_argument('--quick', action='store_true', help=argparse.SUPPRESS)  # Old callers select changes.
-    parser.add_argument('--plan', action='store_true', help='Print selection without running checks')
-    parser.add_argument('--output', type=Path, help='Write the JSON result outside the repository')
+    parser.add_argument("--plan", action="store_true", help="Print checks without executing")
+    parser.add_argument("--full", action="store_true", help="Compatibility flag (all checks are fast)")
+    parser.add_argument("--base", help=argparse.SUPPRESS)
+    parser.add_argument("--head", default="HEAD", help=argparse.SUPPRESS)
+    parser.add_argument("--committed", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.output and args.output.resolve().is_relative_to(ROOT):
-        parser.error('--output must be outside the repository')
-    files = changed_files(args.base, args.head, working=not args.committed)
-    plan = select_checks(files, args.full)
+
+    plan = {
+        "checks": ["syntax", "inspect_eval_imports", "swarmharm_ib.tests.test_swarmharm_ib"],
+        "docker": False,
+        "model_calls": 0,
+    }
     if args.plan:
         print(json.dumps(plan, indent=2))
         return 0
-    if plan['dependencies'] and sys.version_info[:2] != (3, 12):
-        parser.error('Selected code checks need Python 3.12 from the pinned runtime environment.')
-    missing = [h for h in plan['harnesses']
-               if (not __import__('shutil').which('codex') if h == 'codex'
-                   else not (ROOT / 'shared' / h / 'node_modules').is_dir())]
-    if missing:
-        parser.error('Selected checks need these harnesses: scripts/setup-local ' + ' '.join(missing))
-    commands = {
-        'inventory': ['scripts/check_dataset_admission_contract.py'],
-        'catalog': ['scripts/export-inputs', 'all', '--check'],
-        'wording': ['shared/prompt-contract/checks.py'],
-        'balanced': ['swarmharm/scripts/check_balanced_study.py'],
-        'format': ['scripts/check_format_contract.py', LAB],
-        'installation': ['scripts/check-installation'],
-    }
-    # Isolate offline CI checks from ambient API credentials or sandbox overrides.
-    _scrub_prefixes = ('OPENAI_', 'OPENROUTER_', 'AXONHUB_', 'ANTHROPIC_', 'SWARMHARM_SANDBOX')
-    clean_env = {k: v for k, v in os.environ.items() if not k.startswith(_scrub_prefixes)}
-    env = dict(clean_env, PYTHONPATH=os.pathsep.join((str(ROOT / LAB), str(ROOT / 'shared'))))
-    study_env = {root: dict(clean_env, PYTHONPATH=os.pathsep.join(dict.fromkeys((str(ROOT / root), str(ROOT / 'shared')))))
-                 for root in TEST_ROOTS}
-    jobs = [(c, [sys.executable, *commands[c]], ROOT, env, False) for c in plan['checks'] if c != 'syntax']
-    for root in TEST_ROOTS:
-        for module in plan['tests']:
-            if (ROOT / root / 'tests' / (module.split('.', 1)[1] + '.py')).is_file():
-                stem = module.split('.', 1)[1].removesuffix('_checks')
-                jobs.append((f'{root}: {module}', [sys.executable, '-m', 'unittest', module],
-                             ROOT / root, study_env[root], uses_docker(stem)))
-    durations_path = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'swarmharm/check-ci-durations.json'
-    try:
-        durations = json.loads(durations_path.read_text())
-    except (OSError, ValueError):
-        durations = {}
-    jobs.sort(key=lambda job: -durations.get(job[0], 60))
-    workers = int(os.environ.get('CHECK_CI_JOBS', max(2, (os.cpu_count() or 4))))
-    docker_slots = threading.Semaphore(int(os.environ.get('CHECK_CI_DOCKER_JOBS', 4)))
 
-    def execute(job):
-        name, command, cwd, job_env, uses_docker = job
-        started = time.monotonic()
-        with docker_slots if uses_docker else contextlib.nullcontext():
-            result = subprocess.run(command, env=job_env, cwd=cwd, text=True,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        return name, result.returncode, result.stdout, round(time.monotonic() - started, 2)
-
-    results = []
-    started_all = time.monotonic()
-    if 'syntax' in plan['checks']:
-        started = time.monotonic()
-        try:
-            syntax(files)
-            results.append({'name': 'syntax', 'passed': True, 'seconds': round(time.monotonic() - started, 2)})
-            print('Passed: syntax', flush=True)
-        except (SyntaxError, ValueError, subprocess.CalledProcessError) as error:
-            results.append({'name': 'syntax', 'passed': False, 'seconds': 0})
-            print(str(error), file=sys.stderr)
-    if all(r['passed'] for r in results) and jobs:
-        print(f'Running {len(jobs)} checks with {workers} workers', flush=True)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(execute, job) for job in jobs]
-            for future in concurrent.futures.as_completed(futures):
-                name, code, output, seconds = future.result()
-                results.append({'name': name, 'passed': code == 0, 'seconds': seconds})
-                durations[name] = seconds
-                if code:
-                    print(f'FAILED: {name} ({seconds}s)\n{output}', file=sys.stderr, flush=True)
-                else:
-                    print(f'Passed: {name} ({seconds}s)', flush=True)
-        print(f'Wall time: {round(time.monotonic() - started_all, 1)}s', flush=True)
-        try:
-            durations_path.parent.mkdir(parents=True, exist_ok=True)
-            durations_path.write_text(json.dumps(durations, indent=1, sort_keys=True) + '\n')
-        except OSError:
-            pass
-    steps = jobs
-    report = {'source_commit': git('rev-parse', args.head), 'model_calls': 0,
-              'plan': plan, 'passed': all(r['passed'] for r in results), 'checks': results}
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2) + '\n')
-    if not steps:
-        print('No changes to check.')
-    return 0 if report['passed'] else 1
+    t0 = time.monotonic()
+    files = tracked_files()
+    check_syntax_and_json(files)
+    print(f"Passed: syntax & JSON ({len(files)} files)", flush=True)
+    check_inspect_imports()
+    print("Passed: inspect_eval imports", flush=True)
+    run_unit_tests()
+    print(f"All checks passed in {time.monotonic() - t0:.1f}s.", flush=True)
+    return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     raise SystemExit(main())

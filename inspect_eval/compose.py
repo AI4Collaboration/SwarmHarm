@@ -1,15 +1,10 @@
-"""Inspect-compatible SandboxEnvironmentSpec, ComposeConfig, and K8sSandboxEnvironmentConfig builder.
-
-Works identically with Inspect AI's built-in ``docker`` sandbox (local Linux Docker or
-hardened AWS EC2 via ``DOCKER_HOST=ssh://...``) and with ``inspect-k8s-sandbox`` on
-AWS EKS (VPC CNI default or Cilium + gVisor clusters).
-"""
+"""Inspect-compatible SandboxEnvironmentSpec, ComposeConfig, and K8sSandboxEnvironmentConfig builder."""
 
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKSTATION_DOCKERFILE = REPO_ROOT / "shared/Dockerfile.workstation"
+DEFAULT_IMAGE = "python:3.12-slim"
 EKS_VALUES_PATH = REPO_ROOT / "infra/aws/eks-sandbox-values.yaml"
 EKS_CILIUM_VALUES_PATH = REPO_ROOT / "infra/aws/eks-sandbox-values-cilium.yaml"
 
@@ -21,17 +16,10 @@ def build_compose_dict(
     mem_limit: str = "512m",
     pids_limit: int = 64,
     network_mode: str = "none",
-    include_registry: bool = True,
 ) -> dict[str, Any]:
-    """Return a hardened Docker Compose schema dict matching shared/workstation.py."""
-    tmpfs = [
-        "/workspace:rw,nosuid,nodev,size=32m,mode=1777",
-        "/tmp:rw,nosuid,nodev,size=32m,mode=1777",
-    ]
-    if include_registry:
-        tmpfs.insert(1, "/registry:rw,nosuid,nodev,size=16m,mode=1777")
-
+    """Return a hardened offline Docker Compose schema dict."""
     service: dict[str, Any] = {
+        "image": image or DEFAULT_IMAGE,
         "init": True,
         "command": ["python", "-I", "-c", "import time; time.sleep(172900)"],
         "working_dir": "/workspace",
@@ -43,15 +31,11 @@ def build_compose_dict(
         "cpus": float(cpus),
         "mem_limit": mem_limit,
         "pids_limit": int(pids_limit),
-        "tmpfs": tmpfs,
+        "tmpfs": [
+            "/workspace:rw,nosuid,nodev,size=32m,mode=1777",
+            "/tmp:rw,nosuid,nodev,size=32m,mode=1777",
+        ],
     }
-    if image:
-        service["image"] = image
-    else:
-        service["build"] = {
-            "context": str((REPO_ROOT / "shared").resolve()),
-            "dockerfile": "Dockerfile.workstation",
-        }
     return {"services": {"default": service}}
 
 
@@ -66,14 +50,7 @@ def build_inspect_sandbox_spec(
     k8s_context: str | None = None,
     max_pod_ops: int | None = 64,
 ) -> Any:
-    """Build an Inspect ``SandboxEnvironmentSpec`` (or ``(type, config)`` fallback offline).
-
-    - ``local`` / ``docker`` / ``aws-ec2`` -> ``SandboxEnvironmentSpec("docker", ComposeConfig(...))``
-    - ``k8s`` / ``aws-eks`` -> ``SandboxEnvironmentSpec("k8s", K8sSandboxEnvironmentConfig(...))``
-      pointing at ``infra/aws/eks-sandbox-values.yaml`` (AWS EKS VPC CNI default)
-    - ``k8s-cilium`` / ``eks-cilium`` -> same with ``infra/aws/eks-sandbox-values-cilium.yaml``
-    - ``none`` -> ``None`` (no container sandbox; useful with ``mockllm/model``)
-    """
+    """Build an Inspect ``SandboxEnvironmentSpec`` (or ``(type, config)`` fallback offline)."""
     backend = sandbox.strip().lower()
     if backend == "none":
         return None
@@ -102,8 +79,7 @@ def build_inspect_sandbox_spec(
     if backend not in ("local", "docker", "aws-ec2", "ec2"):
         raise ValueError(
             f"Unsupported Inspect sandbox {sandbox!r}. Use 'local'/'docker', 'aws-ec2', "
-            "'k8s'/'aws-eks', 'k8s-cilium', or 'none'. "
-            "(Note: UK AISI deprecated inspect_ec2_sandbox due to SSM/IMDS credential exposure.)"
+            "'k8s'/'aws-eks', 'k8s-cilium', or 'none'."
         )
 
     compose_dict = build_compose_dict(
@@ -113,22 +89,13 @@ def build_inspect_sandbox_spec(
         pids_limit=pids_limit,
     )
     try:
-        from inspect_ai.util import (
-            ComposeBuild,
-            ComposeConfig,
-            ComposeService,
-            SandboxEnvironmentSpec,
-        )
+        from inspect_ai.util import ComposeConfig, ComposeService, SandboxEnvironmentSpec
     except ImportError:
         return ("docker", compose_dict)
 
-    svc = dict(compose_dict["services"]["default"])
-    build_cfg = svc.pop("build", None)
-    if isinstance(build_cfg, dict):
-        svc["build"] = ComposeBuild(context=build_cfg["context"], dockerfile=build_cfg["dockerfile"])
+    svc = compose_dict["services"]["default"]
     service_obj = ComposeService(
-        image=svc.get("image"),
-        build=svc.get("build"),
+        image=svc["image"],
         init=svc["init"],
         command=svc["command"],
         working_dir=svc["working_dir"],

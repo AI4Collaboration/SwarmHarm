@@ -1,1 +1,0 @@
-"""SwarmHarm tests package."""
