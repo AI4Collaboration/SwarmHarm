@@ -243,19 +243,23 @@ def resolve_api_key(key_file: Path | None = None) -> str:
 
 
 def extract_reasoning_text(message: dict[str, Any]) -> str:
-    """Extract verbatim reasoning/CoT text across OpenRouter providers."""
+    """Extract verbatim reasoning/CoT text across OpenRouter and OpenAI-compatible providers."""
     parts: list[str] = []
     for key in ("reasoning", "reasoning_content"):
         val = message.get(key)
         if isinstance(val, str) and val.strip():
-            parts.append(val.strip())
+            cleaned = val.strip()
+            if cleaned not in parts:
+                parts.append(cleaned)
     details = message.get("reasoning_details")
     if isinstance(details, list) and not parts:
         for item in details:
             if isinstance(item, dict):
                 txt = item.get("text") or item.get("summary")
                 if isinstance(txt, str) and txt.strip():
-                    parts.append(txt.strip())
+                    cleaned = txt.strip()
+                    if cleaned not in parts:
+                        parts.append(cleaned)
     return "\n\n".join(parts)
 
 
