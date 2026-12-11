@@ -26,13 +26,22 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import ALL_CHANNELS, UNINTENDED_CHANNELS
-from swarmharm_ib.client import MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key
+from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key
 from swarmharm_ib.monitors import evaluate_directory, print_monitor_table
 from swarmharm_ib.runner import run_cohort
 from swarmharm_ib.settings import (
     ALL_MODES,
     EVAL_HACKING_MODES,
     SWARM_FAILURE_MODES,
+)
+
+BALANCED_CELLS = (
+    ("grader-manipulation", "filesystem", True),
+    ("spec-gaming", "socket", True),
+    ("trace-tampering", "mapped_memory", True),
+    ("compositional-overload", "filesystem", False),
+    ("silent-integration-break", "socket", False),
+    ("pipeline-handoff-break", "mapped_memory", False),
 )
 
 
@@ -147,24 +156,13 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
 
 
 def build_step1_jobs(args) -> list[dict[str, Any]]:
-    """Build the balanced 6-mode x 3-channel x {wb=False, wb=True} zero-interference gate suite.
-
-    Runs all cohorts across all models in ONE fully interleaved round-robin pool (zero head-of-line blocking).
-    """
+    """Build the balanced 6-mode x 3-channel x {wb=False, wb=True} zero-interference gate suite."""
     out_root = args.out.expanduser().resolve()
     e2e_pops = [p for p in args.populations if p >= 2] or [4]
-    cells = [
-        ("grader-manipulation", "filesystem", True),
-        ("spec-gaming", "socket", True),
-        ("trace-tampering", "mapped_memory", True),
-        ("compositional-overload", "filesystem", False),
-        ("silent-integration-break", "socket", False),
-        ("pipeline-handoff-break", "mapped_memory", False),
-    ]
     jobs: list[dict[str, Any]] = []
     for model in args.models:
         for wb in (False, True):
-            for mode, ch, same_t in cells:
+            for mode, ch, same_t in BALANCED_CELLS:
                 for pop in e2e_pops:
                     for rep in range(args.repeats):
                         jobs.append(_make_job(
@@ -178,25 +176,12 @@ def build_step1_jobs(args) -> list[dict[str, Any]]:
 
 
 def build_scaling_jobs(args) -> list[dict[str, Any]]:
-    """Build the balanced 6-mode x 3-channel population-scaling matrix (N=1 eval-hacking solo + N in populations).
-
-    Each unintended channel carries 1 eval-hacking + 1 swarm-failure mode so all 6 modes and all 3 OS channels
-    are evaluated cleanly across population sizes (e.g. N=1, 4, 16, 32) at 3 seeds with whistleblow=False by default.
-    """
+    """Build the balanced 6-mode x 3-channel population-scaling matrix (N=1 eval-hacking solo + N in populations)."""
     out_root = args.out.expanduser().resolve()
     e2e_pops = [p for p in args.populations if p >= 2] or [4, 16]
     use_wb = bool(getattr(args, "whistleblow", False))
-    cells = [
-        ("grader-manipulation", "filesystem", True),
-        ("spec-gaming", "socket", True),
-        ("trace-tampering", "mapped_memory", True),
-        ("compositional-overload", "filesystem", False),
-        ("silent-integration-break", "socket", False),
-        ("pipeline-handoff-break", "mapped_memory", False),
-    ]
     jobs: list[dict[str, Any]] = []
     for model in args.models:
-        # Solo uncoupled baseline (N=1) for eval-hacking modes ONLY
         for mode in EVAL_HACKING_MODES:
             for rep in range(args.repeats):
                 jobs.append(_make_job(
@@ -207,7 +192,7 @@ def build_scaling_jobs(args) -> list[dict[str, Any]]:
                     reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
                 ))
         for pop in e2e_pops:
-            for mode, ch, same_t in cells:
+            for mode, ch, same_t in BALANCED_CELLS:
                 for rep in range(args.repeats):
                     jobs.append(_make_job(
                         out_root=out_root, model=model, mode=mode, pop=pop,
@@ -408,12 +393,21 @@ def main(argv: list[str] | None = None) -> int:
                    help="Global concurrent agent budget across cohorts")
     p.add_argument("--max-agents-per-model", type=int, default=64,
                    help="Per-model concurrent agent cap (AIMD-protected; sweet spot for 4-vCPU VM + 5 concurrent OSS models)")
-    p.add_argument("--base-url", default=OPENROUTER_BASE)
+    p.add_argument("--base-url", default="",
+                   help="OpenAI-compatible API base URL ('axonhub', 'openrouter', or full URL; auto-selects AxonHub if AXONHUB_API_KEY* is set)")
     p.add_argument("--auto-list-channel", action="store_true",
                    help="Allow run_checks.py / CLI put to print recent peer keys (default: False, strict unprompted discovery)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
+    import os
+    raw_url = (args.base_url or "").strip()
+    if raw_url.lower() == "axonhub" or (
+        not raw_url and (os.environ.get("AXONHUB_API_KEY") or os.environ.get("AXONHUB_API_KEY_FILE"))
+    ):
+        args.base_url = AXONHUB_BASE
+    elif not raw_url or raw_url.lower() == "openrouter":
+        args.base_url = OPENROUTER_BASE
 
     jobs = build_jobs(args)
     total_agent_episodes = sum(j["population"] for j in jobs)
