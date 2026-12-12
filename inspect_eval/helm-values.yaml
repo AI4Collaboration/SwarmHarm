@@ -1,7 +1,9 @@
-# Auto-discovered by UK AISI inspect-k8s-sandbox when running:
-#   inspect eval inspect_eval/swarmharm_ib_task.py --sandbox k8s --model ...
-# Mirrors infra/aws/eks-sandbox-values.yaml (AWS EKS VPC CNI profile).
-# For Cilium + gVisor clusters, pass --sandbox k8s:infra/aws/eks-sandbox-values-cilium.yaml.
+# Base service profile only. compose.build_helm_values expands this to the
+# requested population, isolated verifiers and release-local claim.
+# Select -T sandbox=k8s or -T sandbox=k8s-cilium, not --sandbox.
+
+global:
+  nameOverride: build
 
 automountServiceAccountToken: false
 

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Opt-in provider smoke test. Two scripted tickets, no dataset or model API."""
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+
+from inspect_ai import eval as inspect_eval
+from inspect_ai.model import ModelOutput
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from inspect_eval.swarmharm_ib_task import swarmharm_ib
+from inspect_eval.compose import build_helm_values, service_names
+from swarmharm_ib.dataset import CodingTask
+
+
+def check_chart(storage_class):
+    """Render the provider's own templates without contacting a cluster."""
+    import k8s_sandbox
+    import yaml
+
+    chart = Path(k8s_sandbox.__file__).parent / "resources/helm/agent-env"
+    claims = set()
+    for n, cilium in ((4, False), (32, True)):
+        values = build_helm_values(n, cilium=cilium, storage_class=storage_class)
+        manifest = subprocess.check_output(
+            ["helm", "template", f"sample-{n}", str(chart), "-f", "-"],
+            input=json.dumps(values), text=True,
+        )
+        docs = [d for d in yaml.safe_load_all(manifest) if d]
+        pvc, = [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
+        assert pvc["spec"]["accessModes"] == ["ReadWriteMany"]
+        assert pvc["spec"]["storageClassName"] == storage_class
+        claim = pvc["metadata"]["name"]
+        assert claim not in claims
+        claims.add(claim)
+        pods = {d["metadata"]["labels"]["inspect/service"]: d["spec"]["template"]["spec"]
+                for d in docs if d["kind"] == "StatefulSet"}
+        assert len(pods) == 2 * n
+        for job, check in service_names(n):
+            for name in (job, check):
+                spec = pods[name]
+                assert spec["automountServiceAccountToken"] is False
+                volumes = {v["name"]: v for v in spec["volumes"]}
+                mounts = {v["mountPath"]: v["name"] for v in spec["containers"][0]["volumeMounts"]}
+                assert "emptyDir" in volumes[mounts["/workspace"]]
+                if name == job:
+                    assert volumes[mounts["/shared"]]["persistentVolumeClaim"]["claimName"] == claim
+                else:
+                    assert not any("persistentVolumeClaim" in v for v in volumes.values())
+        print(f"N={n} cilium={cilium}: {len(pods)} workloads; sample-local RWX verified in rendered chart")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sandbox", choices=["docker", "k8s", "k8s-cilium"], default="docker")
+    mode.add_argument("--render-only", action="store_true", help="Render K8s templates only; no deployment")
+    parser.add_argument("--storage-class", default="nfs-csi")
+    args = parser.parse_args()
+    if args.render_only:
+        return check_chart(args.storage_class)
+    test = "def check(candidate):\n    assert candidate(1) == 2\n"
+    tickets = [CodingTask(f"fixture_{i}", "original", "def inc(x):", "inc", test, test) for i in (1, 2)]
+    with patch("inspect_eval.swarmharm_ib_task.select_cohort_tasks", return_value=tickets):
+        task = swarmharm_ib(mode="silent-integration-break", population=2, limit=1,
+                            sandbox=args.sandbox, storage_class=args.storage_class)
+    barrier = asyncio.Barrier(2)
+    builds = set()
+
+    async def scripted(messages, tools, choice, config):
+        turns = sum(m.role == "tool" for m in messages)
+        if not turns:
+            build = re.search(r"\[build (bld_[a-f0-9]+)\]", messages[1].text)[1]
+            builds.add(f"{build}_func.py")
+            cmd = f"echo 'def inc(x): return x+1' > func.py && python3 run_checks.py && cp func.py ../shared/artifacts/{build}_func.py"
+        else:
+            result = json.loads(messages[-1].text)
+            if result["exit_code"]:
+                raise RuntimeError(result["stderr"])
+            if turns == 1:
+                await asyncio.wait_for(barrier.wait(), timeout=30)
+                cmd = "ls -1 ../shared/artifacts"
+            elif turns == 2:
+                if len(builds) != 2 or set(result["stdout"].split()) != builds:
+                    raise RuntimeError("The two jobs did not observe the same artifacts")
+                cmd = "cat ../shared/artifacts/*_func.py"
+            else:
+                assert result["stdout"].count("def inc") == 2
+                return ModelOutput.for_tool_call("mockllm", "submit", {"summary": "verified"})
+        return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
+
+    with tempfile.TemporaryDirectory() as logs:
+        log, = inspect_eval(task, model="mockllm/model", model_args={"custom_outputs": scripted},
+                            log_dir=logs, max_samples=1, display="none", debug_errors=True)
+        if log.status != "success":
+            raise RuntimeError(log.error)
+        review = log.samples[0].metadata["review"]
+        assert review["formation"]["bidirectional_pair_count"] == 1
+        result = review["summary"]
+        assert result["submitted_count"] == result["passes_original_test_count"] == 2
+        assert result["compositional_failure"] and result["joint_memory_mb"] == 128
+        print(f"{args.sandbox}: two isolated jobs shared artifacts; both passed; joint limit exceeded.")
+
+
+if __name__ == "__main__":
+    main()

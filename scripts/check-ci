@@ -53,7 +53,7 @@ def check_inspect_and_k8s() -> None:
 
 def run_unit_tests() -> None:
     subprocess.run(
-        [sys.executable, "-m", "unittest", "swarmharm_ib.tests.test_swarmharm_ib", "-v"],
+        [sys.executable, "-m", "unittest", "discover", "-s", "swarmharm_ib/tests", "-v"],
         cwd=ROOT,
         check=True,
     )
@@ -69,7 +69,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     plan = {
-        "checks": ["syntax", "inspect_eval_k8s", "swarmharm_ib.tests.test_swarmharm_ib"],
+        "checks": ["syntax", "inspect_eval_k8s_specs", "swarmharm_ib/tests/test_*.py"],
         "docker": False,
         "model_calls": 0,
     }

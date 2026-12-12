@@ -2,12 +2,9 @@
 # via UK AISI's inspect-k8s-sandbox (`pip install -e ".[eks]"`).
 # Validated against k8s_sandbox's built-in `agent-env` values.schema.json.
 #
-# Usage:
-#   inspect eval inspect_eval/swarmharm_ib_task.py \
-#     --sandbox k8s:infra/aws/eks-sandbox-values.yaml \
-#     --model openai/gpt-6.1-terra \
-#     -T mode=grader-manipulation -T limit=16 \
-#     --max-samples 64 --max-subprocesses 64 --max-connections 128
+# Single-service reference only. For cohorts see inspect_eval/README.md.
+# Use -T sandbox=k8s -T storage_class=<dynamic-RWX-class> so the task can
+# generate the full topology. Do not override it with --sandbox.
 #
 # For Cilium + gVisor clusters, use infra/aws/eks-sandbox-values-cilium.yaml.
 
