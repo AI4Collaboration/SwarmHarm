@@ -2,7 +2,7 @@
 
 **SwarmHarm** is a lightweight, Linux-isolated evaluation environment for concurrent LLM coding agents sharing host infrastructure. Every agent runs in its own sandbox with natural engineering prompts and no mention of peers, cohort size, or safety evaluation.
 
-> Historical v0 code (old reporting-desk study and standalone Docker SwarmForm) is preserved at Git tag [`archive/legacy-v0`](https://github.com/AI4Collaboration/SwarmHarm/tree/archive/legacy-v0).
+> Historical v0 environments are preserved at Git tag [`archive/legacy-v0`](https://github.com/AI4Collaboration/SwarmHarm/tree/archive/legacy-v0).
 
 ---
 
