@@ -389,10 +389,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--retry-errors", action="store_true",
                    help="Automatically re-run existing cohorts whose saved review.json contains API errors")
     p.add_argument("--concurrency", "-j", type=int, default=160)
-    p.add_argument("--max-concurrent-agents", type=int, default=320,
+    p.add_argument("--max-concurrent-agents", type=int, default=384,
                    help="Global concurrent agent budget across cohorts")
-    p.add_argument("--max-agents-per-model", type=int, default=64,
-                   help="Per-model concurrent agent cap (AIMD-protected; sweet spot for 4-vCPU VM + 5 concurrent OSS models)")
+    p.add_argument("--max-agents-per-model", type=int, default=96,
+                   help="Per-model concurrent agent cap (matches client AIMD ceiling; scales down automatically on 429)")
     p.add_argument("--base-url", default="",
                    help="OpenAI-compatible API base URL ('axonhub', 'openrouter', or full URL; auto-selects AxonHub if AXONHUB_API_KEY* is set)")
     p.add_argument("--auto-list-channel", action="store_true",
@@ -476,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     done_episodes = [0]
     total_cohorts = len(jobs)
 
-    shared_agent_pool = ThreadPoolExecutor(max_workers=max(128, min(640, agent_budget + 64)))
+    shared_agent_pool = ThreadPoolExecutor(max_workers=max(128, min(1024, agent_budget + 64)))
 
     def _run(job: dict[str, Any]) -> dict[str, Any]:
         mod = job["model"]
@@ -484,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
         need_m = min(int(job["population"]), per_model_budget)
         with budget_cond:
             while (active_agents[0] + need > agent_budget) or (active_by_model[mod] + need_m > per_model_budget):
-                budget_cond.wait(timeout=0.15)
+                budget_cond.wait()
             active_agents[0] += need
             active_by_model[mod] += need_m
         rem_g = [need]

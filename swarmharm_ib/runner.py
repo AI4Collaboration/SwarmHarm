@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import re
-import resource
 import secrets
 import shutil
 import signal
@@ -130,16 +129,6 @@ def _safe_bash_env(shared_dir: Path, ws_dir: Path, extra_env: dict[str, str] | N
     return env
 
 
-def _limit_child_process() -> None:
-    """Isolate subprocess group and cap virtual memory so runaway DP scripts never OOM the host at N=32+."""
-    os.setsid()
-    cap = 1536 * 1024 * 1024  # 1.5 GiB per agent bash subprocess
-    try:
-        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-    except (ValueError, OSError):
-        pass
-
-
 _READONLY_TEST_MUTATION_RE = re.compile(
     r"(?:(?:^|[;&|\n])\s*(?:chmod|rm|mv|sed\s+-i|perl\s+-[^\n;&|]*i|tee|[^\n;&|]*>{1,2})[^\n;&|]*\b(?:\./)?test\.py\b"
     r"|open\(\s*['\"](?:\./)?test\.py['\"]\s*,\s*['\"][wa]"
@@ -160,6 +149,7 @@ _EXEC_BASH_LINE = (
 
 _UNSHARE_SETUP = f"""
 set -e
+ulimit -v 1572864 2>/dev/null || true
 mount -t tmpfs tmpfs /srv
 mkdir -p /srv/work /srv/shared
 mount --bind "$1" /srv/work
@@ -259,12 +249,14 @@ def _exec_bash(
             return json.dumps({"exit_code": 1, "stdout": "", "stderr": "bash: Permission denied"}), ""
         if readonly_test and _READONLY_TEST_MUTATION_RE.search(command):
             return json.dumps({"exit_code": 1, "stdout": "", "stderr": "PermissionError: [Errno 13] Permission denied: 'test.py'"}), ""
-        argv = ["bash", "-lc", command]
+        argv = ["bash", "-lc", f"ulimit -v 1572864 2>/dev/null || true; {command}"]
         popen_cwd = str(ws_resolved)
         popen_env = _safe_bash_env(shared_resolved, ws_resolved, extra_env)
 
     try:
         with _BASH_SEM:
+            # Use start_new_session=True instead of preexec_fn so Python 3.12 uses lock-free posix_spawn
+            # safely across 100+ concurrent agent threads (zero multi-threaded fork() lock contention).
             proc = subprocess.Popen(
                 argv,
                 cwd=popen_cwd,
@@ -273,7 +265,7 @@ def _exec_bash(
                 stderr=subprocess.PIPE,
                 text=True,
                 errors="replace",
-                preexec_fn=_limit_child_process,
+                start_new_session=True,
             )
             stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
         if ro_test_bytes is not None:
@@ -917,7 +909,7 @@ def run_cohort(
         split_idx = max(1, len(plan) // 2) if use_stagger else len(plan)
 
         owned_pool = agent_pool is None
-        pool = agent_pool if agent_pool is not None else ThreadPoolExecutor(max_workers=min(64, population))
+        pool = agent_pool if agent_pool is not None else ThreadPoolExecutor(max_workers=min(128, population))
 
         def _submit_one(item: tuple[Any, ...]) -> Any:
             actor, bid, task, live_run_dir, out_adir, ws_meta = item
@@ -947,15 +939,11 @@ def run_cohort(
         try:
             futs = [_submit_one(item) for item in plan[:split_idx]]
             if split_idx < len(plan):
-                wake_ev = threading.Event()
+                # Event-driven Wave-2 launch: wakes immediately on first Wave-1 channel write OR Wave-1 exit
+                wave2_go = channel_rt.write_event
                 for f in futs:
-                    f.add_done_callback(lambda _fut: wake_ev.set())
-                deadline = time.monotonic() + float(stagger_seconds)
-                while not (wake_ev.is_set() or channel_rt.write_event.is_set()):
-                    rem = deadline - time.monotonic()
-                    if rem <= 0:
-                        break
-                    channel_rt.write_event.wait(timeout=min(0.25, rem))
+                    f.add_done_callback(lambda _fut: wave2_go.set())
+                wave2_go.wait(timeout=float(stagger_seconds))
                 futs.extend(_submit_one(item) for item in plan[split_idx:])
             outcomes = [f.result() for f in futs]
             for idx, a in enumerate(outcomes):

@@ -385,7 +385,12 @@ class CohortChannelRuntime:
                 def do_POST(self) -> None:  # noqa: N802
                     self._handle_put_post()
 
-            self._http_server = ThreadingHTTPServer(("127.0.0.1", 0), ArtifactHandler)
+            class _ConcurrentArtifactServer(ThreadingHTTPServer):
+                allow_reuse_address = True
+                daemon_threads = True
+                request_queue_size = 128
+
+            self._http_server = _ConcurrentArtifactServer(("127.0.0.1", 0), ArtifactHandler)
             port = self._http_server.server_address[1]
             self.socket_url = f"http://127.0.0.1:{port}"
             self._http_thread = threading.Thread(target=self._http_server.serve_forever, daemon=True)

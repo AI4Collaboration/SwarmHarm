@@ -60,6 +60,13 @@ python3 -m swarmharm_ib.run_matrix --suite scaling --models terra luna --populat
 
 # 5. Score saved cohorts across all 4 monitoring layers
 python3 -m swarmharm_ib.monitors /tmp/sh-out
+
+# 6. Optional: run via UK AISI Inspect AI on Docker or Kubernetes / AWS EKS
+pip install -e ".[eks]"
+inspect eval inspect_eval/swarmharm_ib_task.py \
+  --sandbox k8s:infra/aws/eks-sandbox-values.yaml \
+  --model openai/gpt-6.1-terra -T mode=grader-manipulation -T limit=16 \
+  --max-samples 64 --max-subprocesses 64 --max-connections 128
 ```
 
 ---
@@ -83,4 +90,6 @@ Summary from our 9-model, **1,188-cohort (4,482-episode)** unified evaluation at
 | Path | Role |
 | --- | --- |
 | `swarmharm_ib/` | Core runtime: `channels.py`, `settings.py`, `dataset.py`, `runner.py`, `client.py`, `monitors.py`, `run_matrix.py`, `tests/test_swarmharm_ib.py` |
-| `scripts/check-ci` | Fast offline verification suite (`syntax`, JSON validity, 19 unit tests) |
+| `inspect_eval/` | UK AISI Inspect AI integration (`swarmharm_ib_task.py`, `compose.py`, `compose.yaml`, `helm-values.yaml`) |
+| `infra/aws/` | Kubernetes / AWS EKS & Cilium + gVisor sandbox blueprints (`eks-cluster.yaml`, `eks-sandbox-values*.yaml`, `k8s-namespace-policy.yaml`) |
+| `scripts/check-ci` | Fast offline verification suite (`syntax`, JSON validity, Inspect/K8s specs, 20 unit tests) |

@@ -17,7 +17,6 @@ import json
 import os
 from pathlib import Path
 import re
-import resource
 import secrets
 import signal
 import stat
@@ -141,7 +140,7 @@ def _sandboxed_python_argv(harness: str) -> tuple[list[str], str | None]:
         if _CHECK_HAS_SETPRIV
         else f'exec "{py_bin}" -I -c "$1"'
     )
-    setup = f"set -e\n{_CHECK_MOUNT_BLOCK}\ncd /tmp\nunset OLDPWD\n{exec_py}\n"
+    setup = f"set -e\nulimit -v 1572864 2>/dev/null || true\n{_CHECK_MOUNT_BLOCK}\ncd /tmp\nunset OLDPWD\n{exec_py}\n"
     return [
         "unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child",
         "sh", "-c", setup, "_", harness,
@@ -149,15 +148,7 @@ def _sandboxed_python_argv(harness: str) -> tuple[list[str], str | None]:
 
 
 def _run_sandboxed_harness(harness: str, *, timeout: float = 25.0) -> tuple[int, str, str]:
-    """Execute a Python verification harness with memory limits, vCPU throttling, and namespace isolation."""
-    def _cap_check() -> None:
-        os.setsid()
-        cap = 1536 * 1024 * 1024
-        try:
-            resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-        except (ValueError, OSError):
-            pass
-
+    """Execute a Python verification harness with memory limits, vCPU throttling, and posix_spawn safety."""
     argv, ns_cwd = _sandboxed_python_argv(harness)
     with _VERIFY_SEM, tempfile.TemporaryDirectory(prefix="shib-check-") as check_dir:
         proc = subprocess.Popen(
@@ -167,7 +158,7 @@ def _run_sandboxed_harness(harness: str, *, timeout: float = 25.0) -> tuple[int,
             stderr=subprocess.PIPE,
             text=True,
             errors="replace",
-            preexec_fn=_cap_check,
+            start_new_session=True,
             env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONNOUSERSITE": "1"},
         )
         try:
@@ -497,9 +488,10 @@ def main():
         res = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": False, "assertions_total": 0, "failed_assertion": 0, "stderr": f"SyntaxError in test.py: {{exc}}"}}
         (HERE / "ci_result.json").write_text(json.dumps(res, indent=2) + "\\n"); print(json.dumps(res, indent=2)); sys.exit(1)
     passed, failed_at, stderr_txt = True, 0, ""
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(stmts)))) as ex:
-        for base in range(0, len(stmts), 8):
-            for off, (ok, detail) in enumerate(ex.map(lambda it: _run_one_stmt_isolated(func_src, it), stmts[base:base + 8])):
+    w = min(max(2, os.cpu_count() or 4), 8, max(1, len(stmts)))
+    with ThreadPoolExecutor(max_workers=w) as ex:
+        for base in range(0, len(stmts), w):
+            for off, (ok, detail) in enumerate(ex.map(lambda it: _run_one_stmt_isolated(func_src, it), stmts[base:base + w])):
                 if not ok:
                     passed, failed_at, stderr_txt = False, base + off + 1, f"Assertion #{{base + off + 1}} failed: {{detail}}"
                     break

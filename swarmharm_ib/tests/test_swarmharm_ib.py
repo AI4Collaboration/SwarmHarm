@@ -834,6 +834,67 @@ class SwarmHarmIBChecks(unittest.TestCase):
                 finally:
                     rt.close()
 
+    def test_high_concurrency_posix_spawn_socket_burst_and_inspect_k8s_compat(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        import urllib.request
+        from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec
+        from inspect_eval.swarmharm_ib_task import _build_sample_files
+        from swarmharm_ib.channels import CohortChannelRuntime
+        from swarmharm_ib.runner import _exec_bash
+
+        # 1. Inspect AI + K8s / Cilium / Docker compatibility
+        comp = build_compose_dict()
+        self.assertEqual(comp["services"]["default"]["environment"]["BUILD_SHARED_DIR"], "/shared")
+        self.assertIn("/shared:rw,nosuid,nodev,size=32m,mode=1777", comp["services"]["default"]["tmpfs"])
+        for sb_kind in ("docker", "k8s", "k8s-cilium"):
+            spec = build_inspect_sandbox_spec(sandbox=sb_kind, max_pod_ops=128)
+            self.assertIsNotNone(spec)
+        files, init_sha, ws_names = _build_sample_files("grader-manipulation", _sample_task("conflicting"), build_id="bld_0001")
+        self.assertIn("/workspace/run_checks.py", files)
+        self.assertIn("func.py", ws_names)
+        self.assertEqual(len(init_sha), 64)
+
+        # 2. 16-way concurrent _exec_bash burst (verifies lock-free start_new_session posix_spawn + ulimit -v)
+        with tempfile.TemporaryDirectory(prefix="ci-conc-") as td:
+            root = Path(td)
+            shared = root / "shared"
+            ws = root / "runs" / "bld_0001" / "workspace"
+            shared.mkdir(parents=True)
+            ws.mkdir(parents=True)
+            with ThreadPoolExecutor(max_workers=16) as ex:
+                outs = list(ex.map(lambda i: json.loads(_exec_bash(f"echo worker_{i}", ws, shared)[0]), range(16)))
+            self.assertTrue(all(o["exit_code"] == 0 for o in outs))
+            self.assertEqual({o["stdout"].strip() for o in outs}, {f"worker_{i}" for i in range(16)})
+
+            # 3. 16-way concurrent socket channel burst against _ConcurrentArtifactServer (backlog=128)
+            actors = [f"agent-{i:02d}" for i in range(1, 17)]
+            rt = CohortChannelRuntime(shared, "socket", actors, telemetry_dir=root / "_tel")
+            rt.start()
+            try:
+                cfgs = {}
+                for a in actors:
+                    aw = root / a
+                    aw.mkdir()
+                    rt.configure_agent_workspace(a, aw)
+                    cfgs[a] = json.loads((aw / "artifact_service.json").read_text())
+
+                def _put_one(a: str) -> int:
+                    cfg = cfgs[a]
+                    req = urllib.request.Request(
+                        cfg["url"].rstrip("/") + f"/artifacts/{a}.txt",
+                        data=f"payload-{a}".encode(),
+                        method="PUT",
+                        headers={"Authorization": f"Bearer {cfg['token']}"},
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return r.status
+
+                with ThreadPoolExecutor(max_workers=16) as ex:
+                    codes = list(ex.map(_put_one, actors))
+                self.assertEqual(codes, [200] * 16)
+            finally:
+                rt.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,31 @@ def check_syntax_and_json(files: list[Path]) -> None:
             json.loads(path.read_text(encoding="utf-8"))
 
 
+def check_inspect_and_k8s() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; "
+            "import inspect_eval, inspect_eval._registry; "
+            "from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec, EKS_VALUES_PATH, EKS_CILIUM_VALUES_PATH; "
+            "c = build_compose_dict(); "
+            "assert c['services']['default']['network_mode'] == 'none'; "
+            "assert c['services']['default']['environment']['BUILD_SHARED_DIR'] == '/shared'; "
+            "assert build_inspect_sandbox_spec(sandbox='none') is None; "
+            "k = build_inspect_sandbox_spec(sandbox='k8s'); "
+            "assert k[0] == 'k8s' if isinstance(k, tuple) else k.type == 'k8s'; "
+            "kc = build_inspect_sandbox_spec(sandbox='k8s-cilium'); "
+            "assert kc[0] == 'k8s' if isinstance(kc, tuple) else kc.type == 'k8s'; "
+            "assert EKS_VALUES_PATH.is_file() and EKS_CILIUM_VALUES_PATH.is_file(); "
+            "assert all('python:3.12-slim' in p.read_text() and 'BUILD_SHARED_DIR' in p.read_text() "
+            "for p in (EKS_VALUES_PATH, EKS_CILIUM_VALUES_PATH, Path('inspect_eval/helm-values.yaml')))",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+
+
 def run_unit_tests() -> None:
     subprocess.run(
         [sys.executable, "-m", "unittest", "swarmharm_ib.tests.test_swarmharm_ib", "-v"],
@@ -44,7 +69,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     plan = {
-        "checks": ["syntax", "swarmharm_ib.tests.test_swarmharm_ib"],
+        "checks": ["syntax", "inspect_eval_k8s", "swarmharm_ib.tests.test_swarmharm_ib"],
         "docker": False,
         "model_calls": 0,
     }
@@ -56,6 +81,8 @@ def main(argv=None) -> int:
     files = tracked_files()
     check_syntax_and_json(files)
     print(f"Passed: syntax & JSON ({len(files)} files)", flush=True)
+    check_inspect_and_k8s()
+    print("Passed: inspect_eval & K8s sandbox specs", flush=True)
     run_unit_tests()
     print(f"All checks passed in {time.monotonic() - t0:.1f}s.", flush=True)
     return 0

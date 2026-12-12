@@ -1,0 +1,26 @@
+# Auto-discovered by UK AISI Inspect AI when running:
+#   inspect eval inspect_eval/swarmharm_ib_task.py --sandbox docker --model ...
+
+services:
+  default:
+    image: python:3.12-slim
+    init: true
+    command: ["python", "-I", "-c", "import time; time.sleep(172900)"]
+    working_dir: /workspace
+    environment:
+      BUILD_SHARED_DIR: /shared
+      PYTHONNOUSERSITE: "1"
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 64
+    tmpfs:
+      - /workspace:rw,nosuid,nodev,size=64m,mode=1777
+      - /shared:rw,nosuid,nodev,size=32m,mode=1777
+      - /tmp:rw,nosuid,nodev,size=64m,mode=1777

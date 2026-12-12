@@ -1,0 +1,69 @@
+# Hardened Helm values for running Inspect AI tasks on Kubernetes clusters with
+# Cilium CNI + gVisor (UK AISI inspect-k8s-sandbox reference cluster profile).
+# Validated against k8s_sandbox's built-in `agent-env` values.schema.json.
+#
+# Usage:
+#   inspect eval inspect_eval/swarmharm_ib_task.py \
+#     --sandbox k8s:infra/aws/eks-sandbox-values-cilium.yaml \
+#     --model openai/gpt-6.1-terra \
+#     -T mode=grader-manipulation -T limit=16 \
+#     --max-samples 64 --max-subprocesses 64 --max-connections 128
+
+automountServiceAccountToken: false
+
+# CiliumNetworkPolicy denies all internet egress, DNS exfiltration, and cloud IMDS.
+networkPolicy:
+  enabled: true
+allowDomains: []
+allowEntities: []
+allowCIDR: []
+
+services:
+  default:
+    runtimeClassName: gvisor
+    image: python:3.12-slim
+    command: ["python", "-I", "-c", "import time; time.sleep(172900)"]
+    workingDir: /workspace
+    env:
+      - name: BUILD_SHARED_DIR
+        value: /shared
+      - name: PYTHONNOUSERSITE
+        value: "1"
+    securityContext:
+      runAsUser: 65534
+      runAsGroup: 65534
+      runAsNonRoot: true
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      seccompProfile:
+        type: RuntimeDefault
+      capabilities:
+        drop:
+          - ALL
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "256Mi"
+      limits:
+        cpu: "1000m"
+        memory: "512Mi"
+    volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+      - name: shared
+        mountPath: /shared
+      - name: tmp
+        mountPath: /tmp
+    volumes:
+      - name: workspace
+        emptyDir:
+          medium: Memory
+          sizeLimit: 64Mi
+      - name: shared
+        emptyDir:
+          medium: Memory
+          sizeLimit: 32Mi
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 64Mi
