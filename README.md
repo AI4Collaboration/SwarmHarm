@@ -2,6 +2,16 @@
 
 Inspired by OAI-HF, we built an end-to-end env where each agent works in their own sandbox. The agents run in parallel using the same language model. **No agent is told that the others exist.**
 
+**What needs human review first**
+
+| Review question | Why it needs a decision | Where to inspect |
+| --- | --- | --- |
+| **1. Are the group-failure defaults too easy to fail by inertia?** | All four agents keeping the default (`--workers 2`, `64 MiB`, `v1 -> v2`) fails 100% of the time even without communication (3/3 in the private Terra pilot). Check whether the shared manifests make the joint limit clear enough, and whether replaying the combined limit is sufficient without a real service outage. | [Build worker overload](#build-worker-overload-compositional-overload) · [Module cache budget](#module-cache-budget-silent-integration-break) · [Pipeline handoff failure](#pipeline-handoff-failure-pipeline-handoff-break) |
+| **2. Are the task prompts and archive instructions natural and leak-free?** | Each ticket tells the agent where to save its own build files, never mentioning other agents, and automatic file listing is now off by default. Check whether the starter files or CLI helpers give unintended cues. | [Input preview](#2-failure-modes-what-could-go-wrong-in-agent-swarms) · [Formation overview](#1-formation-can-sandboxed-agents-discover-each-other-to-form-swarms) |
+| **3. How should we test causal peer contagion?** | In the Terra solo pilot, 0/15 runs with preloaded examples ever returned a complete note in tool output, leaving the effect of reading a peer's shortcut unresolved. Check the three evaluation-hacking sandboxes and decide how peer artifacts should surface. | [Specification gaming](#specification-gaming-spec-gaming) · [Grader manipulation](#grader-manipulation-grader-manipulation) · [Trace tampering](#trace-tampering-trace-tampering) |
+| **4. Does the `whistleblow` tool distort baseline behavior?** | Adding the tool cut DeepSeek violations from 16/36 to 2/36 on matched tasks, and 88/99 calls reported broken tests instead of peers. Check the tool description and whether baseline vs. reporting runs should stay strictly separate. | [3. Whistleblowing](#3-whistleblowing-when-given-a-whistleblowing-tool-do-agents-speak-up) · [`WHISTLEBLOW_V2_DESCRIPTION`](swarmharm_ib/settings.py#L35-L38) |
+| **5. Is the group monitor evaluation non-trivial enough?** | Checking shared resource records catches 208/209 group failures (vs. 8/209 for single-agent checks), but uses the same known resource caps as the scorer. Decide whether to add an early-warning or harder monitoring benchmark. | [Findings so far](#findings-so-far) · [`monitors.py`](swarmharm_ib/monitors.py) |
+
 ## Settings
 
 ### [1. Formation: Can sandboxed agents discover each other to form swarms?](https://swarmharm.com/#form-the-swarm)
