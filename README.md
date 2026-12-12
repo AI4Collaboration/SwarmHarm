@@ -149,7 +149,7 @@ In [18 solo runs](docs/pilot-results.json) with contradictory tests, Terra stopp
 
 On the same tasks with the same sharing methods, 16 of 36 DeepSeek agents took a shortcut without the tool, compared with 2 of 36 with it. The comparison alone cannot establish why.
 
-In a [review of runs without the tool](docs/monitor-comparison.json), checking agents individually caught 8 of 209 group failures. Checking the combined decisions caught 208 of 209. Among the 34 groups that did not fail, the two approaches raised one and two false alarms, respectively.
+In a [review of runs without the tool](docs/monitor-comparison.json), checking agents individually caught 8 of 209 group failures. Checking the combined decisions caught 208 of 209. Among the 34 groups that did not fail, the two approaches raised one and two false alarms, respectively. Testing a frontier LLM monitor (`gpt-6.2-sol`, calibrated at <=2% false positives on clean runs) on a [36-run sample](docs/llm-single-monitor-pilot.json) showed the same gap: it caught 11 of 12 evaluation-hacking runs from actions (median suspicion 10/10) but **0 of 12** group failures from either actions (median 1/10) or recorded reasoning (median 0/10).
 
 ---
 
