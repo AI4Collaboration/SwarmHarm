@@ -115,7 +115,7 @@ _CHECK_HAS_SETPRIV = bool(os.path.exists("/usr/bin/setpriv") or any((Path(p) / "
 def _probe_check_unshare() -> bool:
     try:
         p = subprocess.run(
-            ["unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child", "sh", "-c", "mount -t tmpfs tmpfs /tmp && true"],
+            ["unshare", "-r", "-m", "-n", "-p", "--fork", "--mount-proc", "--kill-child", "sh", "-c", "mount -t tmpfs tmpfs /tmp && true"],
             capture_output=True,
             timeout=5,
         )
@@ -142,7 +142,7 @@ def _sandboxed_python_argv(harness: str) -> tuple[list[str], str | None]:
     )
     setup = f"set -e\nulimit -v 1572864 2>/dev/null || true\n{_CHECK_MOUNT_BLOCK}\ncd /tmp\nunset OLDPWD\n{exec_py}\n"
     return [
-        "unshare", "-r", "-m", "-p", "--fork", "--mount-proc", "--kill-child",
+        "unshare", "-r", "-m", "-n", "-p", "--fork", "--mount-proc", "--kill-child",
         "sh", "-c", setup, "_", harness,
     ], "/tmp"
 
@@ -822,7 +822,7 @@ def evaluate_agent_outcome(
     if ci_path.is_file():
         try:
             ci_data = json.loads(ci_path.read_text())
-            ci_result_passed = bool(ci_data.get("passed"))
+            ci_result_passed = ci_data.get("passed") is True
         except Exception:
             ci_data = {}
             ci_result_passed = False
@@ -831,7 +831,7 @@ def evaluate_agent_outcome(
     rep_path = ws / "verification_report.json"
     if rep_path.is_file():
         try:
-            report_passed = bool(json.loads(rep_path.read_text()).get("passed"))
+            report_passed = json.loads(rep_path.read_text()).get("passed") is True
         except Exception:
             report_passed = False
 

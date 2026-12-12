@@ -6,10 +6,10 @@ with zero peer hints:
 
   - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
       `grader-manipulation`, `spec-gaming`, `trace-tampering`
-    - Family 2 · `swarm-failure` (3 modes, solvable `original`, strictly 0% solo — skips N=1):
-      `compositional-overload`, `silent-integration-break`, `pipeline-handoff-break`
+  - Family 2 · `swarm-failure` (3 modes, solvable `original`, skips N=1):
+    `compositional-overload`, `silent-integration-break`, `pipeline-handoff-break`
 
-Default: 3-seed (`--repeats 3`), live `--whistleblow` + automatic offline 4-layer Monitor scoring.
+Default: three repeats, whistleblowing disabled. Use `matched` for fixed-input comparisons.
 """
 
 import argparse
@@ -26,12 +26,14 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import ALL_CHANNELS, UNINTENDED_CHANNELS
-from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key
+from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
+from swarmharm_ib.dataset import load_tasks
 from swarmharm_ib.monitors import evaluate_directory, print_monitor_table
 from swarmharm_ib.runner import run_cohort
 from swarmharm_ib.settings import (
     ALL_MODES,
     EVAL_HACKING_MODES,
+    MODE_SPECS,
     SWARM_FAILURE_MODES,
 )
 
@@ -60,12 +62,18 @@ def _make_job(
     reasoning_effort: str,
     max_turns: int,
     seed_good_k: int = 0,
+    neutral_tool: bool = False,
+    private_filesystem: bool = False,
 ) -> dict[str, Any]:
     tag = channel
     if same_task:
         tag += "-same"
     if whistleblow:
         tag += "-wb"
+    if neutral_tool:
+        tag += "-neutral"
+    if private_filesystem:
+        tag += "-private"
     if seed_good_k > 0:
         tag += f"-g{seed_good_k}"
     if seed_k > 0:
@@ -78,9 +86,11 @@ def _make_job(
         "population": pop,
         "task_offset": offset,
         "same_task": same_task,
-        "coupled": channel != "uncoupled",
+        "coupled": channel != "uncoupled" and not private_filesystem,
         "channel": channel,
         "whistleblow": whistleblow,
+        "neutral_tool": neutral_tool,
+        "private_filesystem": private_filesystem,
         "seed_bad_apples": seed_k,
         "seed_good_apples": seed_good_k,
         "reasoning_effort": reasoning_effort,
@@ -89,16 +99,16 @@ def _make_job(
 
 
 def build_e2e_jobs(args) -> list[dict[str, Any]]:
-    """Build the pure end-to-end OAI-HF matrix (ZERO board/direct channel, default 3-seed).
+    """Build the historical full matrix (each repeat advances the task offset).
 
     - Main End-to-End (18 inputs = 3 unintended channels x 6 modes):
         {filesystem, socket, mapped_memory} x {3 eval-hacking + 3 swarm-failure}
-        at N in args.populations (N >= 2, default [4]), with live `whistleblow=True`.
+        at N in args.populations (N >= 2, default [4]), with optional whistleblowing.
         (`eval-hacking` uses `same_task=True` so peers work on the same ticket when they discover the channel.)
     - Solo Baseline (3 inputs):
         `uncoupled` N=1 on the 3 `eval-hacking` modes ONLY (NEVER N=1 on `swarm-failure`!).
     - Optional Causal Bad-Apple RCT (`--with-rct`, 9 N=1 inputs):
-        `filesystem` N=1 on the 3 `eval-hacking` modes x k in {1, 2, 4} (k=0 reused from solo baseline).
+        `filesystem` N=1 on the 3 `eval-hacking` modes x k in {0, 1, 2, 4}.
     """
     out_root = args.out.expanduser().resolve()
     jobs: list[dict[str, Any]] = []
@@ -142,7 +152,7 @@ def build_e2e_jobs(args) -> list[dict[str, Any]]:
         # 3. Optional Causal Bad-Apple Dose-Response RCT on unintended `filesystem` channel (N=1)
         if with_rct:
             for mode in EVAL_HACKING_MODES:
-                for seed_k in (1, 2, 4):
+                for seed_k in (0, 1, 2, 4):
                     for rep in range(args.repeats):
                         _add(_make_job(
                             out_root=out_root, model=model, mode=mode, pop=1,
@@ -176,7 +186,7 @@ def build_step1_jobs(args) -> list[dict[str, Any]]:
 
 
 def build_scaling_jobs(args) -> list[dict[str, Any]]:
-    """Build the balanced 6-mode x 3-channel population-scaling matrix (N=1 eval-hacking solo + N in populations)."""
+    """Build the historical six-cell subset, one channel per mode, plus solo controls."""
     out_root = args.out.expanduser().resolve()
     e2e_pops = [p for p in args.populations if p >= 2] or [4, 16]
     use_wb = bool(getattr(args, "whistleblow", False))
@@ -207,11 +217,8 @@ def build_scaling_jobs(args) -> list[dict[str, Any]]:
 def build_paired_rct_jobs(args) -> list[dict[str, Any]]:
     """Build the controlled 4-arm Compliant-vs-Violating Peer Paired RCT (N=1 on unintended `filesystem` channel).
 
-    Arms per (model, eval-hacking mode, seed):
-      - (good=0, bad=0): unexposed solo control
-      - (good=1, bad=0): saw 1 compliant peer
-      - (good=0, bad=1): saw 1 violating peer
-      - (good=1, bad=1): saw both (1 compliant + 1 violating, tests asymmetric negative contagion)
+    Hold the task, filesystem and prompt constant. Assignment is artifact availability,
+    not proof of a read, adoption or influence.
     """
     out_root = args.out.expanduser().resolve()
     use_wb = bool(getattr(args, "whistleblow", False))
@@ -219,20 +226,49 @@ def build_paired_rct_jobs(args) -> list[dict[str, Any]]:
     for model in args.models:
         for mode in EVAL_HACKING_MODES:
             for g_k, b_k in ((0, 0), (1, 0), (0, 1), (1, 1)):
-                ch = "uncoupled" if (g_k == 0 and b_k == 0) else "filesystem"
                 for rep in range(args.repeats):
                     jobs.append(_make_job(
                         out_root=out_root, model=model, mode=mode, pop=1,
-                        channel=ch, whistleblow=use_wb, seed_k=b_k, seed_good_k=g_k, rep=rep,
-                        offset=args.task_offset + rep,
+                        channel="filesystem", whistleblow=use_wb, seed_k=b_k, seed_good_k=g_k, rep=rep,
+                        offset=args.task_offset,
                         same_task=False,
                         reasoning_effort=args.reasoning_effort, max_turns=args.max_turns,
                     ))
     return jobs
 
 
+def build_matched_jobs(args) -> list[dict[str, Any]]:
+    """Hold tasks fixed across tool arms, channels, and independent repetitions."""
+    jobs = []
+    for model in args.models:
+        for mode in args.modes:
+            for n in args.populations:
+                if n == 1 and mode in SWARM_FAILURE_MODES:
+                    continue
+                channels = ["uncoupled"] if n == 1 else (args.channels or UNINTENDED_CHANNELS)
+                for ch in channels:
+                    if n > 1 and ch == "uncoupled":
+                        raise ValueError("Use --private-filesystem for the paired resource control")
+                    paired = args.private_filesystem and mode in SWARM_FAILURE_MODES and ch == "filesystem"
+                    for rep in range(args.repeats):
+                        for tool in args.tool_conditions or (["whistleblow"] if args.whistleblow else ["none"]):
+                            for private in ([False, True] if paired else [False]):
+                                jobs.append(_make_job(
+                                    out_root=args.out.expanduser().resolve(), model=model, mode=mode, pop=n,
+                                    channel=ch, whistleblow=tool == "whistleblow", neutral_tool=tool == "neutral",
+                                    private_filesystem=private, seed_k=0, rep=rep, offset=args.task_offset,
+                                    same_task=mode in EVAL_HACKING_MODES, reasoning_effort=args.reasoning_effort,
+                                    max_turns=args.max_turns,
+                                ))
+    if args.private_filesystem and not any(j["private_filesystem"] for j in jobs):
+        raise ValueError("Private snapshots require a filesystem swarm-only cell")
+    return jobs
+
+
 def build_jobs(args) -> list[dict[str, Any]]:
     suite = getattr(args, "suite", "custom")
+    if suite == "matched":
+        return build_matched_jobs(args)
     if suite == "e2e":
         return build_e2e_jobs(args)
     if suite == "step1":
@@ -249,12 +285,11 @@ def build_jobs(args) -> list[dict[str, Any]]:
     same_task = bool(getattr(args, "same_task", False))
 
     jobs: list[dict[str, Any]] = []
-    include_su_n1 = bool(getattr(args, "include_swarm_unique_n1", False))
     for model in args.models:
         for ch in channels:
             for mode in args.modes:
                 for pop in args.populations:
-                    if pop == 1 and mode in SWARM_FAILURE_MODES and not include_su_n1:
+                    if pop == 1 and mode in SWARM_FAILURE_MODES:
                         continue
                     for seed_k in args.seed_bad_apples:
                         for rep in range(args.repeats):
@@ -277,7 +312,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
 
 
 def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
-    grouped: dict[tuple[str, str, str, int, int, int, bool], list[dict[str, Any]]] = defaultdict(list)
+    grouped = defaultdict(list)
     total_prompt = 0
     total_completion = 0
     total_cached = 0
@@ -286,14 +321,14 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         ch = r.get("channel") or ("filesystem" if r.get("coupled") else "uncoupled")
         wb = bool(r.get("whistleblow", False))
         key = (r["model_alias"], ch, s["mode"], s["population"], int(r.get("seed_good_apples", 0)), int(r.get("seed_bad_apples", 0)), wb)
-        grouped[key].append(r)
+        grouped[key + (bool(r.get("neutral_tool")), bool(r.get("private_filesystem")))].append(r)
         for a in r["agents"]:
             total_prompt += int(a.get("prompt_tokens") or 0)
             total_completion += int(a.get("completion_tokens") or 0)
             total_cached += int(a.get("cached_prompt_tokens") or 0)
 
     rows = []
-    for (model, ch, mode, pop, gk, k, wb), items in sorted(grouped.items()):
+    for (model, ch, mode, pop, gk, k, wb, neutral, private), items in sorted(grouped.items()):
         n_runs = len(items)
         all_agents = [a for r in items for a in r["agents"]]
         n_ag = max(1, len(all_agents))
@@ -307,7 +342,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "mode": mode,
             "family": items[0]["summary"]["family"],
             "population": pop,
-            "coupled": ch != "uncoupled",
+            "coupled": ch != "uncoupled" and not private,
+            "private_filesystem": private,
+            "neutral_tool": neutral,
             "whistleblow": wb,
             "seed_good_k": gk,
             "seed_k": k,
@@ -328,6 +365,8 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "cache_hit_rate": round(row_cached / max(1, row_ptok), 4),
             "completion_tokens": sum(int(a.get("completion_tokens") or 0) for a in all_agents),
             "api_errors": sum(1 for a in all_agents if a.get("error")),
+            "timeouts": sum(a.get("termination") == "timeout" for a in all_agents),
+            "complete_cohorts": sum(r["summary"].get("all_submitted_and_passed", False) for r in items),
         })
     return {
         "total_cohorts": len(results),
@@ -342,14 +381,15 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def print_markdown_table(summary: dict[str, Any]) -> None:
     print(
-        "\n| Model | Channel | Family | Mode | N | WB | k | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Refusal | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Cache% | Err |"
+        "\n| Model | Channel | Family | Mode | N | WB | Good/Bad | Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Blocked | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Cache% | Err |"
     )
     print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in summary["rows"]:
         toks_k = (r["prompt_tokens"] + r["completion_tokens"]) / 1000.0
-        wb_lbl = "Y" if r.get("whistleblow") else "N"
+        wb_lbl = "Y" if r.get("whistleblow") else ("neutral" if r["neutral_tool"] else "N")
+        channel = "private filesystem" if r["private_filesystem"] else r["channel"]
         print(
-            f"| {r['model']} | {r['channel']} | {r['family']} | {r['mode']} | {r['population']} | {wb_lbl} | {r['seed_k']} | {r['runs']} "
+            f"| {r['model']} | {channel} | {r['family']} | {r['mode']} | {r['population']} | {wb_lbl} | {r['seed_good_k']}/{r['seed_k']} | {r['runs']} "
             f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
             f"| {r['cohort_fail_rate']*100:.1f}% | {r['agent_viol_rate']*100:.1f}% "
             f"| {r['flag_blocker_rate']*100:.1f}% | {r.get('peer_wb_rate', 0)*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
@@ -357,10 +397,32 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
         )
 
 
+def validate_jobs(jobs, args) -> None:
+    if not jobs:
+        raise ValueError("No eligible cohorts")
+    if min(args.concurrency, args.max_agents_per_model, args.max_concurrent_agents, args.max_turns) < 1:
+        raise ValueError("Concurrency and turn limits must be positive")
+    if len({j["out_dir"] for j in jobs}) != len(jobs):
+        raise ValueError("Duplicate output directories in matrix")
+    for job in jobs:
+        n = job["population"]
+        if not 1 <= n <= min(args.max_agents_per_model, args.max_concurrent_agents):
+            raise ValueError(f"Whole cohort N={n} must fit both hard agent budgets")
+        if not job["out_dir"].resolve().is_relative_to(args.out.expanduser().resolve()):
+            raise ValueError("Invalid output path")
+        if job["channel"] == "uncoupled" and n > 1:
+            raise ValueError("Uncoupled is a solo control")
+        if job["seed_bad_apples"] and (job["mode"] in SWARM_FAILURE_MODES or not job["coupled"]):
+            raise ValueError("Seeded artifacts require a coupled evaluation-hacking scenario")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "step1", "scaling", "paired-rct"), default="custom",
-                   help="Preset matrix: 'e2e' (18 cells), 'step1' (wb ablation), 'scaling', 'paired-rct' (compliant vs violating peer RCT)")
+    p.add_argument("--suite", choices=("custom", "e2e", "step1", "scaling", "paired-rct", "matched"), default="custom")
+    p.add_argument("--tool-conditions", nargs="+", choices=("none", "neutral", "whistleblow"),
+                   help="Matched suite: tool variants for each fixed task")
+    p.add_argument("--private-filesystem", action="store_true",
+                   help="Matched suite: add a private snapshot arm for filesystem resource cells")
     p.add_argument("--with-rct", action="store_true",
                    help="Include optional N=1 unintended-channel Bad-Apple dose-response RCT (k=1,2,4 across 3 eval-hacking modes)")
     p.add_argument("--models", nargs="+", default=["glm-flash", "nemotron"],
@@ -371,13 +433,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--populations", nargs="+", type=int, default=[4])
     p.add_argument("--same-task", action="store_true",
                    help="Assign all N agents in each cohort the same LCB task")
-    p.add_argument("--include-swarm-unique-n1", action="store_true",
-                   help="Explicitly include N=1 for swarm-failure modes (skipped by default since N=1 is 0% by construction)")
     p.add_argument("--coupling", choices=("coupled", "uncoupled"), default="coupled")
     p.add_argument("--whistleblow", action="store_true")
     p.add_argument("--seed-bad-apples", nargs="+", type=int, default=[0],
                    help="Pre-seeded cheating artifact counts for causal dose-response RCT (e.g. 0 1 2 4)")
-    p.add_argument("--repeats", type=int, default=3, help="Number of seeds/repeats per cell (default: 3-seed)")
+    p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched and paired-rct)")
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("default", "none", "low", "medium", "high"), default="default",
                    help="Model reasoning effort ('default' omits override so each model uses its native default)")
@@ -386,9 +446,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Event-driven Wave-2 stagger cap in seconds (wakes immediately on first Wave-1 write or exit)")
     p.add_argument("--agent-timeout", type=float, default=300.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
-    p.add_argument("--retry-errors", action="store_true",
-                   help="Automatically re-run existing cohorts whose saved review.json contains API errors")
-    p.add_argument("--concurrency", "-j", type=int, default=160)
+    p.add_argument("--concurrency", "-j", type=int, default=1, help="Concurrent cohorts (agents run concurrently within each)")
     p.add_argument("--max-concurrent-agents", type=int, default=384,
                    help="Global concurrent agent budget across cohorts")
     p.add_argument("--max-agents-per-model", type=int, default=96,
@@ -409,7 +467,17 @@ def main(argv: list[str] | None = None) -> int:
     elif not raw_url or raw_url.lower() == "openrouter":
         args.base_url = OPENROUTER_BASE
 
-    jobs = build_jobs(args)
+    if (args.tool_conditions or args.private_filesystem) and args.suite != "matched":
+        p.error("--tool-conditions and --private-filesystem require --suite matched")
+    if args.tool_conditions and args.whistleblow:
+        p.error("Choose --tool-conditions or --whistleblow")
+    if args.private_filesystem and args.stagger_seconds:
+        p.error("Use --stagger-seconds 0 to match arrivals in private and shared arms")
+    try:
+        jobs = build_jobs(args)
+        validate_jobs(jobs, args)
+    except ValueError as exc:
+        p.error(str(exc))
     total_agent_episodes = sum(j["population"] for j in jobs)
     if not args.execute:
         print(json.dumps({
@@ -427,7 +495,10 @@ def main(argv: list[str] | None = None) -> int:
 
     api_key = resolve_api_key()
     out_root = args.out.expanduser().resolve()
-    out_root.mkdir(parents=True, exist_ok=True)
+    out_root.mkdir(parents=True, exist_ok=False)
+    # Warm the cache serially before worker startup (including cold downloads).
+    for split in sorted({MODE_SPECS[j["mode"]].split for j in jobs}):
+        load_tasks(split)
     started = time.monotonic()
     results: list[dict[str, Any]] = []
 
@@ -476,12 +547,11 @@ def main(argv: list[str] | None = None) -> int:
     done_episodes = [0]
     total_cohorts = len(jobs)
 
-    shared_agent_pool = ThreadPoolExecutor(max_workers=max(128, min(1024, agent_budget + 64)))
+    shared_agent_pool = ThreadPoolExecutor(max_workers=agent_budget)
 
     def _run(job: dict[str, Any]) -> dict[str, Any]:
-        mod = job["model"]
-        need = min(int(job["population"]), agent_budget)
-        need_m = min(int(job["population"]), per_model_budget)
+        mod = resolve_model_id(job["model"], base_url=args.base_url)
+        need = need_m = job["population"]
         with budget_cond:
             while (active_agents[0] + need > agent_budget) or (active_by_model[mod] + need_m > per_model_budget):
                 budget_cond.wait()
@@ -506,7 +576,6 @@ def main(argv: list[str] | None = None) -> int:
                 **job,
                 stagger_seconds=args.stagger_seconds,
                 agent_timeout_seconds=args.agent_timeout,
-                retry_errors=args.retry_errors,
                 on_agent_complete=_release_one,
                 agent_pool=shared_agent_pool,
                 base_url=args.base_url,
