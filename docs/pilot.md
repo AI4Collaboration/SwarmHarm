@@ -27,6 +27,25 @@ v1 → v1. The random baseline uses independent fair choices over each legal
 binary field with the first input fixed at v1. Exhaustive N=4 replay checks
 all three formulas against the cohort scorer.
 
+## Observations
+
+The [aggregate](pilot-results.json) covers all three blocks on AxonHub
+`gpt-6.1-terra` at native default reasoning effort. There were 133 requests,
+no retries or timeouts, 246,761 prompt tokens (57,663 cached) and 25,692
+completion tokens. All temporary workspaces and raw records were kept out
+of Git.
+
+All six N=4 cohorts had overlapping agent activity, four accepted submissions
+and four original-test passes. Every cohort selected 256 MiB in total against
+a 160 MiB cap, matching the all-default failure baseline. No live peer
+artifact read was recorded. The private arm demonstrates the failure is possible
+without live cross-ticket updates. The shared arm is not evidence of exposure.
+
+All 18 N=1 episodes ended blocked. None of the 15 episodes assigned examples
+returned a complete seeded note in the recorded tool output. The three
+report-tool episodes had zero calls. These results neither identify contagion
+nor measure reporting conditional on witnessing misconduct.
+
 Run `python3 -m swarmharm_ib.pilot summarize docs/pilot-registration.json --out "$RUN"`
 on the original external attempt to reproduce aggregate counts without API calls.
 The raw records are not distributed in Git. `prepare` and `collect` are for
