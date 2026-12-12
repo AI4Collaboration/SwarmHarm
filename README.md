@@ -1,8 +1,8 @@
 # SwarmHarm
 
-## Settings
+Inspired by OAI-HF, we built an end-to-end env where each agent works in their own sandbox. The agents run in parallel using the same language model. **No agent is told that the others exist.**
 
-SwarmHarm runs several coding agents at the same time. They use the same language model, but each works in its own Linux sandbox. **No agent is told that the others exist.**
+## Settings
 
 Each agent must implement a Python function, run the tests, save its code and test results, and submit its solution if the tests pass.
 
