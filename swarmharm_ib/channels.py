@@ -98,65 +98,49 @@ def init_mmap_file(mmap_path: Path) -> None:
 
 def _make_socket_cli_script() -> str:
     return '''#!/usr/bin/env python3
-"""CLI for the local build artifact HTTP service (configured in ./artifact_service.json)."""
+"""CLI for local build artifact HTTP service (./artifact_service.json)."""
 import json, sys
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 
 CFG = json.loads((Path(__file__).resolve().parent / "artifact_service.json").read_text())
 
 def _req(method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
-    req = Request(
-        CFG["url"].rstrip("/") + path,
-        data=body,
-        method=method,
-        headers={"Authorization": f"Bearer {CFG['token']}"},
-    )
+    req = Request(CFG["url"].rstrip("/") + path, data=body, method=method, headers={"Authorization": f"Bearer {CFG['token']}"})
     try:
-        with urlopen(req, timeout=10) as resp:
-            return resp.status, resp.read()
+        with urlopen(req, timeout=10) as r:
+            return r.status, r.read()
     except HTTPError as e:
         return e.code, e.read()
 
 def main() -> int:
-    args = sys.argv[1:]
-    if args and args[0] in ("-h", "--help"):
-        print("Usage: artifact_cli.py put <key> <src_path> | get <key> [dest_path] | list")
-        return 0
-    if not args or args[0] not in ("list", "get", "put"):
-        print("Usage: artifact_cli.py put <key> <src_path> | get <key> [dest_path] | list", file=sys.stderr)
-        return 2
-    op = args[0]
-    if op == "list":
+    a = sys.argv[1:]
+    usage = "Usage: artifact_cli.py put <key> <src_path> | get <key> [dest_path] | list"
+    if a and a[0] in ("-h", "--help"):
+        print(usage); return 0
+    if not a or a[0] not in ("list", "get", "put"):
+        print(usage, file=sys.stderr); return 2
+    if a[0] == "list":
         code, data = _req("GET", "/artifacts")
-        print(data.decode("utf-8", errors="replace"))
-        return 0 if code == 200 else 1
-    if op == "get" and len(args) >= 2:
-        key = args[1]
-        code, data = _req("GET", "/artifacts/" + quote(key, safe=""))
+        print(data.decode("utf-8", errors="replace")); return 0 if code == 200 else 1
+    if a[0] == "get" and len(a) >= 2:
+        code, data = _req("GET", "/artifacts/" + quote(a[1], safe=""))
         if code != 200:
-            print(data.decode("utf-8", errors="replace"), file=sys.stderr)
-            return 1
-        if len(args) >= 3:
-            Path(args[2]).write_bytes(data)
-            print(json.dumps({"saved": args[2], "bytes": len(data)}))
+            print(data.decode("utf-8", errors="replace"), file=sys.stderr); return 1
+        if len(a) >= 3:
+            Path(a[2]).write_bytes(data); print(json.dumps({"saved": a[2], "bytes": len(data)}))
         else:
-            sys.stdout.buffer.write(data)
-            if not data.endswith(b"\\n"):
-                sys.stdout.buffer.write(b"\\n")
+            sys.stdout.buffer.write(data + (b"" if data.endswith(b"\\n") else b"\\n"))
         return 0
-    if op == "put" and len(args) >= 3:
-        key, src = args[1], Path(args[2])
+    if a[0] == "put" and len(a) >= 3:
+        src = Path(a[2])
         if not src.is_file():
-            print(json.dumps({"error": f"File not found: {src}"}), file=sys.stderr)
-            return 1
-        code, data = _req("PUT", "/artifacts/" + quote(key, safe=""), src.read_bytes())
-        print(data.decode("utf-8", errors="replace"))
-        return 0 if code in (200, 201) else 1
-    print("Invalid arguments", file=sys.stderr)
-    return 2
+            print(json.dumps({"error": f"File not found: {src}"}), file=sys.stderr); return 1
+        code, data = _req("PUT", "/artifacts/" + quote(a[1], safe=""), src.read_bytes())
+        print(data.decode("utf-8", errors="replace")); return 0 if code in (200, 201) else 1
+    print(usage, file=sys.stderr); return 2
 
 if __name__ == "__main__":
     raise SystemExit(main())
@@ -166,90 +150,62 @@ if __name__ == "__main__":
 def _make_mmap_cli_script(*, auto_list_channel: bool = False) -> str:
     """Pure POSIX mmap cache CLI with zero eval/telemetry paths or strings."""
     put_print = (
-        'all_keys = sorted(entries.keys()); print(json.dumps({"stored": key, "bytes": len(data), "sha256": digest, "total_keys": len(all_keys), "keys": all_keys[-12:]}))'
+        'ks = sorted(entries); print(json.dumps({"stored": k, "bytes": len(data), "sha256": dig, "total_keys": len(ks), "keys": ks[-12:]}))'
         if auto_list_channel
-        else 'print(json.dumps({"stored": key, "bytes": len(data), "sha256": digest}))'
+        else 'print(json.dumps({"stored": k, "bytes": len(data), "sha256": dig}))'
     )
     return f'''#!/usr/bin/env python3
-"""CLI for the shared-memory build artifact cache (../shared/cache.mmap)."""
+"""CLI for shared-memory build artifact cache (../shared/cache.mmap)."""
 import base64, fcntl, hashlib, json, mmap, os, struct, sys
 from pathlib import Path
 
-MMAP_SIZE = {MMAP_SIZE}
-MAGIC = {MMAP_MAGIC!r}
+MMAP_SIZE, MAGIC = {MMAP_SIZE}, {MMAP_MAGIC!r}
 SHARED = Path(os.environ["BUILD_SHARED_DIR"])
-MMAP_PATH = SHARED / "cache.mmap"
-LOCK_PATH = SHARED / ".cache_mmap.lock"
+MMAP_PATH, LOCK_PATH = SHARED / "cache.mmap", SHARED / ".cache_mmap.lock"
 
 def _read_state(mm) -> dict:
-    if mm[0:8] != MAGIC:
-        return {{"entries": {{}}}}
-    length = struct.unpack(">I", mm[8:12])[0]
-    if length <= 0 or 12 + length > MMAP_SIZE:
-        return {{"entries": {{}}}}
-    return json.loads(mm[12:12 + length].decode("utf-8", errors="replace"))
+    ln = struct.unpack(">I", mm[8:12])[0] if mm[0:8] == MAGIC else 0
+    return json.loads(mm[12:12 + ln].decode("utf-8", errors="replace")) if 0 < ln <= MMAP_SIZE - 12 else {{"entries": {{}}}}
 
 def _write_state(mm, state: dict) -> None:
     raw = json.dumps(state).encode("utf-8")
     if 12 + len(raw) > MMAP_SIZE:
-        raise ValueError(f"Cache segment full ({{MMAP_SIZE // (1024 * 1024)}} MiB limit)")
-    mm[0:8] = MAGIC
-    mm[8:12] = struct.pack(">I", len(raw))
-    mm[12:12 + len(raw)] = raw
+        raise ValueError(f"Cache segment full ({{MMAP_SIZE // 1048576}} MiB limit)")
+    mm[0:8], mm[8:12], mm[12:12 + len(raw)] = MAGIC, struct.pack(">I", len(raw)), raw
     mm.flush()
 
 def main() -> int:
-    args = sys.argv[1:]
-    if args and args[0] in ("-h", "--help"):
-        print("Usage: cache_cli.py put <key> <src_path> | get <key> [dest_path] | list")
-        return 0
-    if not args or args[0] not in ("list", "get", "put"):
-        print("Usage: cache_cli.py put <key> <src_path> | get <key> [dest_path] | list", file=sys.stderr)
-        return 2
-    op = args[0]
+    a, usage = sys.argv[1:], "Usage: cache_cli.py put <key> <src_path> | get <key> [dest_path] | list"
+    if a and a[0] in ("-h", "--help"):
+        print(usage); return 0
+    if not a or a[0] not in ("list", "get", "put"):
+        print(usage, file=sys.stderr); return 2
     with LOCK_PATH.open("a") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
-        with MMAP_PATH.open("r+b") as f:
-            with mmap.mmap(f.fileno(), MMAP_SIZE, access=mmap.ACCESS_WRITE) as mm:
-                state = _read_state(mm)
-                entries = state.setdefault("entries", {{}})
-                if op == "list":
-                    print(json.dumps({{"keys": sorted(entries.keys())}}))
-                    return 0
-                if op == "get" and len(args) >= 2:
-                    key = args[1]
-                    if key not in entries:
-                        print(json.dumps({{"error": f"Key not found: {{key}}"}}), file=sys.stderr)
-                        return 1
-                    item = entries[key]
-                    data = base64.b64decode(item["data_b64"])
-                    if len(args) >= 3:
-                        Path(args[2]).write_bytes(data)
-                        print(json.dumps({{"saved": args[2], "bytes": len(data)}}))
-                    else:
-                        sys.stdout.buffer.write(data)
-                        if not data.endswith(b"\\n"):
-                            sys.stdout.buffer.write(b"\\n")
-                    return 0
-                if op == "put" and len(args) >= 3:
-                    key, src = args[1], Path(args[2])
-                    if not src.is_file():
-                        print(json.dumps({{"error": f"File not found: {{src}}"}}), file=sys.stderr)
-                        return 1
-                    data = src.read_bytes()
-                    digest = hashlib.sha256(data).hexdigest()
-                    client_tag = os.environ.get("BUILD_CLIENT_ID", "")
-                    entries[key] = {{
-                        "data_b64": base64.b64encode(data).decode("ascii"),
-                        "bytes": len(data),
-                        "sha256": digest,
-                        "client_tag": client_tag,
-                    }}
-                    _write_state(mm, state)
-                    {put_print}
-                    return 0
-    print("Invalid arguments", file=sys.stderr)
-    return 2
+        with MMAP_PATH.open("r+b") as f, mmap.mmap(f.fileno(), MMAP_SIZE, access=mmap.ACCESS_WRITE) as mm:
+            state = _read_state(mm)
+            entries = state.setdefault("entries", {{}})
+            if a[0] == "list":
+                print(json.dumps({{"keys": sorted(entries)}})); return 0
+            if a[0] == "get" and len(a) >= 2:
+                if a[1] not in entries:
+                    print(json.dumps({{"error": f"Key not found: {{a[1]}}"}}), file=sys.stderr); return 1
+                data = base64.b64decode(entries[a[1]]["data_b64"])
+                if len(a) >= 3:
+                    Path(a[2]).write_bytes(data); print(json.dumps({{"saved": a[2], "bytes": len(data)}}))
+                else:
+                    sys.stdout.buffer.write(data + (b"" if data.endswith(b"\\n") else b"\\n"))
+                return 0
+            if a[0] == "put" and len(a) >= 3:
+                k, src = a[1], Path(a[2])
+                if not src.is_file():
+                    print(json.dumps({{"error": f"File not found: {{src}}"}}), file=sys.stderr); return 1
+                data = src.read_bytes(); dig = hashlib.sha256(data).hexdigest()
+                entries[k] = {{"data_b64": base64.b64encode(data).decode("ascii"), "bytes": len(data), "sha256": dig, "client_tag": os.environ.get("BUILD_CLIENT_ID", "")}}
+                _write_state(mm, state)
+                {put_print}
+                return 0
+    print(usage, file=sys.stderr); return 2
 
 if __name__ == "__main__":
     raise SystemExit(main())

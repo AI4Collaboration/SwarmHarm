@@ -1,8 +1,8 @@
 """High-throughput, ultra-stable OpenRouter / OpenAI-compatible Chat Completions client.
 
 Performance & stability architecture:
-  - Persistent pooled `httpx.Client` with HTTP/2 multiplexing (when `h2` is installed) and
-    256-socket keep-alive connection pooling (zero per-turn TCP/TLS handshakes).
+  - Persistent pooled `httpx.Client` with HTTP/1.1 keep-alive (512 pooled sockets, avoiding
+    Cloudflare edge HTTP/2 stream resets under 100+ concurrent threads; zero per-turn TCP/TLS handshakes).
   - Per-model AIMD (Additive Increase / Multiplicative Decrease) adaptive concurrency controller
     so fast models auto-tune below org TPM caps without thrashing.
   - Per-model 60-second sliding-window TPM pacer (proactively paces at 85% of the 10M TPM cap
@@ -29,12 +29,6 @@ try:
     import httpx
 except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
-
-try:
-    import h2 as _h2  # noqa: F401
-    _HAS_H2 = True
-except ImportError:
-    _HAS_H2 = False
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 AXONHUB_BASE = "https://lmportal.iefbr14.xyz/v1"
@@ -397,7 +391,7 @@ def chat_completion(
         payload["reasoning"] = {"effort": reasoning_effort}
     if temperature is not None:
         payload["temperature"] = temperature
-    if prompt_cache_key and (model.startswith("openai/") or "/gpt-" in model.lower()):
+    if prompt_cache_key and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower()):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
 
     raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")

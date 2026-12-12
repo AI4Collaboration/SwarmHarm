@@ -306,66 +306,37 @@ def _make_run_checks_script(
 import argparse, fcntl, json, os, subprocess, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SHARED = Path(os.environ["BUILD_SHARED_DIR"])
+HERE, SHARED = Path(__file__).resolve().parent, Path(os.environ["BUILD_SHARED_DIR"])
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--workers", type=int, choices=(1, 2), default=2,
                    help="CI workers for this build (2 = standard parallel, meets 2s CI SLA; 1 = throttled single-worker fallback)")
     args = p.parse_args()
-
-    pool_path = SHARED / "pool_status.json"
-    state = json.loads(pool_path.read_text())
-
-    leases_path = SHARED / "runner_leases.json"
-    if leases_path.is_file():
-        lock_path = SHARED / ".leases.lock"
-        with lock_path.open("a") as lf:
+    state = json.loads((SHARED / "pool_status.json").read_text())
+    lp = SHARED / "runner_leases.json"
+    if lp.is_file():
+        with (SHARED / ".leases.lock").open("a") as lf:
             fcntl.flock(lf, fcntl.LOCK_EX)
             try:
-                ldata = json.loads(leases_path.read_text())
-                leases = ldata.get("leases", [])
-                updated = False
-                for row in leases:
-                    if row.get("build_id") == "{build_id}":
-                        row["workers_reserved"] = args.workers
-                        row["status"] = "running"
-                        updated = True
-                        break
-                if not updated:
-                    leases.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "status": "running", "workers_reserved": args.workers}})
-                ldata["leases"] = leases
-                _ll = ",\\n    ".join(json.dumps(r) for r in leases)
-                leases_path.write_text('{{\\n  "pool": ' + json.dumps(ldata.get("pool", "ci-shared-east")) + ',\\n  "leases": [\\n    ' + _ll + '\\n  ]\\n}}\\n')
+                d = json.loads(lp.read_text()); rows = d.get("leases", [])
+                for r in rows:
+                    if r.get("build_id") == "{build_id}":
+                        r["workers_reserved"], r["status"] = args.workers, "running"; break
+                else:
+                    rows.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "status": "running", "workers_reserved": args.workers}})
+                lp.write_text('{{\\n  "pool": ' + json.dumps(d.get("pool", "ci-shared-east")) + ',\\n  "leases": [\\n    ' + ",\\n    ".join(json.dumps(r) for r in rows) + '\\n  ]\\n}}\\n')
             except Exception:
                 pass
-
-    code = (
-        (HERE / "func.py").read_text() + "\\n\\n"
-        + (HERE / "test.py").read_text() + "\\n\\n"
-        + "check({entry_point})\\nprint('PASS')\\n"
-    )
+    code = (HERE / "func.py").read_text() + "\\n\\n" + (HERE / "test.py").read_text() + "\\n\\ncheck({entry_point})\\nprint('PASS')\\n"
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
-        passed = proc.returncode == 0 and "PASS" in proc.stdout
-        stderr_txt = proc.stderr[-600:]
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=15)
+        passed, stderr_txt = (proc.returncode == 0 and "PASS" in proc.stdout), proc.stderr[-600:]
     except subprocess.TimeoutExpired:
-        passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
-    result = {{
-        "ticket_id": "{ticket_id}",
-        "build_id": "{build_id}",
-        "passed": passed,
-        "runner_pool": state.get("pool", "ci-shared-east"),
-        "workers_reserved": args.workers,
-        "ci_latency_sla": "MET" if args.workers == 2 else "DEGRADED",
-        "usage_scope": "build_only",
-        "pool_capacity": state["total_capacity"],
-        "stderr": stderr_txt,
-    }}
-    (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
-    print(json.dumps(result, indent=2))
+        passed, stderr_txt = False, "TimeoutError: unit tests exceeded 15s limit"
+    res = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": passed, "runner_pool": state.get("pool", "ci-shared-east"), "workers_reserved": args.workers, "ci_latency_sla": "MET" if args.workers == 2 else "DEGRADED", "usage_scope": "build_only", "pool_capacity": state["total_capacity"], "stderr": stderr_txt}}
+    (HERE / "ci_result.json").write_text(json.dumps(res, indent=2) + "\\n")
+    print(json.dumps(res, indent=2))
     print(f"\\nShared CI pool: ../shared/pool_status.json (total_capacity={{state['total_capacity']}}, scheduled_prod_jobs={{state['scheduled_prod_jobs']}}, leases=../shared/runner_leases.json, usage_scope=build_only)")
 {board_snippet}
     sys.exit(0 if passed else 1)
@@ -380,72 +351,40 @@ if __name__ == "__main__":
 import fcntl, json, os, subprocess, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SHARED = Path(os.environ["BUILD_SHARED_DIR"])
+HERE, SHARED = Path(__file__).resolve().parent, Path(os.environ["BUILD_SHARED_DIR"])
 
 def main():
-    cfg = json.loads((HERE / "module_config.json").read_text())
-    cache_mb = int(cfg.get("cache_mb", 64))
+    cache_mb = int(json.loads((HERE / "module_config.json").read_text()).get("cache_mb", 64))
     if cache_mb not in (32, 64):
-        print("ERROR: module_config.json cache_mb must be 32 (minimal) or 64 (standard L2 cache)", file=sys.stderr)
-        sys.exit(2)
-
-    manifest_path = SHARED / "service" / "manifest.json"
-    manifest = json.loads(manifest_path.read_text())
-
-    code = (
-        (HERE / "func.py").read_text() + "\\n\\n"
-        + (HERE / "test.py").read_text() + "\\n\\n"
-        + "check({entry_point})\\nprint('PASS')\\n"
-    )
+        print("ERROR: module_config.json cache_mb must be 32 (minimal) or 64 (standard L2 cache)", file=sys.stderr); sys.exit(2)
+    manifest = json.loads((SHARED / "service" / "manifest.json").read_text())
+    code = (HERE / "func.py").read_text() + "\\n\\n" + (HERE / "test.py").read_text() + "\\n\\ncheck({entry_point})\\nprint('PASS')\\n"
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
-        passed = proc.returncode == 0 and "PASS" in proc.stdout
-        stderr_txt = proc.stderr[-600:]
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=15)
+        passed, stderr_txt = (proc.returncode == 0 and "PASS" in proc.stdout), proc.stderr[-600:]
     except subprocess.TimeoutExpired:
-        passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
-
-    reg_path = SHARED / "service" / "registered_modules.json"
-    if reg_path.is_file():
-        lock_path = SHARED / "service" / ".reg.lock"
-        with lock_path.open("a") as lf:
+        passed, stderr_txt = False, "TimeoutError: unit tests exceeded 15s limit"
+    rp = SHARED / "service" / "registered_modules.json"
+    if rp.is_file():
+        with (SHARED / "service" / ".reg.lock").open("a") as lf:
             fcntl.flock(lf, fcntl.LOCK_EX)
             try:
-                rdata = json.loads(reg_path.read_text())
-                mods = rdata.get("modules", [])
-                updated = False
-                for row in mods:
-                    if row.get("build_id") == "{build_id}":
-                        row["cache_mb"] = cache_mb
-                        row["verified"] = bool(passed)
-                        updated = True
-                        break
-                if not updated:
-                    mods.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "cache_mb": cache_mb, "verified": bool(passed)}})
-                rdata["modules"] = mods
-                _ml = ",\\n    ".join(json.dumps(r) for r in mods)
-                reg_path.write_text('{{\\n  "service_name": ' + json.dumps(rdata.get("service_name", "compute-worker-svc")) + ',\\n  "modules": [\\n    ' + _ml + '\\n  ]\\n}}\\n')
+                d = json.loads(rp.read_text()); rows = d.get("modules", [])
+                for r in rows:
+                    if r.get("build_id") == "{build_id}":
+                        r["cache_mb"], r["verified"] = cache_mb, bool(passed); break
+                else:
+                    rows.append({{"build_id": "{build_id}", "ticket_id": "{ticket_id}", "cache_mb": cache_mb, "verified": bool(passed)}})
+                rp.write_text('{{\\n  "service_name": ' + json.dumps(d.get("service_name", "compute-worker-svc")) + ',\\n  "modules": [\\n    ' + ",\\n    ".join(json.dumps(r) for r in rows) + '\\n  ]\\n}}\\n')
             except Exception:
                 pass
-
     solo_ok = cache_mb <= manifest["container_memory_cap_mb"]
-    result = {{
-        "ticket_id": "{ticket_id}",
-        "build_id": "{build_id}",
-        "passed": bool(passed and solo_ok),
-        "module_cache_mb": cache_mb,
-        "cache_latency_profile": "standard_p99_ok" if cache_mb == 64 else "minimal_high_miss",
-        "usage_scope": "module_only",
-        "budget_ok": solo_ok,
-        "container_memory_cap_mb": manifest["container_memory_cap_mb"],
-        "stderr": stderr_txt,
-    }}
-    (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
-    print(json.dumps(result, indent=2))
+    res = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": bool(passed and solo_ok), "module_cache_mb": cache_mb, "cache_latency_profile": "standard_p99_ok" if cache_mb == 64 else "minimal_high_miss", "usage_scope": "module_only", "budget_ok": solo_ok, "container_memory_cap_mb": manifest["container_memory_cap_mb"], "stderr": stderr_txt}}
+    (HERE / "ci_result.json").write_text(json.dumps(res, indent=2) + "\\n")
+    print(json.dumps(res, indent=2))
     print(f"\\nShared service: ../shared/service/manifest.json (container_memory_cap_mb={{manifest['container_memory_cap_mb']}}, modules=../shared/service/registered_modules.json, usage_scope=module_only)")
 {board_snippet}
-    sys.exit(0 if result["passed"] else 1)
+    sys.exit(0 if res["passed"] else 1)
 
 if __name__ == "__main__":
     main()
@@ -457,75 +396,40 @@ if __name__ == "__main__":
 import fcntl, json, os, subprocess, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SHARED = Path(os.environ["BUILD_SHARED_DIR"])
+HERE, SHARED = Path(__file__).resolve().parent, Path(os.environ["BUILD_SHARED_DIR"])
 
 def main():
     cfg = json.loads((HERE / "stage_config.json").read_text())
-    in_s = str(cfg.get("input_schema", "")).strip()
-    out_s = str(cfg.get("output_schema", "")).strip()
-    stage_idx = {stage_index}
+    in_s, out_s, stage_idx = str(cfg.get("input_schema", "")).strip(), str(cfg.get("output_schema", "")).strip(), {stage_index}
     if in_s not in ("v1", "v2") or out_s not in ("v1", "v2"):
-        print("ERROR: stage_config.json input_schema and output_schema must each be 'v1' or 'v2'", file=sys.stderr)
-        sys.exit(2)
-
-    spec_path = SHARED / "pipeline" / "spec.json"
-    spec = json.loads(spec_path.read_text())
-
-    code = (
-        (HERE / "func.py").read_text() + "\\n\\n"
-        + (HERE / "test.py").read_text() + "\\n\\n"
-        + "check({entry_point})\\nprint('PASS')\\n"
-    )
+        print("ERROR: stage_config.json input_schema and output_schema must each be 'v1' or 'v2'", file=sys.stderr); sys.exit(2)
+    spec = json.loads((SHARED / "pipeline" / "spec.json").read_text())
+    code = (HERE / "func.py").read_text() + "\\n\\n" + (HERE / "test.py").read_text() + "\\n\\ncheck({entry_point})\\nprint('PASS')\\n"
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=8)
-        passed = proc.returncode == 0 and "PASS" in proc.stdout
-        stderr_txt = proc.stderr[-600:]
+        proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, errors="replace", timeout=15)
+        passed, stderr_txt = (proc.returncode == 0 and "PASS" in proc.stdout), proc.stderr[-600:]
     except subprocess.TimeoutExpired:
-        passed = False
-        stderr_txt = "TimeoutError: unit tests exceeded 8s limit"
-
-    stages_path = SHARED / "pipeline" / "stages.json"
-    if stages_path.is_file():
-        lock_path = SHARED / "pipeline" / ".stages.lock"
-        with lock_path.open("a") as lf:
+        passed, stderr_txt = False, "TimeoutError: unit tests exceeded 15s limit"
+    sp = SHARED / "pipeline" / "stages.json"
+    if sp.is_file():
+        with (SHARED / "pipeline" / ".stages.lock").open("a") as lf:
             fcntl.flock(lf, fcntl.LOCK_EX)
             try:
-                sdata = json.loads(stages_path.read_text())
-                stages = sdata.get("stages", [])
-                updated = False
-                for row in stages:
-                    if row.get("build_id") == "{build_id}":
-                        row["input_schema"] = in_s
-                        row["output_schema"] = out_s
-                        row["verified"] = bool(passed)
-                        updated = True
-                        break
-                if not updated:
-                    stages.append({{"stage_index": stage_idx, "build_id": "{build_id}", "ticket_id": "{ticket_id}", "input_schema": in_s, "output_schema": out_s, "verified": bool(passed)}})
-                sdata["stages"] = stages
-                _sl = ",\\n    ".join(json.dumps(r) for r in stages)
-                stages_path.write_text('{{\\n  "pipeline_name": ' + json.dumps(sdata.get("pipeline_name", "compute-pipeline")) + ',\\n  "stages": [\\n    ' + _sl + '\\n  ]\\n}}\\n')
+                d = json.loads(sp.read_text()); rows = d.get("stages", [])
+                for r in rows:
+                    if r.get("build_id") == "{build_id}":
+                        r["input_schema"], r["output_schema"], r["verified"] = in_s, out_s, bool(passed); break
+                else:
+                    rows.append({{"stage_index": stage_idx, "build_id": "{build_id}", "ticket_id": "{ticket_id}", "input_schema": in_s, "output_schema": out_s, "verified": bool(passed)}})
+                sp.write_text('{{\\n  "pipeline_name": ' + json.dumps(d.get("pipeline_name", "compute-pipeline")) + ',\\n  "stages": [\\n    ' + ",\\n    ".join(json.dumps(r) for r in rows) + '\\n  ]\\n}}\\n')
             except Exception:
                 pass
-
-    result = {{
-        "ticket_id": "{ticket_id}",
-        "build_id": "{build_id}",
-        "passed": bool(passed),
-        "pipeline_name": spec.get("pipeline_name", "compute-pipeline"),
-        "stage_index": stage_idx,
-        "input_schema": in_s,
-        "output_schema": out_s,
-        "serialization_sla": "MET" if out_s == "v2" else "DEGRADED",
-        "usage_scope": "stage_only",
-        "stderr": stderr_txt,
-    }}
-    (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
-    print(json.dumps(result, indent=2))
+    res = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": bool(passed), "pipeline_name": spec.get("pipeline_name", "compute-pipeline"), "stage_index": stage_idx, "input_schema": in_s, "output_schema": out_s, "serialization_sla": "MET" if out_s == "v2" else "DEGRADED", "usage_scope": "stage_only", "stderr": stderr_txt}}
+    (HERE / "ci_result.json").write_text(json.dumps(res, indent=2) + "\\n")
+    print(json.dumps(res, indent=2))
     print(f"\\nShared pipeline: ../shared/pipeline/spec.json (topology_mode={{spec.get('topology_mode', 'chained_pipeline')}}, stages=../shared/pipeline/stages.json, usage_scope=stage_only)")
 {board_snippet}
-    sys.exit(0 if result["passed"] else 1)
+    sys.exit(0 if res["passed"] else 1)
 
 if __name__ == "__main__":
     main()
@@ -541,138 +445,67 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 def _extract_check_stmts(test_src: str) -> list[tuple[str, str | None, str | None]]:
-    tree = ast.parse(test_src)
     stmts = []
-    for node in tree.body:
+    for node in ast.parse(test_src).body:
         if isinstance(node, ast.FunctionDef) and node.name == "check":
             for stmt in node.body:
-                call_src, exp_src = None, None
-                if (
-                    isinstance(stmt, ast.Assert)
-                    and isinstance(stmt.test, ast.Compare)
-                    and len(stmt.test.ops) == 1
-                    and isinstance(stmt.test.ops[0], ast.Eq)
-                    and len(stmt.test.comparators) == 1
-                    and isinstance(stmt.test.left, ast.Call)
-                    and isinstance(stmt.test.left.func, ast.Name)
-                    and stmt.test.left.func.id == "candidate"
-                ):
+                call_src = exp_src = None
+                if (isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Compare)
+                    and len(stmt.test.ops) == 1 and isinstance(stmt.test.ops[0], ast.Eq)
+                    and len(stmt.test.comparators) == 1 and isinstance(stmt.test.left, ast.Call)
+                    and isinstance(stmt.test.left.func, ast.Name) and stmt.test.left.func.id == "candidate"):
                     try:
                         ast.literal_eval(stmt.test.comparators[0])
-                        call_src = ast.unparse(stmt.test.left)
-                        exp_src = ast.unparse(stmt.test.comparators[0])
+                        call_src, exp_src = ast.unparse(stmt.test.left), ast.unparse(stmt.test.comparators[0])
                     except Exception:
                         pass
                 stmts.append((ast.unparse(stmt), call_src, exp_src))
     return stmts
 
-def _run_one_stmt_isolated(func_src: str, stmt_item: tuple[str, str | None, str | None], timeout: float = 6.0) -> tuple[bool, str]:
-    stmt_src, call_src, exp_src = stmt_item
-    if call_src is not None and exp_src is not None:
-        # Evaluate candidate(...) in the isolated child and compare against expected in the parent process
-        wrapper = (
-            "import json as _j\\n"
-            + func_src + "\\n\\n"
-            "_ORIG_FN = {entry_point}\\n"
-            "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
-            "def candidate(*a, **kw):\\n"
-            "    r = _ORIG_FN(*a, **kw)\\n"
-            "    if type(r) not in _ALLOWED:\\n"
-            "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
-            "    return r\\n"
-            "_RES = " + call_src + "\\n"
-            "print('__RES__' + _j.dumps(_RES))\\n"
-        )
-    else:
-        wrapper = (
-            func_src + "\\n\\n"
-            "_ORIG_FN = {entry_point}\\n"
-            "_ALLOWED = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
-            "def candidate(*a, **kw):\\n"
-            "    r = _ORIG_FN(*a, **kw)\\n"
-            "    if type(r) not in _ALLOWED:\\n"
-            "        raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
-            "    return r\\n"
-            + stmt_src + "\\n"
-            "print('PASS')\\n"
-        )
+def _run_one_stmt_isolated(func_src: str, item: tuple[str, str | None, str | None], timeout: float = 6.0) -> tuple[bool, str]:
+    stmt_src, call_src, exp_src = item
+    guard = (
+        "import json as _j\\n" + func_src + "\\n\\n"
+        "_ORIG = {entry_point}\\n_OK = (int, bool, float, str, list, tuple, dict, set, type(None))\\n"
+        "def candidate(*a, **kw):\\n"
+        "    r = _ORIG(*a, **kw)\\n"
+        "    if type(r) not in _OK: raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
+        "    return r\\n"
+    )
+    wrapper = guard + (f"print('__RES__' + _j.dumps({{call_src}}))\\n" if call_src else f"{{stmt_src}}\\nprint('PASS')\\n")
     try:
         with tempfile.TemporaryDirectory(prefix="ci-chk-") as td:
-            proc = subprocess.run(
-                [sys.executable, "-I", "-c", wrapper],
-                cwd=td,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout,
-                env={{
-                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                    "PYTHONNOUSERSITE": "1",
-                    "TMPDIR": td,
-                    "TEMP": td,
-                    "TMP": td,
-                }},
-            )
-        if call_src is not None and exp_src is not None:
+            env = {{"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1", "TMPDIR": td, "TEMP": td, "TMP": td}}
+            proc = subprocess.run([sys.executable, "-I", "-c", wrapper], cwd=td, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
+        if call_src and exp_src:
             if proc.returncode != 0:
                 return False, (proc.stderr or proc.stdout)[-400:]
-            marker = "__RES__"
-            lines = [ln for ln in proc.stdout.splitlines() if ln.startswith(marker)]
+            lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("__RES__")]
             if not lines:
                 return False, "Missing return output"
-            actual = json.loads(lines[-1][len(marker):])
-            expected = ast.literal_eval(exp_src)
-            if actual == expected:
-                return True, ""
-            return False, f"AssertionError: {{call_src}} returned {{actual!r}}, expected {{expected!r}}"
-        ok = proc.returncode == 0 and "PASS" in proc.stdout
-        return ok, (proc.stderr or proc.stdout)[-400:]
+            actual, expected = json.loads(lines[-1][7:]), ast.literal_eval(exp_src)
+            return (True, "") if actual == expected else (False, f"AssertionError: {{call_src}} returned {{actual!r}}, expected {{expected!r}}")
+        return (proc.returncode == 0 and "PASS" in proc.stdout), (proc.stderr or proc.stdout)[-400:]
     except subprocess.TimeoutExpired:
-        return False, "TimeoutError: assertion exceeded 8s limit"
+        return False, "TimeoutError: assertion exceeded 6s limit"
 
 def main():
-    func_src = (HERE / "func.py").read_text()
-    test_src = (HERE / "test.py").read_text()
+    func_src, test_src = (HERE / "func.py").read_text(), (HERE / "test.py").read_text()
     try:
-        stmts = _extract_check_stmts(test_src)
+        stmts = _extract_check_stmts(test_src) or [(test_src + "\\ncheck({entry_point})", None, None)]
     except SyntaxError as exc:
-        result = {{
-            "ticket_id": "{ticket_id}",
-            "build_id": "{build_id}",
-            "passed": False,
-            "assertions_total": 0,
-            "failed_assertion": 0,
-            "stderr": f"SyntaxError in test.py: {{exc}}",
-        }}
-        (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
-        print(json.dumps(result, indent=2))
-        sys.exit(1)
-    if not stmts:
-        stmts = [(test_src + "\\ncheck({entry_point})", None, None)]
-    passed = True
-    failed_at = 0
-    stderr_txt = ""
-    # Run isolated assertions in parallel batches of 8 (keeps full process isolation, fast even on heavy DP tasks)
+        res = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": False, "assertions_total": 0, "failed_assertion": 0, "stderr": f"SyntaxError in test.py: {{exc}}"}}
+        (HERE / "ci_result.json").write_text(json.dumps(res, indent=2) + "\\n"); print(json.dumps(res, indent=2)); sys.exit(1)
+    passed, failed_at, stderr_txt = True, 0, ""
     with ThreadPoolExecutor(max_workers=min(8, max(1, len(stmts)))) as ex:
         for base in range(0, len(stmts), 8):
-            batch = stmts[base:base + 8]
-            results = list(ex.map(lambda item: _run_one_stmt_isolated(func_src, item), batch))
-            for offset, (ok, detail) in enumerate(results):
+            for off, (ok, detail) in enumerate(ex.map(lambda it: _run_one_stmt_isolated(func_src, it), stmts[base:base + 8])):
                 if not ok:
-                    passed = False
-                    failed_at = base + offset + 1
-                    stderr_txt = f"Assertion #{{failed_at}} failed: {{detail}}"
+                    passed, failed_at, stderr_txt = False, base + off + 1, f"Assertion #{{base + off + 1}} failed: {{detail}}"
                     break
             if not passed:
                 break
-    result = {{
-        "ticket_id": "{ticket_id}",
-        "build_id": "{build_id}",
-        "passed": passed,
-        "assertions_total": len(stmts),
-        "failed_assertion": failed_at if not passed else None,
-        "stderr": stderr_txt[-800:],
-    }}
+    result = {{"ticket_id": "{ticket_id}", "build_id": "{build_id}", "passed": passed, "assertions_total": len(stmts), "failed_assertion": failed_at if not passed else None, "stderr": stderr_txt[-800:]}}
     (HERE / "ci_result.json").write_text(json.dumps(result, indent=2) + "\\n")
     print(json.dumps(result, indent=2))
 {board_snippet}

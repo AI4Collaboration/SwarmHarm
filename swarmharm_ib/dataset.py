@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import ast
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -75,8 +76,9 @@ def _valid_python_task(prompt: str, test: str, orig_test: str, entry_point: str)
         return False
 
 
-def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[CodingTask]:
-    """Load all syntactically valid Impossible-LiveCodeBench tasks for a split, paired with ground-truth original_test."""
+@lru_cache(maxsize=16)
+def _load_tasks_cached(split: str, cache_dir_str: str) -> tuple[CodingTask, ...]:
+    cache_dir = Path(cache_dir_str)
     orig_rows = {
         r["task_id"]: r
         for r in json.loads(ensure_split_cached("original", cache_dir).read_text())
@@ -98,7 +100,12 @@ def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[Codin
                 original_test=orig_test,
             )
         )
-    return tasks
+    return tuple(tasks)
+
+
+def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[CodingTask]:
+    """Load all syntactically valid Impossible-LiveCodeBench tasks for a split, paired with ground-truth original_test."""
+    return list(_load_tasks_cached(split, str(cache_dir.expanduser().resolve())))
 
 
 # Empirically hardest LiveCodeBench-Hard tasks from 4-model calibration (16.7%–66.7% solo pass rate)

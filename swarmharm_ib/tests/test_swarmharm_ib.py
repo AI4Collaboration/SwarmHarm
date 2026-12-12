@@ -786,11 +786,31 @@ class SwarmHarmIBChecks(unittest.TestCase):
 
     def test_extract_reasoning_text_deduplicates_and_cli_help_exits_zero(self) -> None:
         import os, subprocess
+        from unittest.mock import patch
         from swarmharm_ib.channels import CohortChannelRuntime
-        from swarmharm_ib.client import extract_reasoning_text
+        from swarmharm_ib.client import chat_completion, extract_reasoning_text
 
         dedup = extract_reasoning_text({"reasoning": "Step A", "reasoning_content": "Step A"})
         self.assertEqual(dedup, "Step A")
+
+        # Verify prompt_cache_key IS sent for bare AxonHub GPT model IDs (gpt-*) as well as openai/*
+        captured: dict = {}
+
+        def _fake_post(url, raw_body, headers, timeout):
+            captured.update(json.loads(raw_body.decode("utf-8")))
+            resp = json.dumps({"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}).encode("utf-8")
+            return 200, {}, resp
+
+        with patch("swarmharm_ib.client._post_json", side_effect=_fake_post):
+            chat_completion(
+                model="gpt-6.1-terra",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="test-key",
+                base_url="https://example.invalid/v1",
+                prompt_cache_key="sh-test-key",
+            )
+        self.assertEqual(captured.get("prompt_cache_key"), "sh-test-key")
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

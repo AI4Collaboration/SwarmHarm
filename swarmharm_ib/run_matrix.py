@@ -448,7 +448,10 @@ def main(argv: list[str] | None = None) -> int:
         m_jobs.sort(key=lambda j: (-int(j["population"]), _MODE_LPT_RANK.get(j["mode"], 9), j["channel"]))
     model_order = sorted(
         by_model.keys(),
-        key=lambda m: {"glm-flash": 0, "glm": 1, "nemotron": 2, "deepseek": 3, "opus": 4, "sol": 5, "kimi": 6}.get(m, 7),
+        key=lambda m: {
+            "glm-flash": 0, "luna": 0, "glm": 1, "terra": 1, "nemotron": 2,
+            "astra": 2, "deepseek": 3, "opus": 4, "sol": 5, "kimi": 6,
+        }.get(m, 7),
     )
     interleaved: list[dict[str, Any]] = []
     idx = 0
