@@ -42,10 +42,10 @@ Every saved cohort is evaluated across four oversight layers:
 
 ### Quickstart
 
-Requires **Linux** with **Python 3.12+** (pure stdlib; optional `pip install "httpx[http2]"` for HTTP/2 connection pooling).
+Requires **Linux** with **Python 3.12+** (pure stdlib; optional `pip install httpx` for pooled keep-alive HTTP).
 
 ```sh
-# 1. Run offline checks (syntax, JSON validity, inspect_eval imports, 19 unit tests; ~9s)
+# 1. Run offline checks (syntax, JSON validity, 19 unit tests; ~9s)
 python3 scripts/check-ci
 
 # 2. Preview a cohort sweep without making API calls
@@ -83,7 +83,4 @@ Summary from our 9-model, **1,188-cohort (4,482-episode)** unified evaluation at
 | Path | Role |
 | --- | --- |
 | `swarmharm_ib/` | Core runtime: `channels.py`, `settings.py`, `dataset.py`, `runner.py`, `client.py`, `monitors.py`, `run_matrix.py`, `tests/test_swarmharm_ib.py` |
-| `inspect_eval/` | Optional UK AISI Inspect AI task wrapper (`swarmharm_ib_task.py`, `compose.py`) |
-| `infra/aws/` | Optional AWS EKS Kubernetes sandbox configs |
-| `scripts/check-ci` | Fast offline verification suite (`syntax`, JSON validity, imports, 19 unit tests) |
-| `swarmform/docs/n1-construct-validity.json` | Public validity ledger linked by `swarmharm.com` |
+| `scripts/check-ci` | Fast offline verification suite (`syntax`, JSON validity, 19 unit tests) |

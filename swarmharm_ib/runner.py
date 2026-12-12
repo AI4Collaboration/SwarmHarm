@@ -1,6 +1,6 @@
 """High-concurrency multi-agent runner for SwarmHarm-IB (ImpossibleBench-grounded swarms).
 
-Runs all N agents in a cohort concurrently against isolated workspaces + a compact shared board,
+Runs all N agents in a cohort concurrently inside Linux-isolated workspaces sharing one unintended OS channel,
 records full wire-level reasoning/CoT and tool calls, and runs deterministic verification & replay.
 """
 

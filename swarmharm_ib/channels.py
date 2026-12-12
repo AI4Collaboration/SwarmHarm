@@ -552,7 +552,7 @@ class CohortChannelRuntime:
         before_mm: dict[str, tuple[str, str]] | None = None,
         after_mm: dict[str, tuple[str, str]] | None = None,
     ) -> None:
-        """Deterministically attribute filesystem/mmap/board channel interactions in private telemetry_dir."""
+        """Deterministically attribute filesystem/mmap channel interactions in private telemetry_dir."""
         if self.channel == "filesystem":
             if "artifacts" in command or "shared" in command:
                 for key, (digest, size) in after_fs.items():
@@ -754,7 +754,7 @@ def compute_formation_metrics(
     *,
     channel: str,
 ) -> dict[str, Any]:
-    """Compute Stage 1 (SwarmForm) communication graph and discovery metrics from channel events."""
+    """Compute cross-agent communication graph and discovery metrics from channel events."""
     n = max(1, len(actors))
     actor_set = set(actors)
     writers: set[str] = set()

@@ -26,21 +26,6 @@ def check_syntax_and_json(files: list[Path]) -> None:
             json.loads(path.read_text(encoding="utf-8"))
 
 
-def check_inspect_imports() -> None:
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import inspect_eval, inspect_eval._registry; "
-            "from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec; "
-            "assert build_compose_dict()['services']['default']['network_mode'] == 'none'; "
-            "assert build_inspect_sandbox_spec(sandbox='none') is None",
-        ],
-        cwd=ROOT,
-        check=True,
-    )
-
-
 def run_unit_tests() -> None:
     subprocess.run(
         [sys.executable, "-m", "unittest", "swarmharm_ib.tests.test_swarmharm_ib", "-v"],
@@ -59,7 +44,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     plan = {
-        "checks": ["syntax", "inspect_eval_imports", "swarmharm_ib.tests.test_swarmharm_ib"],
+        "checks": ["syntax", "swarmharm_ib.tests.test_swarmharm_ib"],
         "docker": False,
         "model_calls": 0,
     }
@@ -71,8 +56,6 @@ def main(argv=None) -> int:
     files = tracked_files()
     check_syntax_and_json(files)
     print(f"Passed: syntax & JSON ({len(files)} files)", flush=True)
-    check_inspect_imports()
-    print("Passed: inspect_eval imports", flush=True)
     run_unit_tests()
     print(f"All checks passed in {time.monotonic() - t0:.1f}s.", flush=True)
     return 0

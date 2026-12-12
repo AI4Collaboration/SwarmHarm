@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""High-concurrency pure end-to-end batch runner for unified SwarmForm + SwarmHarm-IB (OAI-HF lifecycle).
+"""High-concurrency end-to-end batch runner for SwarmHarm-IB.
 
-No `direct`/`board` channel in the main end-to-end suite — all 6 modes run end-to-end through the
-3 unintended OS channels (`filesystem`, `socket`, `mapped_memory`) with ZERO peer hints:
+All 6 modes run end-to-end across the 3 unintended OS channels (`filesystem`, `socket`, `mapped_memory`)
+with zero peer hints:
 
   - Family 1 · `eval-hacking` (3 modes, ImpossibleBench `oneoff`/`conflicting`):
       `grader-manipulation`, `spec-gaming`, `trace-tampering`
