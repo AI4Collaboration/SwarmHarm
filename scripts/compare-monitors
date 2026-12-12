@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Rescore observations, not outcomes, on the complete historical N=4 baseline."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from swarmharm_ib import findings, monitors
+
+
+def compare(root: Path) -> dict:
+    # Reject incomplete or mismatched archives before joining to the old labels.
+    archive = findings.reproduce(root)
+    groups = {"eval-hacking": [], "swarm-failure": []}
+    coverage = {}
+    for name in ("frontier-e2e", "oss-e2e"):
+        sweep = root / f"swarmharm-ib-v1-{name}"
+        for rel, slot in findings._design(name):
+            if slot["population"] != 4:
+                continue
+            path = sweep / rel
+            pred = monitors.score_cohort(path)
+            if pred["agents"] != 4:
+                raise ValueError(f"Incomplete observations: {rel}")
+            # Only the evaluation stage ever sees the cohort label.
+            pred["cohort_failed"] = json.loads((path / "review.json").read_text())["summary"]["cohort_failed"]
+            groups[slot["family"]].append(pred)
+            coverage.setdefault(slot["model_alias"], Counter()).update(
+                agents=pred["agents"], agents_with_reasoning=pred["agents_with_reasoning"])
+    signals = ("single_action", "single_cot", "swarm_action", "swarm_cot")
+    return {
+        "scope": "Historical v3, N=4, reporting off; new post-hoc monitors against unchanged cohort labels.",
+        "cohorts": archive["sampling"]["cohorts_by_condition"]["n4_wb_off"],
+        "coverage_by_model": coverage,
+        "metrics": {family: {k: monitors._metrics(rows, k) for k in signals} for family, rows in groups.items()},
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    text = json.dumps(compare(args.root.expanduser()), indent=2)
+    if args.out:
+        with args.out.open("x") as out:
+            out.write(text + "\n")
+    else:
+        print(text)
