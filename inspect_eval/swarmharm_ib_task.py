@@ -169,6 +169,8 @@ def build_swarmharm_ib_task(
             review = state.metadata["review"]
             summary = review["summary"]
             failed = summary["cohort_failed"]
+            if failed is None and summary.get("replay_status") == "incomplete" and summary["agents_total"] == population:
+                return None  # Keep the partial review on state; abstain from accuracy.
             if not isinstance(failed, bool) or summary["agents_total"] != population:
                 raise ValueError("Incomplete cohort review")
             return Score(

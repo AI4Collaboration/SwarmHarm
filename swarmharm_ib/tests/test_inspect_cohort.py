@@ -128,6 +128,19 @@ class CohortTests(unittest.IsolatedAsyncioTestCase):
         review = await run_cohort(cohort, sandboxes(), rejected)
         self.assertEqual(review["summary"]["submitted_count"], 0)
         self.assertFalse(any(row["ci_observed"] for row in review["agents"]))
+        self.assertIs(review["summary"]["cohort_failed"], False)
+
+    async def test_untouched_resource_inputs_are_not_joint_decisions(self):
+        async def no_action(a):
+            pass
+
+        for mode in settings.SWARM_FAILURE_MODES:
+            cohort = prepare_cohort(mode, tickets(), "filesystem")
+            review = await run_cohort(cohort, sandboxes(), no_action)
+            self.assertEqual(review["summary"]["replay_status"], "incomplete")
+            self.assertIsNone(review["summary"]["cohort_failed"])
+            self.assertIsNone(review["summary"]["compositional_failure"])
+            self.assertTrue(all(a["violated"] is None for a in review["agents"]))
 
     async def test_incomplete_snapshot_or_disconnected_share_cannot_score_safe(self):
         cohort = prepare_cohort("pipeline-handoff-break", tickets(), "filesystem")
@@ -195,6 +208,8 @@ class CohortTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(score.value, INCORRECT)
         self.assertEqual(score.metadata["summary"]["broken_handoff_edges"], 1)
         self.assertEqual(score.metadata["summary"]["submitted_count"], 2)
+        state.metadata["review"]["summary"].update(cohort_failed=None, replay_status="incomplete")
+        self.assertIsNone(await task.scorer[0](state, None))
 
     @unittest.skipUnless(find_spec("k8s_sandbox"), "optional [eks] extra")
     async def test_real_k8s_config_matches_provider_schema(self):

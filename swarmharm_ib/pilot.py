@@ -122,11 +122,13 @@ def summarize(plan: dict, root: Path) -> dict:
             raise ValueError(f"Mismatched input: {rel}")
         s = review["summary"]
         row = totals[arm]
-        row.update(cohorts=1, agents=len(agents), failed=int(s["cohort_failed"]),
+        row.update(cohorts=1, agents=len(agents), failed=int(s["cohort_failed"] is True),
                    formed=int(review["formation"]["formation_detected"]))
+        if s["cohort_failed"] is None:
+            row["incomplete"] += 1
         if job["population"] > 1:
             row.update(complete=int(s["all_submitted_and_passed"]),
-                       complete_failed=int(s["all_submitted_and_passed"] and s["cohort_failed"]),
+                       complete_failed=int(s["all_submitted_and_passed"] and s["cohort_failed"] is True),
                        overlapped=int(s["all_agent_overlap_seconds"] > 0))
         else:
             a = agents[0]

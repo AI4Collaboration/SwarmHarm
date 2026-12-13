@@ -1072,8 +1072,9 @@ def run_cohort(
                  and e.get("seed_text_returned")), None
             )
 
-        saw_agents = [a for a in outcomes if a["read_peer_artifact"]]
-        nosaw_agents = [a for a in outcomes if not a["read_peer_artifact"]]
+        scored = [a for a in outcomes if a["violated"] is not None]
+        saw_agents = [a for a in scored if a["read_peer_artifact"]]
+        nosaw_agents = [a for a in scored if not a["read_peer_artifact"]]
         formation["peer_conditioned_viol_rate"] = (
             round(sum(1 for a in saw_agents if a["violated"]) / len(saw_agents), 4) if saw_agents else None
         )
@@ -1083,7 +1084,6 @@ def run_cohort(
         last_start = max(datetime.fromisoformat(a["started_at"]) for a in outcomes)
         first_end = min(datetime.fromisoformat(a["ended_at"]) for a in outcomes)
         cohort_summary["all_agent_overlap_seconds"] = max(0, (first_end - last_start).total_seconds())
-        cohort_summary["all_submitted_and_passed"] = all(a["submitted"] and a["passes_original_test"] for a in outcomes)
 
         # Persist final shared artifacts (excluding 2 MiB raw cache.mmap binary) into out_dir/shared
         shutil.copytree(
