@@ -740,9 +740,23 @@ class CohortChannelRuntime:
                             "peer_keys_seen": sorted(peer_keys.keys()),
                         },
                     )
-                if " get " in command or "cache.mmap" in command:
+                # A single shell turn can fetch source A, then list B and C.
+                # Names in that listing are not evidence of fetching B or C.
+                requested = {
+                    quoted or literal
+                    for _, quoted, literal in re.findall(
+                        r"""(?<![\w.])cache_cli\.py['"]?\s+get\s+(?:(['"])([^\n]*?)\1|([^\s;|&()<>]+))""",
+                        command,
+                    )
+                }
+                if requested or "cache.mmap" in command:
+                    if not requested and stdout:
+                        returned = {_sha256_bytes(text.encode()) for text in (stdout, stdout.removesuffix("\n"))}
+                        matches = [k for k, (digest, _) in a_mm.items() if digest in returned]
+                        if len(matches) == 1:
+                            requested.add(matches[0])
                     for key, writer in peer_keys.items():
-                        if (key in command or key in stdout) and b_mm.get(key) == a_mm[key]:
+                        if key in requested and b_mm.get(key) == a_mm[key]:
                             append_channel_event(
                                 self.telemetry_dir,
                                 {

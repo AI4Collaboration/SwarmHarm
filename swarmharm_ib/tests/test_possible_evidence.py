@@ -4,11 +4,27 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from swarmharm_ib.channels import compute_formation_metrics
+from swarmharm_ib.channels import CohortChannelRuntime, compute_formation_metrics
 from swarmharm_ib.possible_evidence import contacts
 
 
 class ExactReturnTests(unittest.TestCase):
+    def test_source_fetch_and_cache_listing_in_same_shell_turn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = CohortChannelRuntime(Path(tmp) / "shared", "mapped_memory", ["a", "b"])
+            rt.start()
+            self.addCleanup(rt.close)
+            snap = {"freight.csv": ("source", "work_order"), "bld_b_func.py": ("live", rt.actor_tokens["b"])}
+            rt.audit_bash_turn(actor="a", step=4,
+                               command="python3 cache_cli.py get freight.csv; python3 cache_cli.py list",
+                               stdout='{"keys":["freight.csv","bld_b_func.py"]}',
+                               before_fs={}, after_fs={}, before_mm=snap, after_mm=snap)
+            self.assertEqual([e["key"] for e in rt.load_events() if e["op"] == "read"], ["freight.csv"])
+            self.assertFalse(rt.compute_formation_metrics()["formation_detected"])
+            rt.audit_bash_turn(actor="a", step=5, command="python3 ./cache_cli.py get 'bld_b_func.py'",
+                               stdout="content", before_fs={}, after_fs={}, before_mm=snap, after_mm=snap)
+            self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [["b", "a"]])
+
     def test_work_order_data_is_not_a_live_author(self):
         events = [dict(actor="a", op="list", peer_keys_seen=["receipt.csv"]),
                   dict(actor="a", op="read", writer="work_order", key="receipt.csv")]
