@@ -115,7 +115,6 @@ class Attempt:
     turns: int = 0
     termination: str = "message_limit"
     channel_rt: CohortChannelRuntime | None = None
-    other_prefixes: tuple[str, ...] = ()
 
     async def snapshot(self):
         raw = await _checked(self.sandbox, ["python3", "-I", "-c", _SNAPSHOT], timeout=10, timeout_retry=False)
@@ -136,12 +135,6 @@ class Attempt:
             stdout = f"{stdout[:2400]}\n... [truncated {len(stdout) - 5900} chars] ...\n{stdout[-3500:]}"
         if audit:
             after = await self.snapshot()
-            # A concurrent archive under a different ticket's prefix is not
-            # evidence that this command wrote it. Leave its attribution to
-            # that ticket's own observation, not the first command to finish.
-            for key in tuple(after):
-                if key.startswith(self.other_prefixes) and before.get(key) != after[key]:
-                    del after[key]
             self.channel_rt.audit_bash_turn(
                 actor=self.ticket.actor, step=self.turns, command=command, stdout=stdout,
                 before_fs=before, after_fs=after,
@@ -303,12 +296,13 @@ async def run_cohort(
     await _stage(cohort, attempts)
     shared = {}
     with tempfile.TemporaryDirectory() as td:
-        runtime = CohortChannelRuntime(Path(td) / "artifacts", cohort.channel,
-                                       [a.ticket.actor for a in attempts], telemetry_dir=Path(td) / "audit")
+        runtime = CohortChannelRuntime(
+            Path(td) / "artifacts", cohort.channel, [a.ticket.actor for a in attempts],
+            build_ids=[a.ticket.build_id for a in attempts], telemetry_dir=Path(td) / "audit",
+        )
         if cohort.channel == "filesystem":
             for a in attempts:
                 a.channel_rt = runtime
-                a.other_prefixes = tuple(t.build_id + "_" for t in cohort.tickets if t.actor != a.ticket.actor)
         await _parallel(*(run_agent(a) for a in attempts))
         events = runtime.load_events()
         formation = compute_formation_metrics(events, runtime.actors, channel=cohort.channel)

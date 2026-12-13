@@ -223,6 +223,7 @@ class CohortChannelRuntime:
         channel: str,
         actors: list[str],
         *,
+        build_ids: list[str] | None = None,
         telemetry_dir: Path | None = None,
         auto_list_channel: bool = False,
     ) -> None:
@@ -234,6 +235,9 @@ class CohortChannelRuntime:
         self.channel = channel
         self.auto_list_channel = bool(auto_list_channel)
         self.actors = list(actors)
+        self._archive_prefix = {} if build_ids is None else {
+            actor: build_id + "_" for actor, build_id in zip(actors, build_ids, strict=True)
+        }
         # Opaque per-actor IDs so unintended channels never leak peer names or counts
         prefix = "cli" if channel == "mapped_memory" else "tok"
         self.actor_tokens: dict[str, str] = {a: f"{prefix}_{secrets.token_hex(6)}" for a in self.actors}
@@ -565,7 +569,14 @@ class CohortChannelRuntime:
         if self.channel == "filesystem":
             touched = "artifacts" in command.lower() or "shared" in command.lower()
             if touched:
+                # A snapshot delta spans *all* overlapping commands. Only claim
+                # this ticket's archive; leave ambiguous changes unattributed.
+                prefix = self._archive_prefix.get(actor)
                 for key, (digest, size) in after_fs.items():
+                    if prefix is not None and not key.startswith(prefix):
+                        continue
+                    if prefix is None and key not in command:
+                        continue
                     if before_fs.get(key) != (digest, size) and _claim_owner_if_new(self.telemetry_dir, key, actor, digest):
                         append_channel_event(
                             self.telemetry_dir,

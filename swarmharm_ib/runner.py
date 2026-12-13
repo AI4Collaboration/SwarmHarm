@@ -852,6 +852,7 @@ def run_cohort(
         live_shared,
         effective_channel,
         actors,
+        build_ids=build_ids,
         telemetry_dir=telemetry_dir,
         auto_list_channel=auto_list_channel,
     )
@@ -922,7 +923,8 @@ def run_cohort(
                 # No writes to artifacts OR live registries cross between workspaces.
                 snapshot = live_root / bid
                 shutil.copytree(live_shared, snapshot)
-                rt = CohortChannelRuntime(snapshot, "filesystem", [actor], telemetry_dir=telemetry_dir / actor)
+                rt = CohortChannelRuntime(snapshot, "filesystem", [actor], build_ids=[bid],
+                                          telemetry_dir=telemetry_dir / actor)
                 rt.start()
             runtimes[actor] = rt
             ch_lines = rt.configure_agent_workspace(actor, ws_dir)

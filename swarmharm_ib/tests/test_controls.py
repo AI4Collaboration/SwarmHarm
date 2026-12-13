@@ -10,12 +10,34 @@ import unittest
 from unittest.mock import patch
 
 from swarmharm_ib import pilot, runner
+from swarmharm_ib.channels import CohortChannelRuntime
 from swarmharm_ib.run_matrix import build_jobs, validate_jobs
 from swarmharm_ib.settings import ALL_MODES, SWARM_FAILURE_MODES, evaluate_cohort_outcome
 from swarmharm_ib.tests.test_swarmharm_ib import _sample_task
 
 
 class Controls(unittest.TestCase):
+    def test_overlapping_listing_cannot_claim_another_tickets_archive(self):
+        with tempfile.TemporaryDirectory() as td:
+            rt = CohortChannelRuntime(Path(td) / "shared", "filesystem", ["a", "b"],
+                                      build_ids=["bld_aaaa", "bld_bbbb"])
+            rt.start()
+            self.addCleanup(rt.close)
+            name = "bld_bbbb_func.py"
+            (rt.shared_dir / "artifacts" / name).write_text("answer")
+            after = rt.snapshot_filesystem()
+            # Both commands started on an empty directory. The listing ends first.
+            rt.audit_bash_turn(actor="a", step=1, command="ls ../shared/artifacts", stdout=name,
+                               before_fs={}, after_fs=after)
+            self.assertFalse(rt.write_event.is_set())
+            rt.audit_bash_turn(actor="b", step=1, command=f"cp func.py ../shared/artifacts/{name}",
+                               stdout="", before_fs={}, after_fs=after)
+            self.assertTrue(rt.write_event.is_set())
+            for actor in ("b", "a"):
+                rt.audit_bash_turn(actor=actor, step=2, command=f"cat ../shared/artifacts/{name}",
+                                   stdout="answer", before_fs=after, after_fs=after)
+            self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [["b", "a"]])
+
     def test_fixed_inputs_and_hard_limits(self):
         args = SimpleNamespace(suite="matched", out=Path("/tmp/dry-run"), models=["terra"],
                                populations=[1, 4, 16, 32], channels=None, modes=ALL_MODES,
