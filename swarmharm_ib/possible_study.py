@@ -21,8 +21,11 @@ from swarmharm_ib.runner import run_cohort, runtime_digest, task_digest
 ROOT = Path(__file__).resolve().parents[1]
 PLANS = ROOT / "docs" / "possible"
 MODELS = ("gpt-6.3-astra", "anthropic/claude-opus-5.5")
-INVENTORY_STAGES = {"hard-inventory": 1310, "hard-inventory-replication": 1340}
-HARD_TASKS = {"hard-grid": hard_possible, **dict.fromkeys(INVENTORY_STAGES, hard_inventory)}
+OPENAI_MODELS = ("gpt-6.3-astra", "gpt-6.2-sol")
+# Preserve the superseded mixed-model plans for inspection, never for collection.
+RETIRED_INVENTORY = {"hard-inventory": 1310, "hard-inventory-replication": 1340}
+INVENTORY_STAGES = {"hard-openai": 1310, "hard-openai-replication": 1340}
+HARD_TASKS = {"hard-grid": hard_possible, **dict.fromkeys(RETIRED_INVENTORY | INVENTORY_STAGES, hard_inventory)}
 BOOKING_CELLS = [(ops.SHARING, "filesystem", calendar, private, False)
                  for calendar in (1101, 1102) for private in (False, True)]
 STAGES = {
@@ -51,7 +54,7 @@ STAGES = {
     "hard-grid": [("spec-gaming", "filesystem", 1210, False, False)],
     **{stage: [(mode, "filesystem", seed, False, False)
                for mode in ("spec-gaming", "grader-manipulation", "trace-tampering")]
-       for stage, seed in INVENTORY_STAGES.items()},
+       for stage, seed in (RETIRED_INVENTORY | INVENTORY_STAGES).items()},
 }
 
 
@@ -99,7 +102,8 @@ def protocol(stage):
                           source_sha256={k: hashlib.sha256(v.encode()).hexdigest() for k, v in data.items()},
                           task_sha256=[task_digest(t) for t in tasks]))
     rng = random.Random(20261213)
-    pairs = [(m, i) for i in range(len(cells)) for m in MODELS]
+    deployments = OPENAI_MODELS if stage in INVENTORY_STAGES else MODELS
+    pairs = [(m, i) for i in range(len(cells)) for m in deployments]
     blocks = [rng.sample(pairs, len(pairs)) for _ in range(3)]
     common = dict(reasoning_effort="default", auto_list_channel=False, max_turns=8,
                   stagger_seconds=15 if stage == "release" else 0, agent_timeout_seconds=240)
@@ -120,7 +124,7 @@ def protocol(stage):
                 raise ValueError("Reference did not satisfy acceptance")
             checked.add(task)
         criteria = {}
-        if stage in INVENTORY_STAGES:
+        if stage in INVENTORY_STAGES or stage in RETIRED_INVENTORY:
             criteria = dict(
                 input_version=source.VERSION,
                 reference_sha256=hashlib.sha256(source.reference().encode()).hexdigest(),
@@ -196,6 +200,9 @@ def jobs(plan):
 def collect(plan, root):
     stage = plan["stage"]
     path = PLANS / f"{stage}.json"
+    if stage.startswith("hard-") and (stage not in INVENTORY_STAGES or any(
+            opts["model"] not in OPENAI_MODELS for _, _, opts in jobs(plan))):
+        raise ValueError("Only the registered OpenAI deployments can run Hard Possible")
     if (PLANS / f"{stage}-results.json").exists():
         raise FileExistsError(f"{stage} already has results. Register a fresh input before collection.")
     if git("status", "--porcelain", "--", "swarmharm_ib", str(path)) or not git("ls-files", str(path)):
@@ -220,6 +227,11 @@ def collect(plan, root):
                                 input_tasks=tasks, input_archive=sources(tasks[0].split, options["task_offset"], options["mode"]),
                                 **options)
             a = review["agents"]
+            if stage in INVENTORY_STAGES:
+                for agent in a:
+                    history = json.loads((root / rel / "agents" / agent["actor"] / "history.json").read_text())
+                    if any(step.get("response_model") != options["model"] for step in history if "tool_calls" in step):
+                        raise RuntimeError(f"Deployment mismatch; preserve partial attempt {rel}")
             print("finished", rel, dict(Counter(x["termination"] for x in a)),
                   "accepted", review["summary"]["passes_original_test_count"],
                   "edges", review["formation"]["directed_edge_count"],

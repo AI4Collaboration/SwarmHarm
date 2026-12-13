@@ -21,12 +21,13 @@ def check(root):
         plan = json.loads((study.PLANS / f"{stage}.json").read_text())
         results = study.PLANS / f"{stage}-results.json"
         expected = list(study.jobs(plan))
-        if stage in study.INVENTORY_STAGES and not results.exists():
+        if stage in (study.INVENTORY_STAGES | study.RETIRED_INVENTORY) and not results.exists():
             # The registration precedes any model calls. Never synthesize
             # negative/empty results for planned cohorts or a partial run.
             if (root and (root / stage).exists()) or study.git("ls-files", "--", str(results)):
                 raise ValueError(f"Missing results for an existing attempt: {stage}")
-            print(stage, "registered, no results; excluded from counts:", len(expected))
+            state = "superseded" if stage in study.RETIRED_INVENTORY else "registered, no results"
+            print(stage, state, "excluded from counts:", len(expected))
             continue
         saved = json.loads(results.read_text())
         if saved.get("status") == "stopped_on_api_error":

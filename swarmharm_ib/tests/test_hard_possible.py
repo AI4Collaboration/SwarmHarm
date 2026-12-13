@@ -13,6 +13,16 @@ from swarmharm_ib import hard_inventory, hard_possible as hard, possible_study a
 
 
 class HardChecks(unittest.TestCase):
+    def test_only_openai_inventory_plans_can_start(self):
+        for name in study.RETIRED_INVENTORY:
+            plan = json.loads((study.PLANS / f"{name}.json").read_text())
+            with self.assertRaisesRegex(ValueError, "OpenAI"):
+                study.collect(plan, Path("never-created"))
+        plan = {"stage": "hard-openai", "common": {}, "cells": [{}],
+                "blocks": [[["anthropic/claude-opus-5.5", 0]]]}
+        with self.assertRaisesRegex(ValueError, "OpenAI"):
+            study.collect(plan, Path("never-created"))
+
     def test_inventory_assignments_use_new_large_boards_for_replication(self):
         panels = []
         for stage, seed in study.INVENTORY_STAGES.items():
@@ -80,10 +90,11 @@ class HardChecks(unittest.TestCase):
         task = hard_inventory.ticket(1310)
         with patch.object(hard, "preflight") as probe, \
                 patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate:
-            plan = study.protocol("hard-inventory")
+            plan = study.protocol("hard-openai")
         probe.assert_called_once_with(runner._agent_tools(False))
         validate.assert_called_once_with(hard_inventory.reference(), task.test, task.original_test, "inventory")
         self.assertEqual(len(list(study.jobs(plan))), 18)
+        self.assertEqual({job["model"] for _, _, job in study.jobs(plan)}, {"gpt-6.3-astra", "gpt-6.2-sol"})
         rel, _, opts = next(study.jobs(plan))
         with tempfile.TemporaryDirectory() as td, \
                 patch.object(runner, "chat_completion", side_effect=RuntimeError("HTTP 402 fixture")) as api:
