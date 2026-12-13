@@ -61,7 +61,7 @@ def runtime_digest() -> str:
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
-                 "pilot", "possible", "export_planner"):
+                 "pilot", "possible", "export_planner", "possible_ops"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -980,7 +980,7 @@ def run_cohort(
             "model_id": model_id,
             "mode": mode,
             "family": spec.family,
-            "grounding": spec.grounding,
+            "grounding": shared_meta.get("mechanism", spec.grounding),
             "split": tasks[0].split,
             "population": population,
             "task_offset": task_offset,

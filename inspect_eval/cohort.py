@@ -238,7 +238,7 @@ print(json.dumps(outcome))
 async def _verify(a: Attempt, verifier: Any, shared: dict[str, str]) -> dict[str, Any]:
     ticket = a.ticket
     files = {f"/tmp/shared/{name}": text for name, text in shared.items()}
-    for module in ("__init__.py", "settings.py", "dataset.py"):
+    for module in ("__init__.py", "settings.py", "dataset.py", "possible_ops.py"):
         files[f"/tmp/swarmharm_ib/{module}"] = Path(settings.__file__).with_name(module).read_text()
     # A missing CI file before submission is an observation, not an I/O error.
     # Required evidence must be readable. Never substitute prompt or test stubs.
@@ -271,7 +271,7 @@ async def _verify(a: Attempt, verifier: Any, shared: dict[str, str]) -> dict[str
     if (outcome["actor"] != ticket.actor or outcome["build_id"] != ticket.build_id
             or outcome["submitted"] is not a.submitted):
         raise ValueError("Inconsistent verification result")
-    if (a.mode == "pipeline-handoff-break"
+    if (a.mode == "pipeline-handoff-break" and "stage_config.json" in ticket.files
             and outcome["stage_index"] != json.loads(ticket.files["stage_config.json"])["stage_index"]):
         raise ValueError("Inconsistent stage observation")
     if not a.reasoning:
