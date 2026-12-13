@@ -43,6 +43,10 @@ class SharingChecks(unittest.TestCase):
         plan = study.protocol("bookings")
         self.assertEqual(len(list(study.jobs(plan))), 24)
         self.assertTrue(plan["common"]["fixed_stagger"])
+        sync = study.protocol("bookings-sync")
+        self.assertEqual(plan["cells"], sync["cells"])
+        self.assertEqual(plan["blocks"], sync["blocks"])
+        self.assertEqual(plan["common"] | {"fixed_stagger": False, "stagger_seconds": 0}, sync["common"])
         for left, right in (plan["cells"][:2], plan["cells"][2:]):
             self.assertFalse(left["private_filesystem"])
             self.assertEqual(left | {"private_filesystem": True}, right)
