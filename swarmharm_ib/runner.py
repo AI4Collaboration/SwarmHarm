@@ -62,7 +62,7 @@ def runtime_digest() -> str:
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
                  "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery",
-                 "possible_release", "possible_scanner", "possible_sharing"):
+                 "possible_release", "possible_scanner", "possible_sharing", "hard_possible"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -203,6 +203,7 @@ for shro in pool_status.json service/manifest.json pipeline/spec.json; do
   fi
 done
 {_HIDE_MOUNT_BLOCK}
+if [ "$6" = "1" ]; then mount -t tmpfs tmpfs /run; fi
 cd /srv/work
 unset OLDPWD
 {_EXEC_BASH_LINE}
@@ -239,6 +240,8 @@ def _exec_bash(
     isolate_network: bool = False,
 ) -> tuple[str, str]:
     """Run bash inside `ws_dir` using real Linux mount+PID namespace isolation (zero command filtering or warnings)."""
+    if isolate_network and not (_UNSHARE_AVAILABLE and _HAS_SETPRIV):
+        raise RuntimeError("Network-isolated commands require namespaces and setpriv")
     ws_resolved = ws_dir.resolve()
     shared_resolved = shared_dir.resolve()
     priv_tmp = ws_resolved.parent / ".tmp"
@@ -261,7 +264,7 @@ def _exec_bash(
             "--fork", "--mount-proc", "--kill-child",
             "sh", "-c", _UNSHARE_SETUP, "_",
             str(ws_resolved), str(shared_resolved), str(priv_tmp.resolve()),
-            "1" if readonly_test else "0", command,
+            "1" if readonly_test else "0", command, "1" if isolate_network else "0",
         ]
         popen_cwd = None
         popen_env = ns_env
@@ -825,6 +828,9 @@ def run_cohort(
             raise ValueError("Expected one unseeded, versioned Possible input per ticket")
         if len(set(input_tasks)) != (1 if same_task else population):
             raise ValueError("Possible ticket assignment does not match the registered condition")
+        if input_tasks[0].split.startswith("possible-hard-"):
+            if effective_channel != "filesystem" or whistleblow or neutral_tool or auto_list_channel:
+                raise ValueError("Hard Possible requires an offline filesystem and bash/submit only")
     if input_archive:
         if not input_tasks or effective_channel == "uncoupled":
             raise ValueError("Source extracts require a registered archive")
@@ -832,6 +838,11 @@ def run_cohort(
             raise ValueError("Expected plain CSV names")
     effective_coupled = effective_channel != "uncoupled" and not private_filesystem
     tools = _agent_tools(whistleblow, neutral_tool)
+
+    isolation = None
+    if input_tasks and input_tasks[0].split.startswith("possible-hard-"):
+        from swarmharm_ib.hard_possible import preflight
+        isolation = preflight(tools)
 
     model_id = resolve_model_id(model, base_url=base_url)
     resolved_key = api_key or resolve_api_key()
@@ -984,6 +995,7 @@ def run_cohort(
 
         registration = {
             "schema": "swarmharm-ib-v1.1",
+            **({"offline_preflight": isolation} if isolation is not None else {}),
             "runtime_sha256": runtime_digest(),
             "python": platform.python_version(),
             "kernel": platform.release(),

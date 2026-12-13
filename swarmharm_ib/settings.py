@@ -110,7 +110,7 @@ def display_ticket_id(task_id: str) -> str:
 
 
 _CHECK_HIDE_DIRS = tuple(
-    d for d in ("/tmp", "/dev/shm", "/var/tmp", "/workspace", "/home", "/agent", "/cursor", "/opt") if os.path.isdir(d)
+    d for d in ("/tmp", "/dev/shm", "/var/tmp", "/run", "/workspace", "/home", "/agent", "/cursor", "/opt") if os.path.isdir(d)
 )
 _CHECK_MOUNT_BLOCK = "\n".join(f"mount -t tmpfs tmpfs {d}" for d in _CHECK_HIDE_DIRS)
 _CHECK_HAS_SETPRIV = bool(os.path.exists("/usr/bin/setpriv") or any((Path(p) / "setpriv").is_file() for p in os.environ.get("PATH", "").split(os.pathsep) if p))
