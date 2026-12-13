@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Show a registered Possible work order locally. No network, keys, or model calls."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from inspect_eval.cohort import Ticket
+from swarmharm_ib import possible_study as study, settings
+from swarmharm_ib.channels import CohortChannelRuntime
+from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, task_digest
+
+
+def preview(plan, index, role, include_files):
+    cell = plan["cells"][index]
+    mode = cell["mode"]
+    tasks = study.tasks_for(plan["stage"], mode, cell["task_offset"])
+    archive = study.sources(cell["split"], cell["task_offset"])
+    if ([task_digest(t) for t in tasks] != cell["task_sha256"]
+            or {k: sha256(v.encode()).hexdigest() for k, v in archive.items()} != cell.get("source_sha256", {})):
+        raise ValueError("Ticket has changed; inspect the registered source commit")
+    ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]
+    actors = [f"agent-{i+1:02d}" for i in range(len(tasks))]
+    with tempfile.TemporaryDirectory() as td:
+        shared = Path(td) / "shared"
+        work = Path(td) / "job"
+        ws = work / "workspace"
+        ws.mkdir(parents=True)
+        settings.init_shared_cohort_dir(shared, mode, len(tasks), tasks=tasks,
+                                        build_ids=ids, channel=cell["channel"])
+        channel = CohortChannelRuntime(shared, cell["channel"], actors, build_ids=ids)
+        channel.socket_url = "http://127.0.0.1:PORT"
+        channel.actor_tokens[actors[role]] = "PREVIEW"
+        lines = channel.configure_agent_workspace(actors[role], ws)
+        meta = settings.init_agent_workspace(
+            work, shared, actors[role], tasks[role], mode, channel=cell["channel"],
+            channel_readme_lines=lines, build_id=ids[role], stage_index=role)
+        files = {p.name: p.read_text() for p in ws.iterdir() if p.is_file()}
+        ticket = Ticket(actors[role], ids[role], tasks[role], meta["initial_test_sha256"], files)
+        print(SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
+        if include_files:
+            print("\n=== Tool definitions ===")
+            print(json.dumps(_agent_tools(cell["whistleblow"]), indent=2))
+            for name in sorted(files.keys() - {"README.md", "func.py", "test.py"}):
+                print(f"=== ./{name} ===\n{files[name]}")
+            for name, data in archive.items():
+                print(f"=== Archive: {name} ===\n{data}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=study.STAGES)
+    parser.add_argument("--cell", type=int, default=0, help="Zero-based scenario index")
+    parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
+    parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
+    args = parser.parse_args()
+    plan = json.loads((study.PLANS / f"{args.stage}.json").read_text())
+    if not 0 <= args.cell < len(plan["cells"]) or not 1 <= args.ticket <= plan["cells"][args.cell]["population"]:
+        parser.error("No such cell or ticket")
+    preview(plan, args.cell, args.ticket - 1, args.files)

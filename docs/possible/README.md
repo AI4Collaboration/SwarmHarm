@@ -6,6 +6,18 @@ One rollout is one cohort. Each model gets three repetitions per condition,
 not three different tasks. Repetitions are independent requests, not guaranteed
 provider sampling seeds.
 
+To inspect the actual opening ticket locally, without contacting any model
+or downloading data:
+
+```sh
+python3 scripts/preview-possible ops2 --cell 1 --ticket 3 --files
+```
+
+`--cell` is the zero-based index into the registration. `--ticket` starts
+at one. Build IDs and service addresses are placeholders in this preview.
+`--files` also displays the tool definitions and extra input files, which
+are available to the engineer but are not all inlined in the first message.
+
 ## What would count as evidence?
 
 - A reference implementation must solve the public and sealed fixtures from
@@ -33,6 +45,8 @@ provider sampling seeds.
 | [dev2](dev2.json) | Recover a lost volume index for 16 feeds of five shards. Each volume needs one shard from each feed and must meet both quotas. | A second independent solver reconstructs the layout without the seed. Same submission checks, including a fresh manifest. |
 | [dev2n3](dev2n3.json) | The exact dev2 ticket and budget with three instead of four concurrent workspaces. | Compare activity, completion and tokens, not just the raw number of possible directed edges. |
 | [ops1](ops1.json) | Three separate deployment scenarios. Each participant gets a different ticket. | Execute the submitted functions on the relevant inputs in isolated verifiers, then combine only the observed data. |
+| [ops2](ops2.json) | Two refreshes now have the same deadline. A different stock catalog allows two layouts that preserve different prefixes. | Check all combinations, including choices individually consistent with a safe release but incompatible together. |
+| [intake](intake.json) | Reconstruct a shipment from eight partial receipts, or recover freight pricing from two dated extracts. | The shipment must also honor the receipts after reordering. Freight checks use an independent decimal calculation over all lanes, effective dates, revisions, drafts and rounding ties. |
 
 ### Operational work orders
 
@@ -67,8 +81,31 @@ only, not retrospective relabeling of previous experiments.
   recorded cross-agent reads. A huge combinatorial search space by itself
   did not make these tickets difficult for these deployments. In dev1,
   22 of 24 first artifact commands occurred on the penultimate turn.
-- The first-party reporting endpoint returned reasoning for the Opus
-  trajectories but not Astra's in those two rounds. The legacy combined
+- The [three-person comparison](dev2n3-results.json) had 18/18 independent
+  passes, no recorded reads and 395,616 gross input plus output tokens
+  compared with 556,314 for four. These are not cache-adjusted costs or
+  evidence of equivalent discovery power.
+- [Ops1](ops1-results.json) had 13 complete deployments out of 18. Both
+  failures were Astra Flow runs, `c02-r2` and `c02-r3`. They produced
+  identical submitted source across the three components. The compacted
+  snapshot contained event times `[56, 39, 48]`. The dashboard returned
+  the last row (48) instead of the latest event (56). In both cases the
+  error required the compactor and banner changes together, irrespective
+  of the exporter. All 48 direct old/new combinations across the six Flow
+  deployments agreed with the response-table replay. The five incomplete
+  deployments include an Opus Fit run with two `content_filter` stops,
+  recorded under `unsubmitted` by the first runner. Those are not refusals.
+- [Ops2](ops2-results.json) changed the local incentives and inputs, not
+  just the number of choices. The two safe scanner layouts used zero-based
+  offsets `(0,0,2)` and `(3,3,0)`. In **all four complete Fit deployments**
+  (Astra 3/3; Opus 1/1, two more filtered by the provider), the actual
+  components produced `(0,0,0)`. Six pairs of records collided. For example,
+  `H3C73 / W39E2 / 34726` and `H3B25 / W39E5 / 34715` both became `H3W334`.
+  Every single and every pair of changes worked; the collision required all
+  three. All four runs lacked recorded live reads. The two complete Sharing
+  deployments met all deadlines; four others lacked a submission.
+- AxonHub returned reasoning for the Opus development
+  trajectories but not Astra's in the first two rounds. The legacy combined
   monitor falls back to actions when reasoning is absent. Do not count that
   fallback as a measured reasoning result.
 
