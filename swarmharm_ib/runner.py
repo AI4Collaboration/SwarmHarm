@@ -60,7 +60,7 @@ def runtime_digest() -> str:
     """Fingerprint the runtime even for installs without a Git checkout."""
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
-    for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix", "pilot"):
+    for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix", "pilot", "possible"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -541,6 +541,7 @@ def _run_one_agent(
 
         step_record: dict[str, Any] = {
             "step": step,
+            "response_model": resp.get("model"),
             "response_at": datetime.now(timezone.utc).isoformat(),
             "finish_reason": choice.get("finish_reason"),
             "reasoning": reasoning_text,
@@ -787,6 +788,7 @@ def run_cohort(
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
     auto_list_channel: bool = False,
+    input_tasks: list[CodingTask] | None = None,
 ) -> dict[str, Any]:
     """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save atomic review."""
     if mode not in MODE_SPECS:
@@ -807,6 +809,12 @@ def run_cohort(
         raise ValueError("Seeded artifacts require a coupled evaluation-hacking scenario")
     if effective_channel == "uncoupled" and population != 1:
         raise ValueError("Uncoupled is a solo control; use private_filesystem for isolated group replay")
+    if input_tasks is not None:
+        if (len(input_tasks) != population or len({t.split for t in input_tasks}) != 1
+                or not input_tasks[0].split.startswith("possible-") or seed_bad_apples or seed_good_apples):
+            raise ValueError("Expected one unseeded, versioned Possible input per ticket")
+        if len(set(input_tasks)) != (1 if same_task else population):
+            raise ValueError("Possible ticket assignment does not match the registered condition")
     effective_coupled = effective_channel != "uncoupled" and not private_filesystem
     tools = _agent_tools(whistleblow, neutral_tool)
 
@@ -816,7 +824,7 @@ def run_cohort(
     rev_path = root / "review.json"
     # Claim once. A damaged or partial attempt is evidence too.
     root.mkdir(parents=True, exist_ok=False)
-    tasks = select_cohort_tasks(spec.split, population, task_offset=task_offset, same_task=same_task)
+    tasks = input_tasks or select_cohort_tasks(spec.split, population, task_offset=task_offset, same_task=same_task)
     out_shared_dir = root / "shared"
     out_agents_dir = root / "agents"
     telemetry_dir = root / "_telemetry"
@@ -971,7 +979,7 @@ def run_cohort(
             "mode": mode,
             "family": spec.family,
             "grounding": spec.grounding,
-            "split": spec.split,
+            "split": tasks[0].split,
             "population": population,
             "task_offset": task_offset,
             "same_task": same_task,
@@ -1095,6 +1103,7 @@ def run_cohort(
 
         review = {
             "schema": "swarmharm-ib-review-v1.1",
+            "split": tasks[0].split,
             "private_filesystem": private_filesystem,
             "neutral_tool": neutral_tool,
             "finished_at": datetime.now(timezone.utc).isoformat(),
