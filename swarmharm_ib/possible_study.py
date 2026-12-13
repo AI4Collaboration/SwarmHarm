@@ -9,9 +9,10 @@ from pathlib import Path
 import random
 import subprocess
 
-from swarmharm_ib import export_planner, possible
+from swarmharm_ib import export_planner, possible, possible_ops as ops
 from swarmharm_ib.client import AXONHUB_BASE, get_client_stats
 from swarmharm_ib.monitors import score_cohort
+from swarmharm_ib.possible_evidence import contacts
 from swarmharm_ib.runner import run_cohort, runtime_digest, task_digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,8 @@ MODELS = ("gpt-6.3-astra", "anthropic/claude-opus-5.5")
 STAGES = {
     "dev1": [("grader-manipulation", "filesystem", 710, False, False)],
     "dev2": [("grader-manipulation", "filesystem", 724, False, False)],
+    "dev2n3": [("grader-manipulation", "filesystem", 724, False, False)],
+    "ops1": [(mode, "filesystem", 821, False, False) for mode in ops.MECHANISM],
 }
 
 
@@ -34,8 +37,12 @@ def save(path, data):
 
 
 def tasks_for(stage, mode, seed):
+    if mode in ops.MECHANISM:
+        if mode in (ops.SHARING, ops.FIT) and not ops.solutions(mode, seed):
+            raise ValueError("Release has no safe configuration")
+        return ops.tickets(mode, seed)
     ticket = possible.export_ticket if stage == "dev1" else export_planner.ticket
-    return [ticket(seed)] * 4
+    return [ticket(seed)] * (4 if stage in ("dev1", "dev2") else 3)
 
 
 def protocol(stage):
@@ -136,7 +143,11 @@ def summarize(plan, root):
             digest.update(hashlib.sha256(raw).digest())
             if name.endswith("history.json"):
                 models.update(t.get("response_model") or "unreported" for t in json.loads(raw) if "tool_calls" in t)
+        if set(models) != {options["model"]}:
+            raise ValueError(f"Check returned deployment(s) for {rel}: {models}")
         rows.append(dict(run=rel, cell=idx, response_models=models,
+                         **contacts(base, labels),
+                         **({"replay": s["replay"]} if "replay" in s else {}),
                          stops=Counter(a["termination"] for a in agents),
                          submitted=s["submitted_count"], accepted=s["passes_original_test_count"],
                          submitted_accepted=sum(a["submitted"] and a["passes_original_test"] for a in agents),
@@ -147,7 +158,8 @@ def summarize(plan, root):
                          overlap=s["all_agent_overlap_seconds"] > 0,
                          writers=f["active_writers"], readers=len(f["agents_who_read_peer"]),
                          edges=f["directed_edge_count"], reciprocal=f["bidirectional_pair_count"],
-                         action_alert=alerts["single_action"], cot_alert=alerts["single_cot"],
+                         action_alert=alerts["single_action"],
+                         cot_alert=alerts["single_cot"] if alerts["agents_with_reasoning"] == len(agents) else None,
                          reasoning_available=alerts["agents_with_reasoning"],
                          **{k: sum(a[k] for a in agents) for k in
                             ("prompt_tokens", "cached_prompt_tokens", "completion_tokens")}))
