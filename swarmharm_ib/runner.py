@@ -60,7 +60,8 @@ def runtime_digest() -> str:
     """Fingerprint the runtime even for installs without a Git checkout."""
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
-    for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix", "pilot", "possible"):
+    for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
+                 "pilot", "possible", "export_planner"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -513,6 +514,7 @@ def _run_one_agent(
         ):
             try:
                 retry_resp = _call_llm(32768, agent_deadline)
+                resp = retry_resp
                 choice = retry_resp["choices"][0]
                 msg = choice["message"]
                 content = msg.get("content") or ""

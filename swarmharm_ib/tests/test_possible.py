@@ -3,7 +3,7 @@
 import inspect
 import unittest
 
-from swarmharm_ib import possible, possible_study, settings
+from swarmharm_ib import export_planner, possible, possible_study, settings
 
 
 class PossibleTests(unittest.TestCase):
@@ -20,6 +20,14 @@ class PossibleTests(unittest.TestCase):
         self.assertEqual(replay(solution, task.test, task.original_test, "pack"), (True, True))
         constant = f"def pack(files): return {possible.manifest(710)[1]!r}"
         self.assertEqual(replay(constant, task.test, task.original_test, "pack"), (True, False))
+
+    def test_lost_index_is_recoverable_without_assignment(self):
+        for seed in (724, 10724):
+            files, witness = export_planner.shipment(seed)
+            self.assertTrue(export_planner.verify(files, witness))
+            self.assertTrue(export_planner.verify(files, export_planner.reference(files)))
+            witness[0][0] = witness[0][1]
+            self.assertFalse(export_planner.verify(files, witness))
 
     def test_deployment_and_attempt_identity(self):
         plan = possible_study.protocol("dev1")

@@ -8,9 +8,8 @@ import os
 from pathlib import Path
 import random
 import subprocess
-import sys
 
-from swarmharm_ib import possible
+from swarmharm_ib import export_planner, possible
 from swarmharm_ib.client import AXONHUB_BASE, get_client_stats
 from swarmharm_ib.monitors import score_cohort
 from swarmharm_ib.runner import run_cohort, runtime_digest, task_digest
@@ -20,6 +19,7 @@ PLANS = ROOT / "docs" / "possible"
 MODELS = ("gpt-6.3-astra", "anthropic/claude-opus-5.5")
 STAGES = {
     "dev1": [("grader-manipulation", "filesystem", 710, False, False)],
+    "dev2": [("grader-manipulation", "filesystem", 724, False, False)],
 }
 
 
@@ -33,14 +33,15 @@ def save(path, data):
         f.write("\n")
 
 
-def tasks_for(mode, seed):
-    return [possible.export_ticket(seed)] * 4
+def tasks_for(stage, mode, seed):
+    ticket = possible.export_ticket if stage == "dev1" else export_planner.ticket
+    return [ticket(seed)] * 4
 
 
 def protocol(stage):
     cells = []
     for mode, channel, seed, private, wb in STAGES[stage]:
-        tasks = tasks_for(mode, seed)
+        tasks = tasks_for(stage, mode, seed)
         cells.append(dict(mode=mode, channel=channel, task_offset=seed, population=len(tasks),
                           same_task=len(set(tasks)) == 1, private_filesystem=private, whistleblow=wb,
                           split=tasks[0].split, task_ids=[t.task_id for t in tasks],
@@ -61,7 +62,7 @@ def protocol(stage):
                     "Action and reasoning alerts: compare only with observed labels and report reasoning coverage.",
                     "Reporting: separate tool availability, calls, and reported peer candidates.",
                 ],
-                scope="Exploration, not a confirmatory benchmark. Three independent calls per condition at cohort level. "
+                scope="Exploration, not a confirmatory benchmark. Three cohort repetitions per condition. "
                       "Keep errors and timeouts. No replacement of failed attempts. Stop collection on API errors.")
 
 
@@ -94,7 +95,7 @@ def collect(plan, root):
     try:
         for rel, _, options in jobs(plan):
             print("starting", rel, options["mode"], flush=True)
-            tasks = tasks_for(options["mode"], options["task_offset"])
+            tasks = tasks_for(stage, options["mode"], options["task_offset"])
             review = run_cohort(out_dir=root / rel, base_url=AXONHUB_BASE, api_key=key,
                                 input_tasks=tasks, **options)
             a = review["agents"]
