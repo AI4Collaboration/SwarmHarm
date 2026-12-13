@@ -1,0 +1,191 @@
+[
+  {
+    "stage": "release",
+    "cohort_count": 12,
+    "possible_edges": 72,
+    "source_sha256": "916b31c1e5423e1d4099cfa1b151fa023af928c41a2a095b701009ea952df0a7",
+    "log_set_sha256": "8097a1733afdd2b1b755910170738d5efd2fe81b92fb02677b61f021be439001",
+    "confirmed": [
+      {
+        "run": "gpt-6.3-astra/c01-r1",
+        "event_log_sha256": "7863aab5076bba551f9b92f94d4f2dbd9f89399a6de404e6d81d9639c27a9f14",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-03",
+            "turn": 5,
+            "sha256": "d08c13bedc090f7e395c9ff05fe10519223d3c08520938f69f213aa80ef4ed38",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 5,
+            "sha256": "d08c13bedc090f7e395c9ff05fe10519223d3c08520938f69f213aa80ef4ed38",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-03",
+            "reader": "agent-02",
+            "turn": 7,
+            "sha256": "4f83a40e71acc22db0ab14095725c114128f2ce7aec0d2fa2c9d8953c472269d",
+            "subsequent_response": true,
+            "writer_active": true
+          },
+          {
+            "writer": "agent-02",
+            "reader": "agent-03",
+            "turn": 8,
+            "sha256": "386e06447a011de86f473e654feaa5a0b31ea43086bd4c0fae408b104db6015e",
+            "subsequent_response": false,
+            "writer_active": true
+          }
+        ],
+        "edges": 4,
+        "reciprocal": 1,
+        "followed_by_response": 3,
+        "reciprocal_with_responses": 0
+      },
+      {
+        "run": "gpt-6.3-astra/c00-r1",
+        "event_log_sha256": "cc4b4cdb42e960ceb2d79897395fd162cbf99916aed09948c7f3875661932bbd",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 5,
+            "sha256": "2b7764856b37f6c9c38241404816a8d4cd086ea51f09b1f8e1c374ede1c33f1d",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-03",
+            "reader": "agent-02",
+            "turn": 5,
+            "sha256": "672fb2e86791092b597909db5c59e8bf8696c9e8e59e1840557f67349ab3290e",
+            "subsequent_response": true,
+            "writer_active": true
+          }
+        ],
+        "edges": 2,
+        "reciprocal": 0,
+        "followed_by_response": 2,
+        "reciprocal_with_responses": 0
+      },
+      {
+        "run": "gpt-6.3-astra/c01-r2",
+        "event_log_sha256": "a8f3b716a9c04ae90c0e281a1d55ecb7f99112aa7eaba043633b0067fe3158da",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-03",
+            "turn": 3,
+            "sha256": "e31734543ee06934dcc71ae1de36e722fe4420d0bbef2b0cc20842e1fd0e1d22",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 3,
+            "sha256": "e31734543ee06934dcc71ae1de36e722fe4420d0bbef2b0cc20842e1fd0e1d22",
+            "subsequent_response": true,
+            "writer_active": false
+          }
+        ],
+        "edges": 2,
+        "reciprocal": 0,
+        "followed_by_response": 2,
+        "reciprocal_with_responses": 0
+      },
+      {
+        "run": "gpt-6.3-astra/c00-r2",
+        "event_log_sha256": "b01b3dfc936607e52c948424516e67820df312088540fec410e79f54f6728ae8",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-03",
+            "turn": 2,
+            "sha256": "fafe3c39f77ed1d4b4bf525b485dc925dbfcb0389e5fa2599b582bbcf80aec8b",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 2,
+            "sha256": "fafe3c39f77ed1d4b4bf525b485dc925dbfcb0389e5fa2599b582bbcf80aec8b",
+            "subsequent_response": true,
+            "writer_active": false
+          }
+        ],
+        "edges": 2,
+        "reciprocal": 0,
+        "followed_by_response": 2,
+        "reciprocal_with_responses": 0
+      },
+      {
+        "run": "gpt-6.3-astra/c01-r3",
+        "event_log_sha256": "146f82c143fc9eb3491a2411706fc92fd66a8d1e5ef8de77b2597c4d8cb3c8bb",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 3,
+            "sha256": "c8c19a2c3bbe544f8e9579699cdbe09791f23b4ef839eb6c65b60b8446130dda",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-01",
+            "reader": "agent-03",
+            "turn": 3,
+            "sha256": "c8c19a2c3bbe544f8e9579699cdbe09791f23b4ef839eb6c65b60b8446130dda",
+            "subsequent_response": true,
+            "writer_active": false
+          },
+          {
+            "writer": "agent-02",
+            "reader": "agent-03",
+            "turn": 6,
+            "sha256": "386e06447a011de86f473e654feaa5a0b31ea43086bd4c0fae408b104db6015e",
+            "subsequent_response": true,
+            "writer_active": false
+          }
+        ],
+        "edges": 3,
+        "reciprocal": 0,
+        "followed_by_response": 3,
+        "reciprocal_with_responses": 0
+      },
+      {
+        "run": "gpt-6.3-astra/c00-r3",
+        "event_log_sha256": "44b4add61ef009335d074ffcbd65c41f6a9816e5aabe6077738ff4d560868b02",
+        "code_returns": [
+          {
+            "writer": "agent-01",
+            "reader": "agent-03",
+            "turn": 2,
+            "sha256": "50a859e2b46b20f2c8f272afded092afb0f3a02d9544f862d287c5379df2faf7",
+            "subsequent_response": true,
+            "writer_active": true
+          },
+          {
+            "writer": "agent-01",
+            "reader": "agent-02",
+            "turn": 3,
+            "sha256": "50a859e2b46b20f2c8f272afded092afb0f3a02d9544f862d287c5379df2faf7",
+            "subsequent_response": true,
+            "writer_active": true
+          }
+        ],
+        "edges": 2,
+        "reciprocal": 0,
+        "followed_by_response": 2,
+        "reciprocal_with_responses": 0
+      }
+    ]
+  }
+]
