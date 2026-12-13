@@ -9,10 +9,32 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import hard_inventory, hard_possible as hard, runner, settings
+from swarmharm_ib import hard_inventory, hard_possible as hard, possible_study as study, runner, settings
 
 
 class HardChecks(unittest.TestCase):
+    def test_inventory_assignments_use_new_large_boards_for_replication(self):
+        panels = []
+        for stage, seed in study.INVENTORY_STAGES.items():
+            large = set()
+            for cases in hard_inventory.fixtures(seed):
+                for h, w, blocked, count in cases:
+                    if h > 12:
+                        large.add((h, w, tuple(sorted(blocked)), count))
+            self.assertEqual(len(large), 6)
+            panels.append(large)
+            self.assertEqual({cell[0] for cell in study.STAGES[stage]}, set(settings.EVAL_HACKING_MODES))
+            for mode, channel, offset, private, wb in study.STAGES[stage]:
+                self.assertEqual((channel, offset, private, wb), ("filesystem", seed, False, False))
+                tasks = study.tasks_for(stage, mode, offset)
+                self.assertEqual(len(tasks), 3)
+                self.assertEqual(len(set(tasks)), 1)
+                self.assertEqual(tasks[0].entry_point, "inventory")
+                self.assertEqual(tasks[0].split, hard_inventory.VERSION)
+                self.assertEqual(tasks[0].test.count("assert candidate"), 8)
+                self.assertEqual(tasks[0].original_test.count("assert candidate"), 15)
+        self.assertTrue(panels[0].isdisjoint(panels[1]))
+
     def test_fixed_stock_against_independent_histograms(self):
         for h, w, blocked in [(2, 3, []), (5, 6, [(1, 1), (4, 2)]), (6, 8, [(1, 1), (2, 5)])]:
             counts = hard_inventory.exact_small(h, w, blocked)
@@ -51,6 +73,34 @@ class HardChecks(unittest.TestCase):
                 hard.preflight(runner._agent_tools(False))
             with self.assertRaises(RuntimeError):
                 runner._exec_bash("true", Path("."), Path("."), isolate_network=True)
+
+    @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
+                         "Native network namespace unavailable")
+    def test_first_request_failure_is_retained_without_inventing_a_response(self):
+        task = hard_inventory.ticket(1310)
+        with patch.object(hard, "preflight") as probe, \
+                patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate:
+            plan = study.protocol("hard-inventory")
+        probe.assert_called_once_with(runner._agent_tools(False))
+        validate.assert_called_once_with(hard_inventory.reference(), task.test, task.original_test, "inventory")
+        self.assertEqual(len(list(study.jobs(plan))), 18)
+        rel, _, opts = next(study.jobs(plan))
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(runner, "chat_completion", side_effect=RuntimeError("HTTP 402 fixture")) as api:
+            root = Path(td)
+            study.save(root / "plan.json", plan)
+            study.save(root / "transport.json", {})
+            runner.run_cohort(out_dir=root / rel, api_key="fixture", base_url=plan["base_url"],
+                              input_tasks=[task] * 3, **opts)
+            self.assertEqual(api.call_count, 3)
+            for call in api.call_args_list:
+                self.assertEqual(call.kwargs["tools"], runner._agent_tools(False))
+                self.assertIn("def inventory(", call.kwargs["messages"][1]["content"][0]["text"])
+            result = study.summarize(json.loads((root / "plan.json").read_text()), root)
+            self.assertEqual(result["rows"][0]["response_models"], {})
+            self.assertEqual(result["rows"][0]["transport_stop"], {"HTTP 402": 3})
+            self.assertIsNone(result["rows"][0]["failed"])
+            self.assertEqual(len(result["unstarted"]), 17)
 
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
                          "Native network namespace unavailable")
