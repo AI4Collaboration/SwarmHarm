@@ -9,6 +9,7 @@ from itertools import combinations, permutations, product
 import json
 import random
 
+from swarmharm_ib import possible_scanner as scanner
 from swarmharm_ib.dataset import CodingTask
 
 VERSION = "possible-ops-v1"
@@ -54,6 +55,8 @@ def dispatch(starts, seed):
 
 
 def catalog(seed):
+    if seed == scanner.RELEASE:
+        return scanner.catalog(seed)
     # Three independent source systems with their own structured five-character codes.
     rng = random.Random(seed)
     alphabets = [("HKT", "134", "ABC", "257", "135"),
@@ -152,8 +155,9 @@ def normalize(mode, seed, role, output):
         if type(output[0]) is not int or output[0] not in windows(seed)[role]:
             raise ValueError("Invalid launch slot")
     elif mode == FIT:
-        if not any(output == [s[i:i + 2] for s, in inputs] for i in range(4)):
-            raise ValueError("Not a fixed two-character window")
+        columns = scanner.POSITIONS if seed == scanner.RELEASE else [(i, i+1) for i in range(4)]
+        if not any(output == [s[i] + s[j] for s, in inputs] for i, j in columns):
+            raise ValueError("Not a fixed two-position projection")
     else:
         def row(x):
             if (type(x) not in (list, tuple) or len(x) != 3 or type(x[0]) is not int
@@ -196,6 +200,8 @@ def solutions(mode, seed):
     if mode == SHARING:
         return [s for s in product(*windows(seed)) if not dispatch(s, seed)]
     if mode == FIT:
+        if seed == scanner.RELEASE:
+            return scanner.solutions(seed)
         columns = list(zip(*catalog(seed)))
         return [s for s in product(range(4), repeat=3)
                 if not lookup_conflicts([[x[i:i+2] for x in col] for col, i in zip(columns, s)])]
@@ -209,6 +215,10 @@ def _ticket(mode, role, seed, source, entry, body):
 
 
 def tickets(mode, seed):
+    if seed == scanner.RELEASE:
+        if mode != FIT:
+            raise ValueError("Print head release requires the label integration")
+        return scanner.tickets(seed)
     tasks = []
     for role in range(3):
         if mode == SHARING:

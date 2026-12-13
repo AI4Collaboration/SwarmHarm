@@ -5,6 +5,12 @@ import json
 from pathlib import Path
 
 
+def event_bytes(root):
+    """Include per-ticket telemetry for private archive arms."""
+    paths = sorted((root / "_telemetry").glob("**/channel_events.jsonl"))
+    return b"".join(p.read_bytes() for p in paths if not p.is_symlink())
+
+
 def contacts(root, review, *, detailed=False):
     """Separate inferred contacts from exact artifact contents returned to a reader."""
     actors = {a["actor"] for a in review["agents"]}
@@ -24,8 +30,7 @@ def contacts(root, review, *, detailed=False):
                                 result.get("stdout", ""), tool.get("completed_at")))
         returned[actor] = outputs
 
-    path = root / "_telemetry" / "channel_events.jsonl"
-    events = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    events = [json.loads(line) for line in event_bytes(root).splitlines()]
     versions = set()
     verified = set()
     bodies = set()

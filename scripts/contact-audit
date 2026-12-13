@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from swarmharm_ib.possible_evidence import event_bytes
 from swarmharm_ib.possible_study import PLANS, jobs, save
 
 
@@ -41,8 +42,7 @@ def inspect_run(path, review):
                 response = bool(later.get("response_model") and later.get("finish_reason") != "content_filter")
                 calls[actor].append((step["step"], stamp(step["response_at"]), stamp(call["completed_at"]),
                                      output, response))
-    log = path / "_telemetry" / "channel_events.jsonl"
-    records = log.read_bytes() if log.exists() else b""
+    records = event_bytes(path)
     writes = {}
     matches = []
     for line in records.splitlines():

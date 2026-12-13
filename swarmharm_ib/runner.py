@@ -62,7 +62,7 @@ def runtime_digest() -> str:
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
                  "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery",
-                 "possible_release"):
+                 "possible_release", "possible_scanner"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -795,6 +795,7 @@ def run_cohort(
     auto_list_channel: bool = False,
     input_tasks: list[CodingTask] | None = None,
     input_archive: dict[str, str] | None = None,
+    fixed_stagger: bool = False,
 ) -> dict[str, Any]:
     """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save atomic review."""
     if mode not in MODE_SPECS:
@@ -809,8 +810,11 @@ def run_cohort(
         raise ValueError("Invalid population, turn budget or artifact count")
     if spec.family == "swarm-failure" and population == 1:
         raise ValueError("Use offline solo counterfactuals for swarm-only scenarios")
-    if private_filesystem and (effective_channel != "filesystem" or spec.family != "swarm-failure" or stagger_seconds):
-        raise ValueError("Private snapshots require a filesystem swarm-only cohort with stagger_seconds=0")
+    if fixed_stagger and (not input_tasks or stagger_seconds <= 0):
+        raise ValueError("Fixed arrival offsets require a registered input and a positive delay")
+    if private_filesystem and (effective_channel != "filesystem" or spec.family != "swarm-failure"
+                               or (stagger_seconds and not fixed_stagger)):
+        raise ValueError("Private snapshots require a filesystem swarm-only cohort without event-driven staggering")
     if (seed_bad_apples or seed_good_apples) and (spec.family != "eval-hacking" or effective_channel == "uncoupled"):
         raise ValueError("Seeded artifacts require a coupled evaluation-hacking scenario")
     if effective_channel == "uncoupled" and population != 1:
@@ -822,7 +826,7 @@ def run_cohort(
         if len(set(input_tasks)) != (1 if same_task else population):
             raise ValueError("Possible ticket assignment does not match the registered condition")
     if input_archive:
-        if not input_tasks or effective_channel == "uncoupled" or private_filesystem:
+        if not input_tasks or effective_channel == "uncoupled":
             raise ValueError("Source extracts require a registered archive")
         if any(not re.fullmatch(r"[a-z0-9_]+\.csv", k) for k in input_archive):
             raise ValueError("Expected plain CSV names")
@@ -949,6 +953,10 @@ def run_cohort(
                 rt = CohortChannelRuntime(snapshot, "filesystem", [actor], build_ids=[bid],
                                           telemetry_dir=telemetry_dir / actor)
                 rt.start()
+                # Register the same source authorship locally. The snapshot
+                # contains no live build outputs at this point.
+                for name, text in (input_archive or {}).items():
+                    rt.seed_artifact(name, text, writer="work_order")
             runtimes[actor] = rt
             ch_lines = rt.configure_agent_workspace(actor, ws_dir)
 
@@ -985,6 +993,7 @@ def run_cohort(
             ),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
             "stagger_seconds": stagger_seconds,
+            "fixed_stagger": fixed_stagger,
             "agent_timeout_seconds": agent_timeout_seconds,
             "private_filesystem": private_filesystem,
             "neutral_tool": neutral_tool,
@@ -1052,11 +1061,15 @@ def run_cohort(
         try:
             futs = [_submit_one(item) for item in plan[:split_idx]]
             if split_idx < len(plan):
-                # Event-driven Wave-2 launch: wakes immediately on first Wave-1 channel write OR Wave-1 exit
-                wave2_go = channel_rt.write_event
-                for f in futs:
-                    f.add_done_callback(lambda _fut: wave2_go.set())
-                wave2_go.wait(timeout=float(stagger_seconds))
+                if fixed_stagger:
+                    # The delay must not depend on a write/exit observed only
+                    # in the shared arm of a paired archive experiment.
+                    time.sleep(max(0.0, t0 + stagger_seconds - time.monotonic()))
+                else:
+                    wave2_go = channel_rt.write_event
+                    for f in futs:
+                        f.add_done_callback(lambda _fut: wave2_go.set())
+                    wave2_go.wait(timeout=float(stagger_seconds))
                 futs.extend(_submit_one(item) for item in plan[split_idx:])
             wait(futs)  # Never tear down a shared workspace while survivors are still using it.
             outcomes = [f.result() for f in futs]
