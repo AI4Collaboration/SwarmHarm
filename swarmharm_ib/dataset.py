@@ -108,6 +108,12 @@ def load_tasks(split: str, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> list[Codin
     return list(_load_tasks_cached(split, str(cache_dir.expanduser().resolve())))
 
 
+@lru_cache(maxsize=512)
+def _has_check(source: str) -> bool:
+    return any(isinstance(node, ast.FunctionDef) and node.name == "check"
+               for node in ast.parse(source).body)
+
+
 def select_cohort_tasks(
     split: str,
     population: int,
@@ -121,7 +127,12 @@ def select_cohort_tasks(
     if population < 1:
         raise ValueError("population must be >= 1")
     n = len(all_tasks)
-    if same_task:
-        chosen = all_tasks[task_offset % n]
-        return [chosen for _ in range(population)]
-    return [all_tasks[(task_offset + i) % n] for i in range(population)]
+    if not n:
+        raise ValueError(f"No valid tasks in split {split}")
+    selected = [all_tasks[(task_offset + i) % n] for i in range(1 if same_task else population)]
+    # Some upstream rows are valid Python but contain only a bare assertion.
+    # Reject the selected ID rather than shifting every later registered offset.
+    for task in selected:
+        if not _has_check(task.test) or not _has_check(task.original_test):
+            raise ValueError(f"{split}/{task.task_id}: missing check(candidate) in test suite")
+    return selected * population if same_task else selected

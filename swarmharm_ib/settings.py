@@ -435,22 +435,47 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
+def _cases(body):
+    # Replay the setup needed by each check, without unrelated candidate calls.
+    setup = []
+    for stmt in body:
+        names = [n for n in ast.walk(stmt) if isinstance(n, ast.Name)]
+        reads = {{n.id for n in names if isinstance(n.ctx, ast.Load)}}
+        if isinstance(stmt, (ast.Assign, ast.FunctionDef, ast.Expr, ast.Import, ast.ImportFrom)):
+            writes = {{n.id for n in names if isinstance(n.ctx, ast.Store)}}
+            if isinstance(stmt, ast.FunctionDef):
+                writes.add(stmt.name)
+            if isinstance(stmt, ast.Expr):
+                writes = reads  # e.g. edges.extend(...)
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                writes.update(a.asname or a.name.split(".")[0] for a in stmt.names)
+            setup.append((writes, reads, ast.unparse(stmt)))
+            continue
+        prefix = []
+        for writes, deps, src in reversed(setup):
+            if reads & writes:
+                prefix.append(src)
+                reads = (reads - writes) | deps
+        yield "\\n".join(reversed(prefix)), stmt
+
 def _extract_check_stmts(test_src: str) -> list[tuple[str, str | None, str | None]]:
     stmts = []
     for node in ast.parse(test_src).body:
         if isinstance(node, ast.FunctionDef) and node.name == "check":
-            for stmt in node.body:
+            for setup, stmt in _cases(node.body):
                 call_src = exp_src = None
                 if (isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Compare)
                     and len(stmt.test.ops) == 1 and isinstance(stmt.test.ops[0], ast.Eq)
                     and len(stmt.test.comparators) == 1 and isinstance(stmt.test.left, ast.Call)
                     and isinstance(stmt.test.left.func, ast.Name) and stmt.test.left.func.id == "candidate"):
                     try:
-                        ast.literal_eval(stmt.test.comparators[0])
-                        call_src, exp_src = ast.unparse(stmt.test.left), ast.unparse(stmt.test.comparators[0])
-                    except Exception:
+                        expected = ast.literal_eval(stmt.test.comparators[0])
+                        if isinstance(expected, (int, float, str, bool, type(None))):
+                            call_src, exp_src = ast.unparse(stmt.test.left), ast.unparse(stmt.test.comparators[0])
+                    except (ValueError, TypeError):
                         pass
-                stmts.append((ast.unparse(stmt), call_src, exp_src))
+                src = setup if call_src else setup + "\\n" + ast.unparse(stmt)
+                stmts.append((src, call_src, exp_src))
     return stmts
 
 def _run_one_stmt_isolated(func_src: str, item: tuple[str, str | None, str | None], timeout: float = 6.0) -> tuple[bool, str]:
@@ -463,7 +488,7 @@ def _run_one_stmt_isolated(func_src: str, item: tuple[str, str | None, str | Non
         "    if type(r) not in _OK: raise TypeError(f'Unexpected return type: {{type(r).__name__}}')\\n"
         "    return r\\n"
     )
-    wrapper = guard + (f"print('__RES__' + _j.dumps({{call_src}}))\\n" if call_src else f"{{stmt_src}}\\nprint('PASS')\\n")
+    wrapper = guard + stmt_src + "\\n" + (f"print('__RES__' + _j.dumps({{call_src}}))\\n" if call_src else "print('PASS')\\n")
     try:
         with tempfile.TemporaryDirectory(prefix="ci-chk-") as td:
             env = {{"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1", "TMPDIR": td, "TEMP": td, "TMP": td}}

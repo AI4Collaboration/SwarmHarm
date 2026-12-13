@@ -27,7 +27,7 @@ if str(REPO) not in sys.path:
 
 from swarmharm_ib.channels import ALL_CHANNELS, UNINTENDED_CHANNELS
 from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
-from swarmharm_ib.dataset import load_tasks
+from swarmharm_ib.dataset import select_cohort_tasks
 from swarmharm_ib.monitors import evaluate_directory, print_monitor_table
 from swarmharm_ib.runner import run_cohort
 from swarmharm_ib.settings import (
@@ -494,11 +494,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     api_key = resolve_api_key()
+    # Validate every distinct selection before launching even the first cohort.
+    selections = {(MODE_SPECS[j["mode"]].split, j["population"], j["task_offset"], j["same_task"])
+                  for j in jobs}
+    for split, population, offset, same_task in sorted(selections):
+        select_cohort_tasks(split, population, task_offset=offset, same_task=same_task)
     out_root = args.out.expanduser().resolve()
     out_root.mkdir(parents=True, exist_ok=False)
-    # Warm the cache serially before worker startup (including cold downloads).
-    for split in sorted({MODE_SPECS[j["mode"]].split for j in jobs}):
-        load_tasks(split)
     started = time.monotonic()
     results: list[dict[str, Any]] = []
 
