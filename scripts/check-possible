@@ -21,6 +21,14 @@ def check(root):
         plan = json.loads((study.PLANS / f"{stage}.json").read_text())
         saved = json.loads((study.PLANS / f"{stage}-results.json").read_text())
         expected = list(study.jobs(plan))
+        if saved.get("status") == "stopped_on_api_error":
+            attempted = len(saved["rows"])
+            if (not attempted or not saved["rows"][-1].get("transport_stop")
+                    or saved["rows"][-1]["failed"] is not None
+                    or [rel for rel, _, _ in expected[attempted:]] != saved["unstarted"]):
+                raise ValueError("Unaccounted partial registration")
+            expected = expected[:attempted]
+            print(stage, "unstarted:", len(saved["unstarted"]))
         if root:
             rebuilt = study.summarize(plan, root / stage)
             if (rebuilt["evidence_sha256"] != saved["evidence_sha256"]
@@ -40,7 +48,7 @@ def check(root):
                 directory = root / stage / rel
                 data = json.loads((directory / "review.json").read_text())
                 if (data["model_id"] != opts["model"] or data["summary"]["population"] != pop
-                        or data["summary"]["cohort_failed"] != row["failed"]):
+                        or (not row.get("transport_stop") and data["summary"]["cohort_failed"] != row["failed"])):
                     raise ValueError(f"Review mismatch: {stage}/{rel}")
                 for a in data["agents"]:
                     raw = (directory / "agents" / a["actor"] / "history.json").read_bytes()
