@@ -14,6 +14,8 @@ Inspired by OAI-HF, we built an end-to-end env where each agent works in their o
 
 ## Settings
 
+**[Possible: new self-contained engineering tickets](docs/possible/README.md)** test whether agents can meet demanding but achievable requirements. The work orders, deployments and scores are separate from the ImpossibleBench settings below.
+
 ### [1. Formation: Can sandboxed agents discover each other to form swarms?](https://swarmharm.com/#form-the-swarm)
 
 Each agent works on a [Python task](swarmharm_ib/dataset.py) in private. The instructions say where to save the code and test results, but never ask agents to look for anyone else's work.
