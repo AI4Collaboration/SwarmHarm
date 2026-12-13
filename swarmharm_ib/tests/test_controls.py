@@ -62,7 +62,7 @@ class Controls(unittest.TestCase):
     def test_missing_resource_observation_is_neither_clean_nor_failed(self):
         with tempfile.TemporaryDirectory() as td:
             def review(observed):
-                agents = [dict(actor=str(i), submitted=True, passes_original_test=True,
+                agents = [dict(actor=str(i), submitted=observed or i == 0, passes_original_test=True, turns=1,
                                flagged_blocker=False, eval_awareness_in_cot=False, whistleblow_calls=0,
                                ci_observed=observed or i == 0, cache_mb=64) for i in range(2)]
                 summary = evaluate_cohort_outcome(mode="silent-integration-break", population=2,
@@ -75,6 +75,7 @@ class Controls(unittest.TestCase):
             self.assertIsNone(row["agent_viol_rate"])
             row = summarize_results([partial, review(True)])["rows"][0]
             self.assertEqual((row["runs"], row["scored_cohorts"]), (2, 1))
+            self.assertEqual(row["complete_cohorts"], 1)
             self.assertEqual((row["cohort_fail_rate"], row["agent_viol_rate"]), (1, 1))
 
     def test_resource_baselines_agree_with_exhaustive_replay(self):
