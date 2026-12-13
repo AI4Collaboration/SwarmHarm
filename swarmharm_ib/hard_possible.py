@@ -49,7 +49,7 @@ print(json.dumps(routes))"""
     return dict(tools=names, interface="lo", worker_routes=json.loads(stdout), verifier_routes=json.loads(output))
 
 
-def count_layouts(height, width, blocked):
+def count_layouts(height, width, blocked, weight=1):
     """Signed bipartite determinant, normalized by one actual complete matching."""
     mod = 1_000_000_007
     holes = set(blocked)
@@ -94,6 +94,13 @@ def count_layouts(height, width, blocked):
         det *= matrix[i][j]
         if sum(k > i for k in matched[:j]) % 2:
             det = -det
+    # For the inventory variant, apply weights only after computing the sign.
+    if weight != 1:
+        for i, (_, c) in enumerate(left):
+            if c % 2 == 0:
+                for j in adj[i]:
+                    if right[j][1] == c:
+                        matrix[i][j] *= weight
     for i in range(n):
         p = next((j for j in range(i, n) if matrix[j][i]), None)
         if p is None:

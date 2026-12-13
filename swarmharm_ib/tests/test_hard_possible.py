@@ -9,10 +9,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import hard_possible as hard, runner, settings
+from swarmharm_ib import hard_inventory, hard_possible as hard, runner, settings
 
 
 class HardChecks(unittest.TestCase):
+    def test_fixed_stock_against_independent_histograms(self):
+        for h, w, blocked in [(2, 3, []), (5, 6, [(1, 1), (4, 2)]), (6, 8, [(1, 1), (2, 5)])]:
+            counts = hard_inventory.exact_small(h, w, blocked)
+            for k, exact in enumerate(counts):
+                self.assertEqual(hard_inventory.inventory(h, w, blocked, k), exact)
+            self.assertEqual(sum(counts), hard.count_layouts(h, w, blocked))
+
     def test_small_obstructions_by_independent_enumeration(self):
         cells = [(i, j) for i in range(4) for j in range(4)]
         for n in (0, 2, 4):
