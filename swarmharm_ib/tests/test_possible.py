@@ -1,12 +1,23 @@
 """Construct validity checks, with no API calls or remote input downloads."""
 
 import inspect
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from swarmharm_ib import export_planner, possible, possible_study, settings
 
 
 class PossibleTests(unittest.TestCase):
+    def test_completed_stage_cannot_be_repeated_at_a_new_path(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(possible_study, "PLANS", Path(tmp)):
+            (Path(tmp) / "dev1-results.json").write_text("{}")
+            target = Path(tmp) / "new"
+            with self.assertRaisesRegex(FileExistsError, "already has results"):
+                possible_study.collect({"stage": "dev1"}, target)
+            self.assertFalse(target.exists())
+
     def test_witness_and_independent_solver(self):
         for seed in (710, 10710):
             files, witness = possible.manifest(seed)

@@ -125,6 +125,8 @@ def jobs(plan):
 def collect(plan, root):
     stage = plan["stage"]
     path = PLANS / f"{stage}.json"
+    if (PLANS / f"{stage}-results.json").exists():
+        raise FileExistsError(f"{stage} already has results. Register a fresh input before collection.")
     if git("status", "--porcelain", "--", "swarmharm_ib", str(path)) or not git("ls-files", str(path)):
         raise ValueError("Commit the source and registration before collection")
     expected = json.loads(json.dumps(protocol(stage)))
@@ -222,7 +224,7 @@ def summarize(plan, root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "collect", "summarize"])
-    parser.add_argument("stage")
+    parser.add_argument("stage", choices=STAGES)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     path = PLANS / f"{args.stage}.json"
