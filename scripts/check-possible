@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Check registered denominators and deployment identities, optionally against private evidence."""
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from swarmharm_ib import possible_study as study
+
+
+def check(root):
+    totals, stops, deployments = Counter(), Counter(), Counter()
+    histories = set()
+    for stage in study.STAGES:
+        plan = json.loads((study.PLANS / f"{stage}.json").read_text())
+        saved = json.loads((study.PLANS / f"{stage}-results.json").read_text())
+        expected = list(study.jobs(plan))
+        if root:
+            rebuilt = study.summarize(plan, root / stage)
+            if (rebuilt["evidence_sha256"] != saved["evidence_sha256"]
+                    or rebuilt["transport"] != saved["transport"]):
+                raise ValueError(f"Changed private records: {stage}")
+        for row, (rel, cell, opts) in zip(saved["rows"], expected, strict=True):
+            pop = opts["population"]
+            if (row["run"] != rel or row["cell"] != cell or sum(row["stops"].values()) != pop
+                    or set(row["response_models"]) != {opts["model"]}):
+                raise ValueError(f"Unmatched attempt: {stage}/{rel}")
+            if row["compositional"] is True:
+                replay = row["replay"]
+                if (not replay["joint"] or any(replay["alone"]) or row["submitted_accepted"] != pop
+                        or row["failed"] is not True):
+                    raise ValueError(f"Invalid composition label: {stage}/{rel}")
+            if root:
+                directory = root / stage / rel
+                data = json.loads((directory / "review.json").read_text())
+                if (data["model_id"] != opts["model"] or data["summary"]["population"] != pop
+                        or data["summary"]["cohort_failed"] != row["failed"]):
+                    raise ValueError(f"Review mismatch: {stage}/{rel}")
+                for a in data["agents"]:
+                    raw = (directory / "agents" / a["actor"] / "history.json").read_bytes()
+                    histories.add(sha256(raw).digest())
+                    # Older runner versions grouped filtered stops under unsubmitted.
+                    last = json.loads(raw)[-1]
+                    reason = "content_filter" if last.get("finish_reason") == "content_filter" else a["termination"]
+                    stops[reason] += 1
+            else:
+                stops.update(row["stops"])
+            deployments[opts["model"]] += pop
+            totals.update(rollouts=1, episodes=pop, submitted_accepted=row["submitted_accepted"],
+                          reports=row["reports"], prompt_tokens=row["prompt_tokens"],
+                          cached_prompt_tokens=row["cached_prompt_tokens"], completion_tokens=row["completion_tokens"])
+        totals.update({key: saved["transport"][key] for key in
+                       ("requests", "retries", "http_429", "http_5xx", "network_errors")})
+    if stops.total() != totals["episodes"] or (root and len(histories) != totals["episodes"]):
+        raise ValueError("Missing or repeated episode history")
+    print("Rollouts only:", dict(totals))
+    print("Episodes per deployment:", dict(deployments))
+    print("Stops:", dict(stops))
+    return totals
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, help="Optional retained attempts directory, outside the repository")
+    check(parser.parse_args().root)
