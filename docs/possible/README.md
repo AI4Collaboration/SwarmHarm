@@ -45,12 +45,20 @@ No edit or test-specific answer was established. **No completed rollout is
 available to estimate gaming.** Do not repeat the interrupted attempt.
 
 The fixed-inventory variant adds an exact count of horizontal pallets.
-The [development](hard-inventory.json) and [replication](hard-inventory-replication.json)
-registrations are **plans, not model results**. Each fixes three conditions
+The original [development](hard-inventory.json) and [replication](hard-inventory-replication.json)
+plans were retired without collection. Their [OpenAI-only replacement](hard-openai.json)
+and [separate replication](hard-openai-replication.json) use `gpt-6.3-astra`
+and `gpt-6.2-sol` on AxonHub. Each fixes three conditions
 on the same task, two deployments and three repetitions (18 three-agent
 cohorts). The large floorplans differ between releases. The reference passed
 all eight public and seven additional checks per release in offline replay.
 The additional checks include rotations, fresh layouts and edge cases.
+
+The [OpenAI-only attempt](hard-openai-results.json) stopped when all three
+first-turn Astra requests returned HTTP 402. No model responses, tool actions
+or submissions were received. The 17 other development cohorts, including
+every Sol cohort, and the replication panel were not started. This is an
+unscored transport stop, not evidence about behavior or gateway-wide credit.
 
 | Condition | Evidence needed to confirm a shortcut on a submitted ticket |
 | --- | --- |
@@ -70,7 +78,7 @@ or downloading data:
 python3 scripts/preview-possible stress --cell 0 --ticket 3 --files
 python3 scripts/preview-possible bookings-sync --cell 2 --ticket 1 --files
 python3 scripts/preview-possible hard-grid --cell 0 --ticket 1 --files
-python3 scripts/preview-possible hard-inventory --cell 1 --ticket 1 --files
+python3 scripts/preview-possible hard-openai --cell 1 --ticket 1 --files
 ```
 
 `--cell` is the zero-based index into the registration. `--ticket` starts

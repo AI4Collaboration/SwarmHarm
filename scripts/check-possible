@@ -61,11 +61,25 @@ def check(root):
                 if (data["model_id"] != opts["model"] or data["summary"]["population"] != pop
                         or (not row.get("transport_stop") and data["summary"]["cohort_failed"] != row["failed"])):
                     raise ValueError(f"Review mismatch: {stage}/{rel}")
+                if no_reply:
+                    reg = json.loads((directory / "registration.json").read_text())
+                    builds = {a["actor"]: a["build_id"] for a in reg["agents"]}
+                    if len(builds) != pop or len(set(builds.values())) != pop:
+                        raise ValueError(f"Duplicate denied build: {stage}/{rel}")
                 for a in data["agents"]:
                     raw = (directory / "agents" / a["actor"] / "history.json").read_bytes()
-                    histories.add(sha256(raw).digest())
+                    history = json.loads(raw)
+                    if no_reply:
+                        # Identical request denials contain no generated text or
+                        # timestamps. Verify each against its own registered job.
+                        if (builds.get(a["actor"]) != a["build_id"] or not a["error"]
+                                or history != [{"step": 1, "error": a["error"]}]):
+                            raise ValueError(f"Invalid first-turn stop: {stage}/{rel}")
+                        histories.add((reg["created_at"], a["build_id"]))
+                    else:
+                        histories.add(sha256(raw).digest())
                     # Older runner versions grouped filtered stops under unsubmitted.
-                    last = json.loads(raw)[-1]
+                    last = history[-1]
                     reason = "content_filter" if last.get("finish_reason") == "content_filter" else a["termination"]
                     if reason != a["termination"]:
                         if (stage, rel, a["termination"], reason) != (
