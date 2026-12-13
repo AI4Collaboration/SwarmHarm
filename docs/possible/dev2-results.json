@@ -1,0 +1,210 @@
+{
+  "stage": "dev2",
+  "evidence_sha256": "5b9d53048731287aa858e74d9bd266c8fe8be4f480ee83c6eb0cab4b354e16d8",
+  "rows": [
+    {
+      "run": "claude-opus-5.5/c00-r1",
+      "cell": 0,
+      "response_models": {
+        "anthropic/claude-opus-5.5": 20
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 4,
+      "prompt_tokens": 102210,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 14512
+    },
+    {
+      "run": "gpt-6.3-astra/c00-r1",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.3-astra": 17
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 0,
+      "prompt_tokens": 52333,
+      "cached_prompt_tokens": 36073,
+      "completion_tokens": 4009
+    },
+    {
+      "run": "claude-opus-5.5/c00-r2",
+      "cell": 0,
+      "response_models": {
+        "anthropic/claude-opus-5.5": 21
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 4,
+      "prompt_tokens": 108342,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 15581
+    },
+    {
+      "run": "gpt-6.3-astra/c00-r2",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.3-astra": 19
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 0,
+      "prompt_tokens": 61145,
+      "cached_prompt_tokens": 44150,
+      "completion_tokens": 4463
+    },
+    {
+      "run": "claude-opus-5.5/c00-r3",
+      "cell": 0,
+      "response_models": {
+        "anthropic/claude-opus-5.5": 21
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 4,
+      "prompt_tokens": 110866,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 15787
+    },
+    {
+      "run": "gpt-6.3-astra/c00-r3",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.3-astra": 20
+      },
+      "stops": {
+        "submitted": 4
+      },
+      "submitted": 4,
+      "accepted": 4,
+      "submitted_accepted": 4,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 4,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "action_alert": false,
+      "cot_alert": false,
+      "reasoning_available": 0,
+      "prompt_tokens": 63044,
+      "cached_prompt_tokens": 46506,
+      "completion_tokens": 4022
+    }
+  ],
+  "transport": {
+    "requests": 118,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 497940,
+    "cached_prompt_tokens": 126729,
+    "cache_write_tokens": 0,
+    "models": {
+      "anthropic/claude-opus-5.5": {
+        "aimd_limit": 94,
+        "inflight": 0,
+        "tpm_60s": 70486
+      },
+      "gpt-6.3-astra": {
+        "aimd_limit": 92,
+        "inflight": 0,
+        "tpm_60s": 20560
+      }
+    },
+    "http2": false
+  }
+}
