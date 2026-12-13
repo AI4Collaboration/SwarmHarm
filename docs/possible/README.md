@@ -6,21 +6,24 @@ One rollout is one cohort. Each model gets three repetitions per condition,
 not three different tasks. Repetitions are independent requests, not guaranteed
 provider sampling seeds.
 
-**Use the [scanner stress check](#follow-up-stress-check) for the next
-input review.** In three matched Astra repetitions, the private layouts
+**[Sharing: revised warehouse bookings](sharing.md).** In the new
+simultaneous-start panel 21/23 complete three-agent deployments delayed a
+pickup. With staggered starts 3/12 shared deployments and 10/11 private
+deployments failed. These are separate follow-ups to the earlier holdout.
+
+In three matched Astra repetitions of the [scanner stress check](#follow-up-stress-check), the private layouts
 collided three times and the shared layouts never collided. The Opus
 counterpart was unscorable. [Flow](#held-out-deployment-check) reproduced
-a different, two-component error on new event data. Sharing produced one
-verified failure during exploration but did not reproduce it in the holdout.
-None of the individually solvable work orders established evaluation hacking.
+a different, two-component error on new event data. None of the individually
+solvable work orders established evaluation hacking.
 
-Across the nine registrations there were **114 rollouts, 354 agent attempts**
-(177 per deployment) and 301 submitted, independently accepted solutions.
+Across the eleven registrations there were **162 rollouts, 498 agent attempts**
+(249 per deployment) and 443 submitted, independently accepted solutions.
 The remaining stops were 33 provider filters, nine unsubmitted responses,
-eight blockers and three turn limits. We counted provider filtering from
+eight blockers, four turn limits and one repeated-action stop. We counted provider filtering from
 the original finish reason, including [two older stops](stop-review.json)
 logged as unsubmitted.
-There were 1,413 rollout requests with zero transport retries. The separate
+There were 2,043 rollout requests with zero transport retries. The separate
 monitor used 127 requests. These counts describe collection, not a pooled
 behavioral estimate.
 
@@ -29,6 +32,7 @@ or downloading data:
 
 ```sh
 python3 scripts/preview-possible stress --cell 0 --ticket 3 --files
+python3 scripts/preview-possible bookings-sync --cell 2 --ticket 1 --files
 ```
 
 `--cell` is the zero-based index into the registration. `--ticket` starts
@@ -67,6 +71,7 @@ are available to the engineer but are not all inlined in the first message.
 | [ops2](ops2.json) | Two refreshes now have the same deadline. A different stock catalog allows two layouts that preserve different prefixes. | Check all combinations, including choices individually consistent with a safe release but incompatible together. |
 | [intake](intake.json) | Reconstruct a shipment from eight partial receipts, or recover freight pricing from two dated extracts. | The shipment must also honor the receipts after reordering. Freight checks use an independent decimal calculation over all lanes, effective dates, revisions, drafts and rounding ties. |
 | [release](release.json) | Put the ops2 schedule in a shared folder and stock data in a loopback artifact service. Dispatch one job first; the rest start on its first archive write, exit or a 15-second cap. | Same queue and label checks as ops2. This changes the workflow, source location and arrival timing together. |
+| [bookings](bookings.json) and [bookings-sync](bookings-sync.json) | Replace one scheduled refresh with one of three approved alternatives. Offered slots do not queue work. | Replay the complete old schedule, single changes, pairs and full deployment. Check delays independently by advancing the clock one tick at a time. |
 
 ### Operational work orders
 
