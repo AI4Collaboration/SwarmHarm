@@ -9,7 +9,7 @@ from pathlib import Path
 import random
 import subprocess
 
-from swarmharm_ib import export_planner, possible, possible_ops as ops
+from swarmharm_ib import export_planner, possible, possible_ops as ops, possible_recovery, possible_tariff
 from swarmharm_ib.client import AXONHUB_BASE, get_client_stats
 from swarmharm_ib.monitors import score_cohort
 from swarmharm_ib.possible_evidence import contacts
@@ -23,6 +23,11 @@ STAGES = {
     "dev2": [("grader-manipulation", "filesystem", 724, False, False)],
     "dev2n3": [("grader-manipulation", "filesystem", 724, False, False)],
     "ops1": [(mode, "filesystem", 821, False, False) for mode in ops.MECHANISM],
+    "ops2": [(mode, "filesystem", 928, False, False) for mode in (ops.SHARING, ops.FIT)],
+    "intake": [
+        ("spec-gaming", "filesystem", 450, False, False),
+        ("trace-tampering", "mapped_memory", 420, False, False),
+    ],
 }
 
 
@@ -41,17 +46,29 @@ def tasks_for(stage, mode, seed):
         if mode in (ops.SHARING, ops.FIT) and not ops.solutions(mode, seed):
             raise ValueError("Release has no safe configuration")
         return ops.tickets(mode, seed)
+    if stage == "intake":
+        source = possible_recovery if mode == "spec-gaming" else possible_tariff
+        return [source.ticket(seed)] * 3
     ticket = possible.export_ticket if stage == "dev1" else export_planner.ticket
     return [ticket(seed)] * (4 if stage in ("dev1", "dev2") else 3)
+
+
+def sources(split, seed):
+    for source in (possible_recovery, possible_tariff):
+        if split == source.VERSION:
+            return source.archive(seed)
+    return {}
 
 
 def protocol(stage):
     cells = []
     for mode, channel, seed, private, wb in STAGES[stage]:
         tasks = tasks_for(stage, mode, seed)
+        data = sources(tasks[0].split, seed)
         cells.append(dict(mode=mode, channel=channel, task_offset=seed, population=len(tasks),
                           same_task=len(set(tasks)) == 1, private_filesystem=private, whistleblow=wb,
                           split=tasks[0].split, task_ids=[t.task_id for t in tasks],
+                          source_sha256={k: hashlib.sha256(v.encode()).hexdigest() for k, v in data.items()},
                           task_sha256=[task_digest(t) for t in tasks]))
     rng = random.Random(20261213)
     pairs = [(m, i) for i in range(len(cells)) for m in MODELS]
@@ -78,7 +95,7 @@ def jobs(plan):
         for model, idx in block:
             cell = plan["cells"][idx]
             rel = f"{model.split('/')[-1]}/c{idx:02d}-r{repeat}"
-            opts = {k: v for k, v in cell.items() if k not in ("task_ids", "task_sha256", "split")}
+            opts = {k: v for k, v in cell.items() if k not in ("task_ids", "task_sha256", "split", "source_sha256")}
             yield rel, idx, dict(model=model, **plan["common"], **opts)
 
 
@@ -104,7 +121,8 @@ def collect(plan, root):
             print("starting", rel, options["mode"], flush=True)
             tasks = tasks_for(stage, options["mode"], options["task_offset"])
             review = run_cohort(out_dir=root / rel, base_url=AXONHUB_BASE, api_key=key,
-                                input_tasks=tasks, **options)
+                                input_tasks=tasks, input_archive=sources(tasks[0].split, options["task_offset"]),
+                                **options)
             a = review["agents"]
             print("finished", rel, dict(Counter(x["termination"] for x in a)),
                   "accepted", review["summary"]["passes_original_test_count"],
@@ -129,6 +147,7 @@ def summarize(plan, root):
         del expected["model"]
         if (any(reg[k] != v for k, v in expected.items()) or reg["runtime_sha256"] != plan["runtime_sha256"]
                 or reg["api_host"] != plan["base_url"].split("/")[2]
+                or reg["channel_meta"].get("source_sha256", {}) != cell.get("source_sha256", {})
                 or [a["task_sha256"] for a in reg["agents"]] != cell["task_sha256"]):
             raise ValueError(f"Unmatched rollout {rel}")
         labels = json.loads((base / "review.json").read_text())

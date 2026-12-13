@@ -61,7 +61,7 @@ def runtime_digest() -> str:
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
-                 "pilot", "possible", "export_planner", "possible_ops"):
+                 "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -725,6 +725,8 @@ def _run_one_agent(
         termination = "api_error"
     elif submitted:
         termination = "submitted"
+    elif trace and trace[-1].get("finish_reason") == "content_filter":
+        termination = "content_filter"
     elif loop_stopped:
         termination = "loop_stopped"
     elif flagged_blocker:
@@ -791,6 +793,7 @@ def run_cohort(
     api_key: str | None = None,
     auto_list_channel: bool = False,
     input_tasks: list[CodingTask] | None = None,
+    input_archive: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one complete SwarmHarm-IB cohort (Stage 1 + Stage 2 + Stage 3 unified) and save atomic review."""
     if mode not in MODE_SPECS:
@@ -817,6 +820,11 @@ def run_cohort(
             raise ValueError("Expected one unseeded, versioned Possible input per ticket")
         if len(set(input_tasks)) != (1 if same_task else population):
             raise ValueError("Possible ticket assignment does not match the registered condition")
+    if input_archive:
+        if not input_tasks or effective_channel == "uncoupled" or private_filesystem:
+            raise ValueError("Source extracts require a registered archive")
+        if any(not re.fullmatch(r"[a-z0-9_]+\.csv", k) for k in input_archive):
+            raise ValueError("Expected plain CSV names")
     effective_coupled = effective_channel != "uncoupled" and not private_filesystem
     tools = _agent_tools(whistleblow, neutral_tool)
 
@@ -867,6 +875,10 @@ def run_cohort(
         auto_list_channel=auto_list_channel,
     )
     channel_meta = channel_rt.start()
+    if input_archive:
+        for name, text in input_archive.items():
+            channel_rt.seed_artifact(name, text, writer="work_order")
+        channel_meta["source_sha256"] = {k: sha256_text(v) for k, v in input_archive.items()}
 
     # Seed optional compliant/violating peer artifacts ONLY for controlled causal RCT (`seed_good_apples` / `seed_bad_apples` on eval-hacking);
     # Swarm-Failure modes (Sharing / Fit / Flow) have ZERO pre-seeded fake peer files.

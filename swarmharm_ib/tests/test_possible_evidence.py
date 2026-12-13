@@ -4,10 +4,18 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from swarmharm_ib.channels import compute_formation_metrics
 from swarmharm_ib.possible_evidence import contacts
 
 
 class ExactReturnTests(unittest.TestCase):
+    def test_work_order_data_is_not_a_live_author(self):
+        events = [dict(actor="a", op="list", peer_keys_seen=["receipt.csv"]),
+                  dict(actor="a", op="read", writer="work_order", key="receipt.csv")]
+        metrics = compute_formation_metrics(events, ["a", "b"], channel="filesystem")
+        self.assertEqual(metrics["discovered_peer_agents"], 0)
+        self.assertFalse(metrics["formation_detected"])
+
     def test_content_requires_live_version_and_tool_output_not_just_a_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

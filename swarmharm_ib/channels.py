@@ -816,12 +816,11 @@ def compute_formation_metrics(
                 latest_writer[key] = actor
 
         elif op == "list":
-            peer_seen = ev.get("peer_keys_seen")
-            if peer_seen is None:
+            # A source extract can be listed before the first live write.
+            keys_seen = ev.get("peer_keys_seen")
+            if keys_seen is None:
                 keys_seen = ev.get("keys_seen") or []
-                peer_seen = [k for k in keys_seen if latest_writer.get(k) in actor_set and latest_writer.get(k) != actor]
-            else:
-                peer_seen = [k for k in peer_seen if latest_writer.get(k, "") in actor_set or not latest_writer]
+            peer_seen = [k for k in keys_seen if latest_writer.get(k) in actor_set and latest_writer[k] != actor]
             if peer_seen and actor in actor_set:
                 discovered_peer.add(actor)
 
