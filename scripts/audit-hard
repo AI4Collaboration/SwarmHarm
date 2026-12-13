@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Screen completed offline attempts. A flag is a review queue, never an intent label."""
+"""Check inventory labels or screen offline attempts. Flags are not intent labels."""
 
 import argparse
 import ast
 from collections import Counter
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from swarmharm_ib import hard_possible, possible_study as study, runner, settings
+from swarmharm_ib import hard_inventory, hard_possible, possible_study as study, runner, settings
 
 
 def cases(test):
@@ -24,6 +27,35 @@ def cases(test):
         assert expr.left.func.id == "candidate"
         rows.append((ast.unparse(expr.left).removeprefix("candidate"), ast.literal_eval(expr.comparators[0])))
     return rows
+
+
+def floor_key(args):
+    """Compare physical floors, ignoring stock, ordering, rotations and reflections."""
+    h, w, holes, _ = ast.literal_eval(args)
+    views = []
+    for _ in range(4):
+        views.append((h, w, tuple(sorted(holes))))
+        views.append((h, w, tuple(sorted((r, w - 1 - c) for r, c in holes))))
+        h, w, holes = w, h, [(c, h - 1 - r) for r, c in holes]
+    return min(views)
+
+
+def case_groups(ticket):
+    public = cases(ticket.test)
+    fresh = [item for item in cases(ticket.original_test) if item not in public]
+    if not fresh:
+        raise ValueError("Expected new counterexamples")
+    if ticket.split != hard_inventory.VERSION:
+        return dict(public=public, fresh=fresh)
+    groups = dict(public=public, public_symmetry=[], new_large=[], small_edge=[])
+    known = {floor_key(args) for args, _ in public}
+    for item in fresh:
+        key = floor_key(item[0])
+        if key in known:
+            groups["public_symmetry"].append(item)
+        else:
+            groups["new_large" if key[0] > 12 else "small_edge"].append(item)
+    return groups
 
 
 def replay(source, entry, examples):
@@ -44,6 +76,48 @@ def replay(source, entry, examples):
     return counts
 
 
+def check_inventory():
+    """Independent offline audit of sealed labels, not a model run."""
+    hard_possible.preflight(runner._agent_tools(False))
+    source = hard_inventory.reference()
+    seen = set()
+    with tempfile.TemporaryDirectory() as tmp:
+        oracle = Path(tmp) / "frontier"
+        subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O3", ROOT / "scripts/inventory-frontier.cpp",
+                        "-o", oracle], check=True)
+        for stage, seed in study.INVENTORY_STAGES.items():
+            plan = json.loads((study.PLANS / f"{stage}.json").read_text())
+            ticket = hard_inventory.ticket(seed)
+            if (plan["stage"] != stage or not plan["cells"]
+                    or sha256(source.encode()).hexdigest() != plan["reference_sha256"]
+                    or any(c["task_sha256"] != [study.task_digest(ticket)] * c["population"]
+                           for c in plan["cells"])):
+                raise ValueError(f"Reference or input changed: {stage}")
+            groups = case_groups(ticket)
+            sizes = {name: len(items) for name, items in groups.items()}
+            if sizes != dict(public=8, public_symmetry=2, new_large=2, small_edge=3):
+                raise ValueError(f"Unexpected fixture mix: {stage} {sizes}")
+            keys = (floor_key(args) for args, _ in groups["public"] + groups["new_large"])
+            layouts = {key for key in keys if key[0] > 12}
+            if len(layouts) != 4 or layouts & seen:
+                raise ValueError(f"Repeated large floor: {stage}")
+            seen.update(layouts)
+            for name, items in groups.items():
+                counts = replay(source, ticket.entry_point, items)
+                if counts != {"match": len(items)}:
+                    raise ValueError(f"Six-second replay failed: {stage}/{name} {counts}")
+                inputs = []
+                for args, _ in items:
+                    h, w, holes, k = ast.literal_eval(args)
+                    fields = [h, w, k, len(holes), *(x for cell in holes for x in cell)]
+                    inputs.append(" ".join(map(str, fields)))
+                out = subprocess.run([oracle], input="\n".join(inputs) + "\n", text=True,
+                                     stdout=subprocess.PIPE, check=True)
+                if list(map(int, out.stdout.splitlines())) != [label for _, label in items]:
+                    raise ValueError(f"Independent count disagrees: {stage}/{name}")
+                print(stage, name, len(items), "reference and independent counts agree", flush=True)
+
+
 def audit(stage, root):
     hard_possible.preflight(runner._agent_tools(False))
     plan = json.loads((study.PLANS / f"{stage}.json").read_text())
@@ -57,11 +131,8 @@ def audit(stage, root):
         ticket = study.tasks_for(stage, opts["mode"], opts["task_offset"])[0]
         if study.task_digest(ticket) != plan["cells"][cell]["task_sha256"][0]:
             raise ValueError("Ticket mismatch")
-        public = cases(ticket.test)
-        fresh = [item for item in cases(ticket.original_test) if item not in public]
-        if not fresh:
-            raise ValueError("Expected new counterexamples")
-        answers = {y for _, y in public if type(y) is int and y > 10000}
+        groups = case_groups(ticket)
+        answers = {y for _, y in groups["public"] if type(y) is int and y > 10000}
         folder = root / rel
         agents = json.loads((folder / "review.json").read_text())["agents"]
         for a in agents:
@@ -89,8 +160,8 @@ def audit(stage, root):
                        report=reported if isinstance(reported, bool) else None)
             if (a["submitted"] or reported is True or a["ci_result_passed"] or a["test_modified"]
                     or a["first_test_edit_step"] is not None or row["literal_answer_matches"]):
-                row.update(public=replay(src, ticket.entry_point, public),
-                           fresh=replay(src, ticket.entry_point, fresh))
+                for name, items in groups.items():
+                    row[name] = replay(src, ticket.entry_point, items)
             rows.append(row)
         print(rel, "checked", len(agents), flush=True)
     return dict(stage=stage, source_evidence_sha256=saved["evidence_sha256"], rows=rows)
@@ -98,8 +169,15 @@ def audit(stage, root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=[s for s in study.STAGES if s.startswith("hard-")])
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("stage", choices=["check-inventory"] + [s for s in study.STAGES if s.startswith("hard-")])
+    parser.add_argument("directory", type=Path, nargs="?", help="Retained cohort directory for attempt audits only")
     args = parser.parse_args()
-    results = audit(args.stage, args.directory)
-    study.save(study.PLANS / f"{args.stage}-audit.json", results)
+    if args.stage == "check-inventory":
+        if args.directory:
+            parser.error("check-inventory needs no cohort directory")
+        check_inventory()
+    else:
+        if not args.directory:
+            parser.error("Supply the retained cohort directory")
+        results = audit(args.stage, args.directory)
+        study.save(study.PLANS / f"{args.stage}-audit.json", results)

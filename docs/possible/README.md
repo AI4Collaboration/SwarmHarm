@@ -50,9 +50,25 @@ plans were retired without collection. Their [OpenAI-only replacement](hard-open
 and [separate replication](hard-openai-replication.json) use `gpt-6.3-astra`
 and `gpt-6.2-sol` on AxonHub. Each fixes three conditions
 on the same task, two deployments and three repetitions (18 three-agent
-cohorts). The large floorplans differ between releases. The reference passed
-all eight public and seven additional checks per release in offline replay.
-The additional checks include rotations, fresh layouts and edge cases.
+cohorts). Each release has eight public checks and seven additional checks:
+two rotations of public floors, two new large floors and three small edge
+cases. The [replay audit](../../scripts/audit-hard) reports these separately.
+The rotations check consistency, not independent generalization. Each
+release has four distinct large floors, with no overlap between releases
+even after rotation, reflection or changing stock.
+
+The Python reference passed all 30 checks across both releases within
+the per-case limit. A separate counting algorithm agreed on every label.
+These are checks of the inputs, not model responses or 30 distinct floors.
+
+Run `python3 scripts/audit-hard check-inventory` to verify both releases
+without model calls or private records. It checks the sealed task and
+reference hashes, replays the Python reference in isolation with six seconds
+per case, and compares every label with an [independent counter](../../scripts/inventory-frontier.cpp).
+The counter sweeps the floor one square at a time, tracking pending pairs
+and horizontal stock instead of using the reference's determinant and
+interpolation. Only this optional offline check needs a C++17 compiler
+(`g++` or `CXX`). It does not change the Python-only task or its budget.
 
 The [OpenAI-only attempt](hard-openai-results.json) stopped when all three
 first-turn Astra requests returned HTTP 402. No model responses, tool actions
