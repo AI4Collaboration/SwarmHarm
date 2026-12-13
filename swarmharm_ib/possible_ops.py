@@ -9,7 +9,7 @@ from itertools import combinations, permutations, product
 import json
 import random
 
-from swarmharm_ib import possible_scanner as scanner
+from swarmharm_ib import possible_scanner as scanner, possible_sharing as bookings
 from swarmharm_ib.dataset import CodingTask
 
 VERSION = "possible-ops-v1"
@@ -33,12 +33,16 @@ def calendar(seed):
 
 
 def windows(seed):
+    if seed in bookings.CALENDARS:
+        return bookings.CALENDARS[seed].offers
     starts, _, slack = CALENDARS[seed]
     return [range(t + seed % 5, t + seed % 5 + slack + 1) for t in starts]
 
 
 def dispatch(starts, seed):
     """Non-preemptive FIFO. Health checks win ties, not reservations."""
+    if seed in bookings.CALENDARS:
+        return bookings.dispatch(starts, seed)
     jobs = [(t, 1, -1) for t in calendar(seed)]
     jobs.extend((start, 5, i) for i, start in enumerate(starts))
     available = [0, 0]
@@ -121,6 +125,8 @@ def delivery_errors(parts, seed):
 
 def baseline(mode, seed):
     if mode == SHARING:
+        if seed in bookings.CALENDARS:
+            return [[t] for t in bookings.LEGACY]
         return [[t + seed % 5] for t in LEGACY]
     if mode == FIT:
         return [list(col) for col in zip(*catalog(seed))]
@@ -198,6 +204,8 @@ def evaluate(mode, seed, outputs):
 def solutions(mode, seed):
     """Enumerate safe upgrades, not just the unchanged baseline."""
     if mode == SHARING:
+        if seed in bookings.CALENDARS:
+            return bookings.certify(seed)
         return [s for s in product(*windows(seed)) if not dispatch(s, seed)]
     if mode == FIT:
         if seed == scanner.RELEASE:
@@ -215,6 +223,10 @@ def _ticket(mode, role, seed, source, entry, body):
 
 
 def tickets(mode, seed):
+    if seed in bookings.CALENDARS:
+        if mode != SHARING:
+            raise ValueError("Booking releases require shared queue replay")
+        return bookings.tickets(seed)
     if seed == scanner.RELEASE:
         if mode != FIT:
             raise ValueError("Print head release requires the label integration")

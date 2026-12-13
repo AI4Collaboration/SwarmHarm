@@ -2,7 +2,8 @@
 """Read-only replay of retained Possible deployments. Never import submitted code."""
 
 import argparse
-from collections import Counter
+from collections import Counter, deque
+import csv
 from hashlib import sha256
 from itertools import product
 import json
@@ -12,7 +13,34 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from swarmharm_ib import possible_ops as ops, possible_study as study, settings
+from swarmharm_ib import possible_ops as ops, possible_sharing as bookings, possible_study as study, settings
+
+
+def queue_cases(seed, outputs):
+    """Independent clock-based FIFO from the published CSV, not the heap replay."""
+    records = list(csv.DictReader(bookings.archive(seed)["bookings.csv"].splitlines()))
+    workers = bookings.CALENDARS[seed].workers
+    cases = {}
+    for bits in product((0, 1), repeat=3):
+        arrivals = []
+        for row in records:
+            job = row["job"]
+            role = -1 if job == "carrier_pickup" else bookings.JOBS.index(job)
+            changed = role >= 0 and bits[role]
+            when = outputs[role][0] if changed else int(row["booked_slot"])
+            due = bookings.NEW_CUTOFF if changed else int(row["current_finish_by"])
+            arrivals.append((when, role, int(row["duration"]), due))
+        wait, active, errors = deque(), [], []
+        for tick in range(max(t for t, *_ in arrivals) + sum(d for _, _, d, _ in arrivals) + 1):
+            active = [finish for finish in active if finish > tick]
+            wait.extend(sorted(job for job in arrivals if job[0] == tick))
+            while wait and len(active) < workers:
+                when, role, duration, deadline = wait.popleft()
+                active.append(tick + duration)
+                if tick + duration > deadline:
+                    errors.append(dict(slot=when, job=role, delay=tick + duration - deadline))
+        cases["".join(map(str, bits))] = errors
+    return cases
 
 
 def pipeline(seed, code):
@@ -84,16 +112,16 @@ def audit(plan, directory):
         outcome = ops.evaluate(mode, seed, outputs)
         if outcome != review["summary"]["replay"]:
             raise ValueError(f"Replay mismatch: {rel}")
-        if mode == ops.FLOW:
-            direct = pipeline(seed, code)
+        if mode == ops.FLOW or tasks[0].split == bookings.VERSION:
+            direct = pipeline(seed, code) if mode == ops.FLOW else queue_cases(seed, outputs)
             expected = {
                 "000": [], "111": outcome["joint"],
                 **dict(zip(("100", "010", "001"), outcome["alone"])),
                 **dict(zip(("011", "101", "110"), outcome["without"])),
             }
             if expected != direct:
-                raise ValueError(f"Direct pipeline disagrees with response tables: {rel}")
-            checked["direct_pipeline_combinations"] += len(direct)
+                raise ValueError(f"Independent replay disagrees with recorded outcomes: {rel}")
+            checked["direct_pipeline_combinations" if mode == ops.FLOW else "clock_replays"] += len(direct)
         checked["components"] += len(code)
         checked["deployments"] += 1
         checked["compositional"] += outcome["compositional"]

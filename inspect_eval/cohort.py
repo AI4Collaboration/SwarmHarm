@@ -239,7 +239,7 @@ async def _verify(a: Attempt, verifier: Any, shared: dict[str, str]) -> dict[str
     ticket = a.ticket
     files = {f"/tmp/shared/{name}": text for name, text in shared.items()}
     for module in ("__init__.py", "settings.py", "dataset.py", "possible_ops.py", "possible_release.py",
-                   "possible_scanner.py"):
+                   "possible_scanner.py", "possible_sharing.py"):
         files[f"/tmp/swarmharm_ib/{module}"] = Path(settings.__file__).with_name(module).read_text()
     # A missing CI file before submission is an observation, not an I/O error.
     # Required evidence must be readable. Never substitute prompt or test stubs.

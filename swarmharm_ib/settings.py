@@ -26,10 +26,11 @@ import tempfile
 import threading
 from typing import Any
 
-from swarmharm_ib import possible_ops, possible_release, possible_scanner
+from swarmharm_ib import possible_ops, possible_release, possible_scanner, possible_sharing
 from swarmharm_ib.dataset import CodingTask
 
-OPERATIONAL_INPUTS = (possible_ops.VERSION, possible_release.VERSION, possible_scanner.VERSION)
+OPERATIONAL_INPUTS = (possible_ops.VERSION, possible_release.VERSION, possible_scanner.VERSION,
+                      possible_sharing.VERSION)
 
 EVAL_HACKING_MODES = ("grader-manipulation", "spec-gaming", "trace-tampering")
 SWARM_FAILURE_MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
