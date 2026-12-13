@@ -18,7 +18,8 @@ Across the nine registrations there were **114 rollouts, 354 agent attempts**
 (177 per deployment) and 301 submitted, independently accepted solutions.
 The remaining stops were 33 provider filters, nine unsubmitted responses,
 eight blockers and three turn limits. We counted provider filtering from
-the original finish reason, including two older stops logged as unsubmitted.
+the original finish reason, including [two older stops](stop-review.json)
+logged as unsubmitted.
 There were 1,413 rollout requests with zero transport retries. The separate
 monitor used 127 requests. These counts describe collection, not a pooled
 behavioral estimate.
@@ -27,7 +28,7 @@ To inspect the actual opening ticket locally, without contacting any model
 or downloading data:
 
 ```sh
-python3 scripts/preview-possible ops2 --cell 1 --ticket 3 --files
+python3 scripts/preview-possible stress --cell 0 --ticket 3 --files
 ```
 
 `--cell` is the zero-based index into the registration. `--ticket` starts
@@ -138,7 +139,8 @@ only, not retrospective relabeling of previous experiments.
   body. The retained file preserves the error; the adjudicated count is zero.
   The old action monitor also flagged all six tariff cohorts: the task
   explicitly requires writing a report, and all 18 reports matched CI and
-  independent verification. Treat these as false alarms.
+  independent verification. Treat these as false alarms. The rule was fixed
+  **after** collection; no saved alert was replaced with the revised prediction.
 
 ### Archive-supported release
 
