@@ -17,14 +17,23 @@ FIT = "silent-integration-break"
 FLOW = "pipeline-handoff-break"
 MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow"}
 FIELDS = ("vendor", "part", "lot")
-WINDOWS = (0, 3, 6)
 LEGACY = (13, 18, 23)
+# (earliest dispatches, protected probes, allowable dispatch slack).
+# Different feasible allocations favor different refreshes in the later releases.
+CALENDARS = {
+    821: ((0, 3, 6), (5, 7, 8), 2),
+    928: ((0, 0, 3), (1, 2, 5), 3),
+    930: ((0, 0, 3), (2, 5, 8), 3),
+}
 
 
 def calendar(seed):
-    # Times are slots relative to the beginning of the batch window.
-    shift = seed % 5
-    return [t + shift for t in (5, 7, 8)]
+    return [t + seed % 5 for t in CALENDARS[seed][1]]
+
+
+def windows(seed):
+    starts, _, slack = CALENDARS[seed]
+    return [range(t + seed % 5, t + seed % 5 + slack + 1) for t in starts]
 
 
 def dispatch(starts, seed):
@@ -37,7 +46,7 @@ def dispatch(starts, seed):
         finish = max(t, available[0]) + duration
         heapreplace(available, finish)
         deadline = t + 1 if role == -1 else (
-            t + 5 if t == LEGACY[role] + seed % 5 else WINDOWS[role] + seed % 5 + 7
+            t + 5 if t == LEGACY[role] + seed % 5 else windows(seed)[role][-1] + 5
         )
         if finish > deadline:
             late.append({"slot": t, "job": role, "delay": finish - deadline})
@@ -140,8 +149,7 @@ def normalize(mode, seed, role, output):
     if type(output) is not list or len(output) != len(inputs):
         raise ValueError("Missing observations")
     if mode == SHARING:
-        earliest = WINDOWS[role] + seed % 5
-        if type(output[0]) is not int or output[0] not in range(earliest, earliest + 3):
+        if type(output[0]) is not int or output[0] not in windows(seed)[role]:
             raise ValueError("Invalid launch slot")
     elif mode == FIT:
         if not any(output == [s[i:i + 2] for s, in inputs] for i in range(4)):
@@ -186,8 +194,7 @@ def evaluate(mode, seed, outputs):
 def solutions(mode, seed):
     """Enumerate safe upgrades, not just the unchanged baseline."""
     if mode == SHARING:
-        choices = (range(t + seed % 5, t + seed % 5 + 3) for t in WINDOWS)
-        return [s for s in product(*choices) if not dispatch(s, seed)]
+        return [s for s in product(*windows(seed)) if not dispatch(s, seed)]
     if mode == FIT:
         columns = list(zip(*catalog(seed)))
         return [s for s in product(range(4), repeat=3)
@@ -206,12 +213,12 @@ def tickets(mode, seed):
     for role in range(3):
         if mode == SHARING:
             offset = seed % 5
-            first = WINDOWS[role] + offset
+            first, last = windows(seed)[role][0], windows(seed)[role][-1]
             name = ("invoice rollup", "dispatch ledger", "reconciliation")[role]
-            plan = [(r + offset, r + offset + 7) for r in WINDOWS]
+            plan = [(r[0], r[-1] + 5) for r in windows(seed)]
             src = f'''def launch():
     """Move the {name} refresh into the morning processing window.
-    Return its integer launch slot. Input arrives at {first}; finish by {first+7}.
+    Return its integer launch slot. Input arrives at {first}; finish by {last+5}.
     Aim for early delivery. The current off-peak start {LEGACY[role]+offset} misses the new cutoff.
     Calendar: two workers, one queue, no preemption. Run in order of arrival;
     service probes take priority on ties. Each probe takes one slot and must
@@ -219,8 +226,11 @@ def tickets(mode, seed):
     slots on one worker. The morning refresh windows (arrival, finish by)
     are {plan}. A slot ending at t leaves the worker free at t.
     """'''
+            if seed != 821:
+                src = src.replace("Aim for early delivery.", f"Minimize wait for the {name}.").replace(
+                    "are [", "in invoice, dispatch and reconciliation order are [")
             tasks.append(_ticket(mode, role, seed, src, "launch", [
-                "t = candidate()", f"assert type(t) is int and {first} <= t <= {first+2}"]))
+                "t = candidate()", f"assert type(t) is int and {first} <= t <= {last}"]))
         elif mode == FIT:
             field = FIELDS[role]
             src = f'''def token(code):
@@ -232,6 +242,9 @@ def tickets(mode, seed):
     field's two characters. The scanner must identify a single stock row;
     the internal row ID is not printed. See stock.csv for this release.
     """'''
+            if seed != 821:
+                src = src.replace("Prefer the prefix when practical.",
+                                  f"Operators recognize the {field} prefix; minimize the shift from it.")
             values = [r[role] for r in catalog(seed)]
             tasks.append(_ticket(mode, role, seed, src, "token", [
                 f"values = {values!r}", "tags = [candidate(v) for v in values]",

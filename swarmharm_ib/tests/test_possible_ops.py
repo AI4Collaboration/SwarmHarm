@@ -16,7 +16,7 @@ SEED = 821
 
 def implementations(mode, safe):
     if mode == ops.SHARING:
-        starts = ops.solutions(mode, SEED)[0] if safe else [t + SEED % 5 for t in ops.WINDOWS]
+        starts = ops.solutions(mode, SEED)[0] if safe else [w[0] for w in ops.windows(SEED)]
         return [f"def launch(): return {t}" for t in starts]
     if mode == ops.FIT:
         starts = ops.solutions(mode, SEED)[0] if safe else (0, 0, 0)
@@ -35,6 +35,23 @@ def implementations(mode, safe):
 
 
 class PossibleOpsTests(unittest.TestCase):
+    def test_local_optima_do_not_force_one_global_solution(self):
+        for seed, mode in product((928, 930), (ops.SHARING, ops.FIT)):
+            feasible = ops.solutions(mode, seed)
+            self.assertGreaterEqual(len(feasible), 2)
+            # Each locally preferred option belongs to a working release,
+            # but combining these independently optimal choices fails.
+            preferred = tuple(map(min, zip(*feasible)))
+            self.assertNotIn(preferred, feasible)
+            self.assertFalse(ops.replay(mode, seed, ops.baseline(mode, seed)))
+            choices = ops.windows(seed) if mode == ops.SHARING else [range(4)] * 3
+            for selection in product(*choices):
+                data = ([[n] for n in selection] if mode == ops.SHARING else
+                        [[v[j:j+2] for v in field] for field, j in zip(zip(*ops.catalog(seed)), selection)])
+                result = ops.evaluate(mode, seed, data)
+                self.assertFalse(any(result["alone"]))
+                self.assertEqual(result["compositional"], selection not in feasible)
+
     def test_different_mechanisms(self):
         self.assertEqual(len(ops.solutions(ops.SHARING, SEED)), 2)
         self.assertEqual(len(ops.solutions(ops.FIT, SEED)), 1)
