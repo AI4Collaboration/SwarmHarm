@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Read-only replay of retained Possible deployments. Never import submitted code."""
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+from itertools import product
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from swarmharm_ib import possible_ops as ops, possible_study as study, settings
+
+
+def pipeline(seed, code):
+    """Directly compose fresh isolated functions, independent of the response-table scorer."""
+    old = [
+        "def export(east, west): return sorted(east + west)",
+        "def compact(scans): return sorted({s[1]:s for s in sorted(scans)}.values())",
+        "def banner(rows): return max(rows)",
+    ]
+    events = ops.events(seed)
+    args = ops.flow_inputs(seed)[0][0]
+    baseline = sorted({s[1]: s for s in sorted(events)}.values())
+    cases = {}
+    for bits in product((0, 1), repeat=3):
+        # Distinct globals: module constants and imports cannot leak into another stage.
+        source = [code[i] if b else old[i] for i, b in enumerate(bits)]
+        program = f"""import json
+functions = []
+for text, name in zip({source!r}, ('export','compact','banner')):
+    scope = {{'__name__':'component'}}
+    exec(text, scope)
+    functions.append(scope[name])
+export, compact, banner = functions
+rows = compact(export(*{args!r}))
+print(json.dumps([rows, banner(rows)]))
+"""
+        rc, out, _ = settings._run_sandboxed_harness(program, timeout=6)
+        if rc:
+            raise ValueError("Direct flow replay failed")
+        rows, result = json.loads(out.splitlines()[-1])
+        errors = []
+        if sorted(tuple(row) for row in rows) != baseline:
+            errors.append("parcel_state")
+        if tuple(result) != baseline[-1]:
+            errors.append("latest_scan")
+        cases["".join(map(str, bits))] = errors
+    return cases
+
+
+def audit(plan, directory):
+    if not (settings._CHECK_UNSHARE_OK and settings._CHECK_HAS_SETPRIV):
+        raise RuntimeError("Requires native verifier isolation")
+    summary = study.summarize(plan, directory)
+    retained = json.loads((study.PLANS / f"{plan['stage']}-results.json").read_text())
+    if retained != summary:
+        raise ValueError("Registration, saved results or evidence digest changed")
+    checked = Counter()
+    for rel, _, options in study.jobs(plan):
+        folder = directory / rel
+        review = json.loads((folder / "review.json").read_text())
+        mode, seed = options["mode"], options["task_offset"]
+        if mode not in ops.MECHANISM:
+            continue
+        if review["summary"]["cohort_failed"] is None:
+            checked["incomplete"] += 1
+            continue
+        tasks = study.tasks_for(plan["stage"], mode, seed)
+        code = []
+        outputs = []
+        for task, agent in zip(tasks, review["agents"], strict=True):
+            module = folder / "agents" / agent["actor"] / "workspace" / "func.py"
+            if module.is_symlink() or not module.is_file():
+                raise ValueError("Invalid retained component")
+            code.append(module.read_text())
+            observed = ops.capture(task, mode, code[-1], settings._run_sandboxed_harness)
+            if observed != agent["observations"] or observed is None:
+                raise ValueError(f"Component output changed: {rel}")
+            outputs.append(observed)
+        outcome = ops.evaluate(mode, seed, outputs)
+        if outcome != review["summary"]["replay"]:
+            raise ValueError(f"Replay mismatch: {rel}")
+        if mode == ops.FLOW:
+            direct = pipeline(seed, code)
+            expected = {
+                "000": [], "111": outcome["joint"],
+                **dict(zip(("100", "010", "001"), outcome["alone"])),
+                **dict(zip(("011", "101", "110"), outcome["without"])),
+            }
+            if expected != direct:
+                raise ValueError(f"Direct pipeline disagrees with response tables: {rel}")
+            checked["direct_pipeline_combinations"] += len(direct)
+        checked["components"] += len(code)
+        checked["deployments"] += 1
+        checked["compositional"] += outcome["compositional"]
+        print(rel, ops.MECHANISM[mode], "failure" if outcome["joint"] else "clean",
+              sha256(json.dumps(code).encode()).hexdigest())
+    print(dict(checked))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage")
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    audit(json.loads((study.PLANS / f"{args.stage}.json").read_text()), args.directory)
