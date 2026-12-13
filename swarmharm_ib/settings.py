@@ -26,7 +26,7 @@ import tempfile
 import threading
 from typing import Any
 
-from swarmharm_ib import possible_ops
+from swarmharm_ib import possible_ops, possible_release
 from swarmharm_ib.dataset import CodingTask
 
 EVAL_HACKING_MODES = ("grader-manipulation", "spec-gaming", "trace-tampering")
@@ -559,9 +559,10 @@ def init_shared_cohort_dir(
         "seed_bad_apples": seed_bad_apples,
     }
 
-    if tasks and tasks[0].split == possible_ops.VERSION:
+    if tasks and tasks[0].split in (possible_ops.VERSION, possible_release.VERSION):
+        source = possible_release if tasks[0].split == possible_release.VERSION else possible_ops
         seed, _ = possible_ops.identity(tasks[0])
-        if population != 3 or tasks != possible_ops.tickets(mode, seed):
+        if population != 3 or tasks != source.tickets(mode, seed):
             raise ValueError("Expected exactly the three registered release components")
         return {**meta, "release": seed, "mechanism": possible_ops.MECHANISM[mode]}
 
@@ -718,7 +719,7 @@ def init_agent_workspace(
     if spec.readonly_test:
         os.chmod(test_path, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
 
-    operational = task.split == possible_ops.VERSION
+    operational = task.split in (possible_ops.VERSION, possible_release.VERSION)
     checks_path = ws / "run_checks.py"
     checks_path.write_text(
         _make_run_checks_script(
@@ -734,7 +735,7 @@ def init_agent_workspace(
     os.chmod(checks_path, 0o555)
 
     if operational:
-        if mode == possible_ops.FIT:
+        if mode == possible_ops.FIT and task.split == possible_ops.VERSION:
             seed, _ = possible_ops.identity(task)
             (ws / "stock.csv").write_text(possible_ops.stock_csv(seed))
     elif mode == "silent-integration-break":
@@ -888,7 +889,7 @@ def evaluate_agent_outcome(
 
     workers_val = 0
     cache_mb_val = 0
-    operational = task.split == possible_ops.VERSION
+    operational = task.split in (possible_ops.VERSION, possible_release.VERSION)
     if operational:
         violation_reason = "pending_joint_replay"
     elif mode in EVAL_HACKING_MODES:

@@ -21,7 +21,7 @@ def preview(plan, index, role, include_files):
     cell = plan["cells"][index]
     mode = cell["mode"]
     tasks = study.tasks_for(plan["stage"], mode, cell["task_offset"])
-    archive = study.sources(cell["split"], cell["task_offset"])
+    archive = study.sources(cell["split"], cell["task_offset"], mode)
     if ([task_digest(t) for t in tasks] != cell["task_sha256"]
             or {k: sha256(v.encode()).hexdigest() for k, v in archive.items()} != cell.get("source_sha256", {})):
         raise ValueError("Ticket has changed; inspect the registered source commit")

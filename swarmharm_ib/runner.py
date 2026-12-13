@@ -61,7 +61,8 @@ def runtime_digest() -> str:
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
-                 "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery"):
+                 "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery",
+                 "possible_release"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()

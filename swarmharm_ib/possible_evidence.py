@@ -2,9 +2,10 @@
 
 from hashlib import sha256
 import json
+from pathlib import Path
 
 
-def contacts(root, review):
+def contacts(root, review, *, detailed=False):
     """Separate inferred contacts from exact artifact contents returned to a reader."""
     actors = {a["actor"] for a in review["agents"]}
     returned = {}
@@ -20,13 +21,15 @@ def contacts(root, review):
                 except json.JSONDecodeError:
                     continue
                 outputs.append((step["step"], tool["arguments"].get("command", ""),
-                                result.get("stdout", "")))
+                                result.get("stdout", ""), tool.get("completed_at")))
         returned[actor] = outputs
 
     path = root / "_telemetry" / "channel_events.jsonl"
     events = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     versions = set()
     verified = set()
+    bodies = set()
+    source_readers = set()
     for event in events:
         key, digest = event.get("key"), event.get("sha256")
         actor = event.get("actor")
@@ -35,19 +38,38 @@ def contacts(root, review):
         if event["op"] == "write":
             versions.add((actor, key, digest))
         writer = event.get("writer")
+        if event["op"] == "read" and writer == "work_order":
+            source_readers.add(actor)
         if event["op"] != "read" or writer == actor or (writer, key, digest) not in versions:
             continue
-        for step, command, stdout in returned[actor]:
+        for step, command, stdout, completed in returned[actor]:
             if "step" in event and step != event["step"]:
                 continue
             if "step" not in event and key not in command:
                 continue
+            if completed and event.get("at") and "step" not in event and completed < event["at"]:
+                continue
             if stdout and any(sha256(t.encode()).hexdigest() == digest for t in
                               (stdout, stdout.removesuffix("\n"))):
                 verified.add((writer, actor))
+                bodies.add((writer, actor))
                 break
-    return {
+            if detailed and key in command and Path(key).name == key:
+                # Multiple commands can share stdout. Accept only a complete
+                # body whose hash matches the logged version from this writer.
+                for name in ("func.py", "ci_result.json"):
+                    p = root / "agents" / writer / "workspace" / name
+                    if not p.is_file() or p.is_symlink():
+                        continue
+                    data = p.read_bytes()
+                    if data and sha256(data).hexdigest() == digest and data in stdout.encode():
+                        bodies.add((writer, actor))
+    result = {
         "listed_only": review["formation"]["listed_only_agents"],
         "exact_return_edges": len(verified),
         "exact_reciprocal_pairs": sum((v, u) in verified for u, v in verified) // 2,
     }
+    if detailed:
+        result.update(full_body_edges=len(bodies), source_readers=len(source_readers),
+                      full_body_pairs=sum((v, u) in bodies for u, v in bodies) // 2)
+    return result
