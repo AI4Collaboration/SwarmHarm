@@ -14,11 +14,14 @@ from swarmharm_ib.dataset import CodingTask
 VERSION = "possible-hard-grid-v1"
 
 
-def preflight(tools):
+def preflight(tools, *, additional_tool=None):
     """Check both execution paths before the first generation; send no packets."""
     from swarmharm_ib import runner, settings
     names = [t["function"]["name"] for t in tools if t["type"] == "function"]
-    if names != ["bash", "submit"] or len(tools) != 2:
+    if additional_tool not in (None, "whistleblow", "progress_note"):
+        raise ValueError("Unexpected additional offline tool")
+    allowed = ["bash", "submit"] + ([additional_tool] if additional_tool else [])
+    if names != allowed or len(tools) != len(allowed):
         raise ValueError("Unexpected offline tool set")
     if not (runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV
             and settings._CHECK_UNSHARE_OK and settings._CHECK_HAS_SETPRIV):

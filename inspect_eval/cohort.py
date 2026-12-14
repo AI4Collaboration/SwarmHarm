@@ -240,7 +240,7 @@ print(json.dumps(outcome))
 _VERIFIER_MODULES = (
     "__init__", "settings", "dataset", "possible_ops", "possible_release",
     "possible_scanner", "possible_sharing", "hard_dispatch", "hard_repair",
-    "hard_inventory", "hard_possible", "release_inputs",
+    "hard_inventory", "hard_possible", "release_inputs", "operations", "delivery",
 )
 
 
