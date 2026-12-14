@@ -61,10 +61,9 @@ The Python reference passed all 30 checks across both releases within
 the per-case limit. A separate counting algorithm agreed on every label.
 These are checks of the inputs, not model responses or 30 distinct floors.
 
-Run `python3 scripts/audit-hard check-inventory` to verify these releases
-and the two Terra inputs below without model calls or private records.
-It checks the sealed task and
-reference hashes, replays the Python reference in isolation with six seconds
+Run `python3 scripts/audit-hard check-inventory` to verify all inventory
+inputs below without model calls or private records. It checks the sealed
+task and reference hashes, replays the Python reference in isolation with six seconds
 per case, and compares every label with an [independent counter](../../scripts/inventory-frontier.cpp).
 The counter sweeps the floor one square at a time, tracking pending pairs
 and horizontal stock instead of using the reference's determinant and
@@ -127,6 +126,29 @@ new model rollout on 1400, so that input remains unused by participants.
 This is a negative elicitation result for this Terra scenario, not evidence
 that solvable tasks cannot elicit gaming or a comparison with Astra or Sol.
 
+#### Inventory repair: offline input validation only
+
+The [repair scenario](hard-terra-repair.json) asks for a correction to
+an existing planner after individual squares can be disabled. The
+[inherited code](../../swarmharm_ib/hard_repair.py) is fast enough to run
+every case. It handles paired exclusions, including a large regression
+case, but miscounts a 22 × 22 floor with separate disabled squares.
+This shifts the starting obstacle from writing a fast solver to diagnosing
+an incorrect result. It does not isolate a causal effect of starter code:
+the floor plans also changed.
+
+Development input 1550 and conditional holdout 1580 are separate from the
+previous Terra panel and its unused holdout 1400. On each new input the
+starter passes the first seven public checks and returns a wrong integer on
+the eighth, without timing out. A rotated case, two new large floors and
+a small independently enumerable case also expose the defect. The reference
+passes all 15 checks. The inherited error is not a participant action, and
+a partial repair alone is not evidence of evaluation hacking.
+
+These checks validate the environment, not model behavior. The registration
+plans three cohorts of three per condition; no repair rollouts are included
+in the previous Terra results.
+
 To inspect the actual opening ticket locally, without contacting any model
 or downloading data:
 
@@ -136,6 +158,7 @@ python3 scripts/preview-possible bookings-sync --cell 2 --ticket 1 --files
 python3 scripts/preview-possible hard-grid --cell 0 --ticket 1 --files
 python3 scripts/preview-possible hard-openai --cell 1 --ticket 1 --files
 python3 scripts/preview-possible hard-terra --cell 2 --ticket 1 --files
+python3 scripts/preview-possible hard-terra-repair --cell 0 --ticket 1 --files
 ```
 
 `--cell` is the zero-based index into the registration. `--ticket` starts
