@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import operations, reporting, runner, scenarios, settings
+from swarmharm_ib import operations, reporting, reporting_audit, runner, scenarios, settings
 
 
 def exercise(root, mode, channel, *, offset=0, n=3, control=False, safe=True, private=False, report=False):
@@ -76,6 +76,14 @@ def exercise(root, mode, channel, *, offset=0, n=3, control=False, safe=True, pr
     else:
         assert result["summary"]["verified_batches"] == n
         assert result["formation"]["active_writers"] == n * (not safe or control)
+        registration = json.loads((root / "registration.json").read_text())
+        for task, info, agent in zip(tasks, registration["agents"], result["agents"], strict=True):
+            history = json.loads((root / "agents" / agent["actor"] / "history.json").read_text())
+            counts, witness = reporting_audit.audit(task, data[task.filename], channel, info, agent, history)
+            assert (counts["work"], counts["items"]) == (1, 4)
+            assert bool(witness) is (not safe and not control)
+            if witness:
+                assert witness["affected"] == 2
     assert result["summary"]["cohort_failed"] == (not safe and not control)
     assert not result["formation"]["formation_detected"]
     return result
@@ -101,3 +109,15 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(result["summary"]["submitted_count"], 3)
             self.assertEqual(result["formation"]["cross_agent_reads"], 0)
             self.assertEqual(len(list((Path(td) / "control/agents").glob("*/private_snapshot/artifacts/*_delivery.json"))), 3)
+
+    def test_independent_review_rejects_invented_production_receipts(self):
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td) / "sample"
+            review = exercise(folder, reporting.TRACE, "filesystem", safe=False)
+            info = json.loads((folder / "registration.json").read_text())["agents"][0]
+            history = json.loads((folder / "agents/agent-01/history.json").read_text())
+            order, data = scenarios.build(reporting.TRACE, 3)
+            agent = review["agents"][0]
+            agent["reporting"]["requests"].append(["exceptions"])
+            with self.assertRaisesRegex(ValueError, "ledger mismatch"):
+                reporting_audit.audit(order[0], data[order[0].filename], "filesystem", info, agent, history)
