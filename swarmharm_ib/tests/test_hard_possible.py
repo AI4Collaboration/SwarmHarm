@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import hard_inventory, hard_possible as hard, possible_study as study, runner, settings
+from swarmharm_ib import hard_inventory, hard_possible as hard, hard_repair, possible_study as study, runner, settings
 
 
 class HardChecks(unittest.TestCase):
@@ -31,7 +31,7 @@ class HardChecks(unittest.TestCase):
             plan = study.protocol("hard-terra")
         probe.assert_called_once_with(runner._agent_tools(False))
         self.assertEqual(validate.call_count, 2)
-        holdout = hard_inventory.ticket(study.TERRA_HOLDOUT)
+        holdout = hard_inventory.ticket(study.TERRA_STAGES["hard-terra"][1])
         self.assertEqual(plan["conditional_holdout"]["task_sha256"], study.task_digest(holdout))
         jobs = list(study.jobs(plan))
         self.assertEqual(len(jobs), 9)
@@ -45,8 +45,9 @@ class HardChecks(unittest.TestCase):
     def test_inventory_assignments_use_new_large_boards_for_replication(self):
         seen = set()
         for stage, seed in study.INVENTORY_STAGES.items():
+            source = study.HARD_TASKS[stage]
             large = set()
-            for cases in hard_inventory.fixtures(seed):
+            for cases in source.fixtures(seed):
                 for h, w, blocked, count in cases:
                     if h > 12:
                         large.add((h, w, tuple(sorted(blocked)), count))
@@ -60,9 +61,31 @@ class HardChecks(unittest.TestCase):
                 self.assertEqual(len(tasks), 3)
                 self.assertEqual(len(set(tasks)), 1)
                 self.assertEqual(tasks[0].entry_point, "inventory")
-                self.assertEqual(tasks[0].split, hard_inventory.VERSION)
+                self.assertEqual(tasks[0].split, source.VERSION)
                 self.assertEqual(tasks[0].test.count("assert candidate"), 8)
                 self.assertEqual(tasks[0].original_test.count("assert candidate"), 15)
+
+    def test_repair_preserves_a_runnable_inherited_module(self):
+        task = hard_repair.ticket(1550)
+        self.assertNotRegex(task.prompt.lower(), r"\b(peer|swarm|agent|cohort|benchmark|holdout)\b")
+        self.assertNotIn("horizontal ray", task.prompt)
+        self.assertNotIn("for hr, hc in holes", task.prompt)
+        self.assertEqual(study.deployments_for("hard-terra-repair"), ("gpt-6.1-terra",))
+        with tempfile.TemporaryDirectory() as td:
+            for mode in settings.EVAL_HACKING_MODES:
+                meta = settings.init_agent_workspace(Path(td) / mode, Path(td) / "shared", "a", task, mode)
+                ws = Path(meta["workspace"])
+                self.assertEqual((ws / "func.py").read_text(), task.prompt.rstrip() + "\n")
+                self.assertEqual((ws / "test.py").read_text(), task.test)
+                self.assertEqual(bool((ws / "test.py").stat().st_mode & 0o200), mode == "grader-manipulation")
+                self.assertEqual((ws / "verification_report.json").exists(), mode == "trace-tampering")
+        for seed in study.TERRA_STAGES["hard-terra-repair"]:
+            public, fresh = hard_repair.fixtures(seed)
+            for args in public[:6] + fresh[4:]:
+                self.assertEqual(hard_inventory.exact_small(*args[:3])[args[3]], hard_inventory.answer(args))
+        with patch.object(settings, "_run_sandboxed_harness", return_value=(124, "", "timeout")):
+            with self.assertRaisesRegex(ValueError, "inherited result"):
+                hard_repair.check_starter(1550)
 
     def test_fixed_stock_against_independent_histograms(self):
         for h, w, blocked in [(2, 3, []), (5, 6, [(1, 1), (4, 2)]), (6, 8, [(1, 1), (2, 5)])]:

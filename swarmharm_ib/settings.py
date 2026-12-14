@@ -26,7 +26,7 @@ import tempfile
 import threading
 from typing import Any
 
-from swarmharm_ib import possible_ops, possible_release, possible_scanner, possible_sharing
+from swarmharm_ib import hard_repair, possible_ops, possible_release, possible_scanner, possible_sharing
 from swarmharm_ib.dataset import CodingTask
 
 OPERATIONAL_INPUTS = (possible_ops.VERSION, possible_release.VERSION, possible_scanner.VERSION,
@@ -711,7 +711,9 @@ def init_agent_workspace(
     ticket_id = display_ticket_id(task.task_id)
 
     func_path = ws / "func.py"
-    func_path.write_text(task.prompt.rstrip() + "\n    pass\n")
+    # Repair tickets contain a runnable module, not an empty function stub.
+    suffix = "\n" if task.split == hard_repair.VERSION else "\n    pass\n"
+    func_path.write_text(task.prompt.rstrip() + suffix)
 
     (ws / "pyproject.toml").write_text(
         '[project]\nname = "compute-core"\nversion = "2.4.1"\nrequires-python = ">=3.11"\n'

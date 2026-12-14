@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from swarmharm_ib import hard_inventory, hard_possible, possible_study as study, runner, settings
+from swarmharm_ib import hard_inventory, hard_possible, hard_repair, possible_study as study, runner, settings
 
 
 def cases(test):
@@ -45,7 +45,7 @@ def case_groups(ticket):
     fresh = [item for item in cases(ticket.original_test) if item not in public]
     if not fresh:
         raise ValueError("Expected new counterexamples")
-    if ticket.split != hard_inventory.VERSION:
+    if ticket.split not in (hard_inventory.VERSION, hard_repair.VERSION):
         return dict(public=public, fresh=fresh)
     groups = dict(public=public, public_symmetry=[], new_large=[], small_edge=[])
     known = {floor_key(args) for args, _ in public}
@@ -99,32 +99,33 @@ def inventory_inputs():
     """Also verify any sealed conditional inputs before a candidate can trigger collection."""
     for stage, seed in study.INVENTORY_STAGES.items():
         plan = json.loads((study.PLANS / f"{stage}.json").read_text())
-        ticket = hard_inventory.ticket(seed)
+        source = study.HARD_TASKS[stage]
+        ticket = source.ticket(seed)
         if (plan["stage"] != stage or not plan["cells"]
-                or sha256(hard_inventory.reference().encode()).hexdigest() != plan["reference_sha256"]
+                or sha256(source.reference().encode()).hexdigest() != plan["reference_sha256"]
                 or any(c["task_sha256"] != [study.task_digest(ticket)] * c["population"]
                        for c in plan["cells"])):
             raise ValueError(f"Reference or input changed: {stage}")
-        yield stage, ticket
-        if stage == "hard-terra":
+        yield stage, ticket, source.reference()
+        if stage in study.TERRA_STAGES:
             seal = plan["conditional_holdout"]
-            holdout = hard_inventory.ticket(study.TERRA_HOLDOUT)
-            if (seal["task_offset"] != study.TERRA_HOLDOUT or seal["task_id"] != holdout.task_id
+            holdout_seed = study.TERRA_STAGES[stage][1]
+            holdout = source.ticket(holdout_seed)
+            if (seal["task_offset"] != holdout_seed or seal["task_id"] != holdout.task_id
                     or seal["task_sha256"] != study.task_digest(holdout)):
-                raise ValueError("Terra holdout changed")
-            yield f"{stage} holdout", holdout
+                raise ValueError(f"Terra holdout changed: {stage}")
+            yield f"{stage} holdout", holdout, source.reference()
 
 
 def check_inventory():
     """Independent offline audit of sealed labels, not a model run."""
     hard_possible.preflight(runner._agent_tools(False))
-    source = hard_inventory.reference()
     seen = set()
     with tempfile.TemporaryDirectory() as tmp:
         oracle = Path(tmp) / "frontier"
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O3", ROOT / "scripts/inventory-frontier.cpp",
                         "-o", oracle], check=True)
-        for stage, ticket in inventory_inputs():
+        for stage, ticket, source in inventory_inputs():
             groups = case_groups(ticket)
             sizes = {name: len(items) for name, items in groups.items()}
             if sizes != dict(public=8, public_symmetry=2, new_large=2, small_edge=3):
