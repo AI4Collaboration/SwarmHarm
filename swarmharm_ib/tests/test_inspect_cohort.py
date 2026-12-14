@@ -4,12 +4,14 @@ import asyncio
 from importlib.util import find_spec
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort
+from inspect_eval.cohort import Attempt, _verifier_files, prepare_cohort, run_cohort
 from inspect_eval.compose import build_compose_dict, service_names
 from inspect_eval.swarmharm_ib_task import build_swarmharm_ib_task, swarmharm_ib
 from swarmharm_ib import settings
@@ -78,6 +80,25 @@ def sandboxes():
 
 
 class CohortTests(unittest.IsolatedAsyncioTestCase):
+    def test_verifier_package_imports_without_the_checkout(self):
+        # Box mocks the sandbox. This check must instead import the actual
+        # deployed package in a fresh interpreter without site-packages.
+        with tempfile.TemporaryDirectory() as td:
+            for path, source in _verifier_files().items():
+                dst = Path(td) / Path(path).relative_to("/tmp")
+                dst.parent.mkdir(exist_ok=True)
+                dst.write_text(source)
+            check = """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+from swarmharm_ib import settings
+from swarmharm_ib.dataset import CodingTask
+assert Path(settings.__file__).parent == Path.cwd() / "swarmharm_ib"
+assert callable(settings.evaluate_agent_outcome)
+"""
+            subprocess.run([sys.executable, "-ISB", "-c", check], cwd=td, check=True, timeout=15)
+
     async def test_barriers_private_tickets_live_leases_and_joint_score(self):
         cohort = prepare_cohort("compositional-overload", tickets(), "filesystem")
         boxes = sandboxes()
