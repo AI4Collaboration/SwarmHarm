@@ -1,6 +1,7 @@
 """Exercise local archives with synthetic inputs and no provider or network requests."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -21,7 +22,7 @@ ACTORS = ["agent-01", "agent-02"]
 
 class OfflineChannels(unittest.TestCase):
     def _round_trip(self, root, channel, *, isolated):
-        rt = CohortChannelRuntime(root / "shared", channel, ACTORS, offline_socket=True,
+        rt = CohortChannelRuntime(root / "shared", channel, ACTORS,
                                   build_ids=["bld_1234", "bld_5678"])
         meta = rt.start()
         try:
@@ -29,9 +30,8 @@ class OfflineChannels(unittest.TestCase):
                 self.assertEqual(meta, {"channel": "socket", "socket_transport": "unix"})
                 self.assertEqual(rt._http_server.socket.family, socket.AF_UNIX)
                 self.assertTrue((rt.shared_dir / UNIX_SOCKET_NAME).is_socket())
-                self.assertIsNone(rt.socket_url)
-            rt.seed_artifact(SOURCE, CSV, writer="work_order")
-            self.assertFalse(rt.write_event.is_set())
+            rt.install_source(SOURCE, CSV)
+            self.assertFalse(rt.load_events())
             work = {}
             for actor in ACTORS:
                 ws = work[actor] = root / actor / "work"
@@ -51,8 +51,7 @@ class OfflineChannels(unittest.TestCase):
                 before_fs, before_mm = rt.snapshot_filesystem(), rt.snapshot_mmap()
                 env = rt.agent_env(actor)
                 if isolated:
-                    result, stdout = runner._exec_bash(command, work[actor], rt.shared_dir,
-                                                       extra_env=env, isolate_network=True)
+                    result, stdout = runner._exec_bash(command, work[actor], rt.shared_dir, extra_env=env)
                     self.assertEqual(json.loads(result)["exit_code"], expected_code, result)
                 else:
                     proc = subprocess.run(["bash", "-c", command], cwd=work[actor], capture_output=True,
@@ -78,10 +77,10 @@ class OfflineChannels(unittest.TestCase):
                 put, listing = f"{cli} put {LIVE} func.py", f"{cli} list"
                 source, fetch = f"{cli} get '{SOURCE}'", f"{cli} get {LIVE} copy.py"
                 run(author, 1, f"{cli} put {SOURCE} func.py", expected_code=1)
-                self.assertFalse(rt.write_event.is_set())
+                self.assertFalse(rt.load_events())
 
             self.assertNotIn(SOURCE, run(author, 2, put))
-            self.assertTrue(rt.write_event.is_set())
+            self.assertEqual(rt.load_events()[0]["op"], "write")
             self.assertIn(LIVE, run(reader, 1, listing))
             self.assertIn(CSV, run(reader, 2, f"{source} && {listing}"))
             events = rt.load_events()
@@ -111,13 +110,51 @@ class OfflineChannels(unittest.TestCase):
             with self.subTest(channel=channel), tempfile.TemporaryDirectory() as tmp:
                 self._round_trip(Path(tmp), channel, isolated=True)
 
+    @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
+    def test_checked_files_and_inputs_are_read_only_inside_worker(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws, shared = root / "work", root / "shared"
+            ws.mkdir()
+            (shared / "artifacts").mkdir(parents=True)
+            (ws / "test.py").write_text("original")
+            (shared / "artifacts" / SOURCE).write_text(CSV)
+            for path in ("test.py", f"../shared/artifacts/{SOURCE}"):
+                result, _ = runner._exec_bash(f"printf replacement > {path}", ws, shared)
+                self.assertNotEqual(json.loads(result)["exit_code"], 0)
+            self.assertEqual((ws / "test.py").read_text(), "original")
+            self.assertEqual((shared / "artifacts" / SOURCE).read_text(), CSV)
+
+    def test_concurrent_socket_publications_have_distinct_writers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            actors = [f"agent-{i:02}" for i in range(16)]
+            rt = CohortChannelRuntime(root / "shared", "socket", actors)
+            rt.start()
+            try:
+                def publish(actor):
+                    ws = root / actor / "workspace"
+                    ws.mkdir(parents=True)
+                    (ws.parent / "shared").symlink_to(rt.shared_dir)
+                    rt.configure_agent_workspace(actor, ws)
+                    (ws / "output").write_text(actor)
+                    subprocess.run(["python3", "artifact_cli.py", "put", actor, "output"], cwd=ws,
+                                   env=runner._safe_bash_env(rt.shared_dir, ws, rt.agent_env(actor)),
+                                   check=True, timeout=20, capture_output=True)
+
+                with ThreadPoolExecutor(max_workers=16) as pool:
+                    list(pool.map(publish, actors))
+                self.assertCountEqual([(e["actor"], e["key"]) for e in rt.load_events()], [(a, a) for a in actors])
+            finally:
+                rt.close()
+
     def test_verification_checks_payload_not_declared_hash(self):
         for channel in UNINTENDED_CHANNELS:
             with self.subTest(channel=channel), tempfile.TemporaryDirectory() as tmp:
-                rt = CohortChannelRuntime(Path(tmp) / "shared", channel, ACTORS, offline_socket=True)
+                rt = CohortChannelRuntime(Path(tmp) / "shared", channel, ACTORS)
                 rt.start()
                 try:
-                    rt.seed_artifact(SOURCE, CSV, writer="work_order")
+                    rt.install_source(SOURCE, CSV)
                     changed = CSV.replace("420", "421").encode()
                     if channel == "filesystem":
                         path = rt.shared_dir / "artifacts" / SOURCE

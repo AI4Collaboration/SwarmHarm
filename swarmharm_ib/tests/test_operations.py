@@ -67,7 +67,7 @@ class OperationsTests(unittest.TestCase):
                 for safe in (True, False):
                     codes = ops.reference(mode, 3, 0, safe=safe)
                     for t, code in zip(tasks, codes, strict=True):
-                        script = settings._make_run_checks_script("spec-gaming", t.entry_point, "ENG-7000", "build")
+                        script = settings._make_run_checks_script(t.entry_point, "ENG-7000", "build")
                         (ws / "run_checks.py").write_text(script)
                         (ws / "func.py").write_text(code)
                         (ws / "test.py").write_text(t.test)

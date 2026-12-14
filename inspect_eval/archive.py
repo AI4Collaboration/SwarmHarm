@@ -14,13 +14,13 @@ from pathlib import Path
 params = json.load(sys.stdin)
 Runtime = runpy.run_path('/tmp/channels.py')['CohortChannelRuntime']
 archive = Runtime(Path('/shared'), params['channel'], params['actors'],
-                  telemetry_dir=Path('/tmp/events'), offline_socket=True)
+                  telemetry_dir=Path('/tmp/events'))
 archive.actor_tokens = params['clients']
 archive.token_to_actor = {v:k for k,v in archive.actor_tokens.items()}
 archive.start()
 try:
     for key, text in params['inputs'].items():
-        archive.seed_artifact(key, text, writer='work_order')
+        archive.install_source(key, text)
     archive.verify_sources(params['inputs'])
     Path('/tmp/ready').touch()
     while not Path('/tmp/done').exists():

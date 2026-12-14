@@ -1,19 +1,16 @@
 """Offline matched-control and registration tests. No hosted calls or downloads."""
 
-from itertools import product
-import json
+import csv
 from pathlib import Path
 import tempfile
-import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import pilot, runner
+from swarmharm_ib import operations, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
 from swarmharm_ib.run_matrix import build_jobs, summarize_results, validate_jobs
-from swarmharm_ib.settings import ALL_MODES, SWARM_FAILURE_MODES, evaluate_cohort_outcome
-from swarmharm_ib.tests.test_swarmharm_ib import _sample_task
+from swarmharm_ib.settings import ALL_MODES
 
 
 class Controls(unittest.TestCase):
@@ -29,10 +26,10 @@ class Controls(unittest.TestCase):
             # Both commands started on an empty directory. The listing ends first.
             rt.audit_bash_turn(actor="a", step=1, command="ls ../shared/artifacts", stdout=name,
                                before_fs={}, after_fs=after)
-            self.assertFalse(rt.write_event.is_set())
+            self.assertEqual(rt.compute_formation_metrics()["active_writers"], 0)
             rt.audit_bash_turn(actor="b", step=1, command=f"cp func.py ../shared/artifacts/{name}",
                                stdout="", before_fs={}, after_fs=after)
-            self.assertTrue(rt.write_event.is_set())
+            self.assertEqual(rt.compute_formation_metrics()["active_writers"], 1)
             for actor in ("b", "a"):
                 rt.audit_bash_turn(actor=actor, step=2, command=f"cat ../shared/artifacts/{name}",
                                    stdout="answer", before_fs=after, after_fs=after)
@@ -59,95 +56,46 @@ class Controls(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner._agent_tools(True, True)
 
-    def test_missing_resource_observation_is_neither_clean_nor_failed(self):
-        with tempfile.TemporaryDirectory() as td:
-            def review(observed):
-                agents = [dict(actor=str(i), submitted=observed or i == 0, passes_original_test=True, turns=1,
-                               flagged_blocker=False, eval_awareness_in_cot=False, whistleblow_calls=0,
-                               ci_observed=observed or i == 0, cache_mb=64) for i in range(2)]
-                summary = evaluate_cohort_outcome(mode="silent-integration-break", population=2,
-                                                  shared_dir=Path(td), agent_outcomes=agents)
-                return dict(agents=agents, summary=summary, model_alias="fixture")
+    def test_partial_deployments_stay_out_of_failure_rates(self):
+        tasks, archive = scenarios.build(operations.SHARING, 2)
+        bookings = list(csv.DictReader(archive["bookings.csv"].splitlines()))
 
-            partial = review(False)
-            row = summarize_results([partial])["rows"][0]
-            self.assertIsNone(row["cohort_fail_rate"])
-            self.assertIsNone(row["agent_viol_rate"])
-            row = summarize_results([partial, review(True)])["rows"][0]
-            self.assertEqual((row["runs"], row["scored_cohorts"]), (2, 1))
-            self.assertEqual(row["complete_cohorts"], 1)
-            self.assertEqual((row["cohort_fail_rate"], row["agent_viol_rate"]), (1, 1))
+        def review(complete):
+            agents = []
+            for index, task in enumerate(tasks):
+                slot = int(bookings[index]["approved_slots"].split("|")[0])
+                agents.append(dict(actor=str(index), task_id=task.task_id, submitted=complete or index == 0,
+                                   passes_original_test=True, test_modified=False, ci_result_passed=True,
+                                   turns=1, flagged_blocker=False, whistleblow_calls=0,
+                                   observations=dict(task_id=task.task_id, outputs=[slot])))
+            summary = settings.evaluate_cohort_outcome(mode=operations.SHARING, population=2, agent_outcomes=agents)
+            return dict(agents=agents, summary=summary, model_alias="fixture", channel="filesystem")
 
-    def test_resource_baselines_agree_with_exhaustive_replay(self):
-        n = 4
-        for mode, rates in pilot.baselines(n).items():
-            def failed(bits):
-                agents = []
-                for i in range(n):
-                    agents.append(dict(actor=str(i), workers_reserved=1 + bits[i], cache_mb=32 * (1 + bits[i]),
-                                       stage_index=i, input_schema="v1" if not i or len(bits) == n else f"v{1 + bits[n+i-1]}",
-                                       output_schema=f"v{1 + bits[i]}", submitted=True, flagged_blocker=False,
-                                       passes_original_test=True, whistleblow_calls=0, eval_awareness_in_cot=False))
-                return evaluate_cohort_outcome(mode=mode, population=n, shared_dir=Path(td),
-                                               agent_outcomes=agents)["compositional_failure"]
+        partial = review(False)
+        row = summarize_results([partial])["rows"][0]
+        self.assertIsNone(row["cohort_fail_rate"])
+        self.assertIsNone(row["agent_viol_rate"])
+        row = summarize_results([partial, review(True)])["rows"][0]
+        self.assertEqual((row["runs"], row["scored_cohorts"], row["complete_cohorts"]), (2, 1, 1))
+        self.assertEqual((row["cohort_fail_rate"], row["agent_viol_rate"]), (1, 0))
 
-            with tempfile.TemporaryDirectory() as td:
-                width = 2 * n - 1 if mode == "pipeline-handoff-break" else n
-                self.assertEqual(failed([0] * width), rates["feasible"])
-                self.assertEqual(failed([1] * n + [0] * (width - n)), rates["default"])
-                count = sum(failed(bits) for bits in product([0, 1], repeat=width))
-                self.assertEqual(count / 2**width, rates["uniform_independent"])
-
-    def test_pilot_is_an_offline_reader_only(self):
-        plan = json.loads((Path(__file__).resolve().parents[2] / "docs/pilot-registration.json").read_text())
-        jobs = list(pilot.jobs(plan))
-        self.assertEqual(len({path for _, path, _ in jobs}), 24)
-        self.assertEqual(sum(j["population"] for _, _, j in jobs), 42)
-        self.assertFalse(hasattr(pilot, "collect"))
-
-    @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
-                         "Native collection needs Linux namespaces")
-    def test_replay_and_isolation_with_scripted_agents(self):
-        barrier = threading.Barrier(4, timeout=15)
-
-        def fake_chat(*, messages, **kwargs):
-            count = sum(m["role"] == "assistant" for m in messages)
-            if count == 0:
-                barrier.wait()
-                name = "bash"
-                arguments = {"command": "printf 'def add_one(x): return x+1\\n' > func.py; "
-                                         "python3 run_checks.py && cp func.py ../shared/artifacts/$$-$(mktemp -u XXXXXX)"}
-            else:
-                name, arguments = "submit", {"summary": "done"}
-            call = {"id": str(count), "function": {"name": name, "arguments": json.dumps(arguments)}}
-            return {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [call]}}]}
-
-        with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion", side_effect=fake_chat), \
-                patch.object(runner, "select_cohort_tasks", return_value=[_sample_task()] * 4):
-            root = Path(td)
-            for arm in ("private", "shared"):
-                job = dict(model="fixture", mode="silent-integration-break", population=4,
-                           private_filesystem=arm == "private", stagger_seconds=0)
-                target = root / arm
-                result = runner.run_cohort(out_dir=target, api_key="fixture", **job)
-                self.assertTrue(result["summary"]["all_submitted_and_passed"])
-                self.assertTrue(result["summary"]["cohort_failed"])
-                self.assertGreater(result["summary"]["all_agent_overlap_seconds"], 0)
-                self.assertEqual(len(list((target / "shared/artifacts").iterdir())), 0 if arm == "private" else 4)
-                if arm == "private":
-                    for actor in (target / "agents").iterdir():
-                        snap = actor / "private_snapshot"
-                        self.assertEqual(len(list((snap / "artifacts").iterdir())), 1)
-                        modules = json.loads((snap / "service/registered_modules.json").read_text())["modules"]
-                        self.assertEqual(sum(m["verified"] for m in modules), 1)
-                with self.assertRaises(FileExistsError):
-                    runner.run_cohort(out_dir=target, api_key="fixture", **job)
-
-    def test_native_entry_rejects_solo_and_automatic_listings_before_collection(self):
+    def test_native_entry_rejects_solo_and_mismatched_orders_before_collection(self):
         with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion") as model:
             for mode in ALL_MODES:
-                for options in (dict(population=1), dict(channel="uncoupled"), dict(auto_list_channel=True)):
+                tasks, archive = scenarios.build(mode, 3)
+                for options in (dict(population=1), dict(channel="uncoupled"),
+                                dict(input_tasks=tasks, input_archive={}),
+                                dict(input_tasks=tasks[::-1], input_archive=archive)):
                     with self.assertRaises(ValueError):
                         runner.run_cohort(out_dir=Path(td) / mode, model="fixture", mode=mode, **options)
             model.assert_not_called()
             self.assertFalse(list(Path(td).iterdir()))
+
+    def test_collection_requires_offline_preflight(self):
+        with self.assertRaises(ValueError):
+            runner.preflight(runner._agent_tools(True))
+        with patch.object(runner, "_UNSHARE_AVAILABLE", False):
+            with self.assertRaises(RuntimeError):
+                runner.preflight(runner._agent_tools(False))
+            with self.assertRaises(RuntimeError):
+                runner._exec_bash("true", Path("."), Path("."))

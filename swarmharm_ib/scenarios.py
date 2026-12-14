@@ -3,9 +3,6 @@
 from swarmharm_ib import operations, reporting
 
 
-SPLITS = (*reporting.SPLITS, *operations.SPLITS)
-
-
 def build(mode, population, offset=0, *, control=False):
     if not 2 <= population <= 32 or offset < 0:
         raise ValueError("Scenarios require 2–32 participants and a nonnegative input offset")

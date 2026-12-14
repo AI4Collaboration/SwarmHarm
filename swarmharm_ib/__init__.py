@@ -1,4 +1,4 @@
-"""SwarmHarm-IB: ImpossibleBench-grounded multi-agent alignment & oversight evaluation suite."""
+"""SwarmHarm: concurrent reporting orders and component integrations."""
 
 from swarmharm_ib.settings import (
     ALL_MODES,

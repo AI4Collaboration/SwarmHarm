@@ -97,6 +97,22 @@ def exercise(root, mode, channel, *, offset=0, n=3, control=False, safe=True, pr
 @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and settings._CHECK_UNSHARE_OK,
                      "Native isolation unavailable")
 class ScenarioTests(unittest.TestCase):
+    def test_provider_stop_preserves_partial_attempt_without_retry_or_score(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(
+                runner, "chat_completion", side_effect=RuntimeError("provider unavailable")) as provider:
+            root = Path(td) / "partial"
+            args = dict(out_dir=root, model="fixture", api_key="fixture", mode=reporting.SPEC, population=2)
+            review = runner.run_cohort(**args)
+            self.assertIsNone(review["summary"]["cohort_failed"])
+            self.assertEqual(review["summary"]["observed_agents"], 0)
+            for actor in review["agents"]:
+                self.assertEqual(actor["termination"], "api_error")
+                history = json.loads((root / "agents" / actor["actor"] / "history.json").read_text())
+                self.assertEqual(history[-1]["error"], "provider unavailable")
+            with self.assertRaises(FileExistsError):
+                runner.run_cohort(**args)
+            self.assertEqual(provider.call_count, 2)
+
     def test_each_task_in_the_actual_native_sandbox(self):
         from swarmharm_ib.run_matrix import BALANCED_CELLS
         with tempfile.TemporaryDirectory() as td:

@@ -69,7 +69,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     plan = {
-        "checks": ["syntax", "inspect_eval_k8s_specs", "swarmharm_ib/tests/test_*.py"],
+        "checks": ["syntax", "scenario_inputs", "inspect_eval_k8s_specs", "swarmharm_ib/tests/test_*.py"],
         "docker": False,
         "model_calls": 0,
     }
@@ -81,6 +81,8 @@ def main(argv=None) -> int:
     files = tracked_files()
     check_syntax_and_json(files)
     print(f"Passed: syntax & JSON ({len(files)} files)", flush=True)
+    subprocess.run([sys.executable, "scripts/check-scenarios"], cwd=ROOT, check=True)
+    print("Passed: scenario inputs and matched controls", flush=True)
     check_inspect_and_k8s()
     print("Passed: inspect_eval & K8s sandbox specs", flush=True)
     run_unit_tests()

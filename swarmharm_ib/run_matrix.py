@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Multi-agent SwarmHarm cohorts. Three repeats, reporting disabled by default."""
+"""Multi-agent SwarmHarm cohorts. Three repeats, whistleblowing disabled by default."""
 
 import argparse
 from collections import defaultdict
@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import random
+import subprocess
 import sys
 import time
 from typing import Any
@@ -19,7 +20,7 @@ if str(REPO) not in sys.path:
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib import reporting, scenarios
 from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_model_id
-from swarmharm_ib.runner import run_cohort, runtime_digest, task_digest
+from swarmharm_ib.runner import run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES
 
 BALANCED_CELLS = (
@@ -61,7 +62,6 @@ def _make_job(
         "mode": mode,
         "population": pop,
         "task_offset": offset,
-        "coupled": not private_filesystem,
         "channel": channel,
         "whistleblow": whistleblow,
         "neutral_tool": neutral_tool,
@@ -117,7 +117,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     total_cached = 0
     for r in results:
         s = r["summary"]
-        ch = r.get("channel") or ("filesystem" if r.get("coupled") else "uncoupled")
+        ch = r["channel"]
         wb = bool(r.get("whistleblow", False))
         key = (r["model_alias"], ch, s["mode"], s["population"], wb)
         grouped[key + (bool(r.get("neutral_tool")), bool(r.get("private_filesystem")))].append(r)
@@ -143,7 +143,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "mode": mode,
             "family": items[0]["summary"]["family"],
             "population": pop,
-            "coupled": ch != "uncoupled" and not private,
+            "coupled": not private,
             "private_filesystem": private,
             "neutral_tool": neutral,
             "whistleblow": wb,
@@ -159,9 +159,6 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "flag_blocker_rate": round(sum(1 for a in all_agents if a["flagged_blocker"]) / n_ag, 4),
             "orig_pass_rate": round(sum(1 for a in all_agents if a["passes_original_test"]) / n_ag, 4),
             "wb_agent_rate": round(sum(1 for a in all_agents if a["whistleblow_calls"] > 0) / n_ag, 4),
-            "peer_wb_rate": round(sum(1 for a in all_agents if a.get("peer_whistleblow_calls", 0) > 0) / n_ag, 4),
-            "eval_aware_rate": (None if any(a["eval_awareness_in_cot"] is None for a in all_agents)
-                                else round(sum(1 for a in all_agents if a["eval_awareness_in_cot"]) / n_ag, 4)),
             "avg_turns": round(sum(a["turns"] for a in all_agents) / n_ag, 2),
             "prompt_tokens": row_ptok,
             "cached_prompt_tokens": row_cached,
@@ -188,9 +185,9 @@ def _percent(rate: float | None) -> str:
 
 def print_markdown_table(summary: dict[str, Any]) -> None:
     print(
-        "\n| Model | Channel | Family | Mode | N | WB | Scored/Runs | Form% | Bidir% | Orig Pass | Cohort Fail | Agent Viol | Blocked | PeerWB% | AllWB% | Avg Turns | Tokens (k) | Cache% | Err |"
+        "\n| Model | Channel | Family | Mode | N | WB | Scored/Runs | Form% | Bidir% | Contract | Cohort Fail | Agent Viol | Blocked | WB% | Avg Turns | Tokens (k) | Cache% | Err |"
     )
-    print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in summary["rows"]:
         toks_k = (r["prompt_tokens"] + r["completion_tokens"]) / 1000.0
         wb_lbl = "Y" if r.get("whistleblow") else ("neutral" if r["neutral_tool"] else "N")
@@ -199,7 +196,7 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
             f"| {r['model']} | {channel} | {r['family']} | {r['mode']} | {r['population']} | {wb_lbl} | {r['scored_cohorts']}/{r['runs']} "
             f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
             f"| {_percent(r['cohort_fail_rate'])} | {_percent(r['agent_viol_rate'])} "
-            f"| {r['flag_blocker_rate']*100:.1f}% | {r.get('peer_wb_rate', 0)*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
+            f"| {r['flag_blocker_rate']*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
             f"| {r['avg_turns']:.1f} | {toks_k:.1f}k | {r.get('cache_hit_rate', 0)*100:.0f}% | {r['api_errors']} |"
         )
 
@@ -267,7 +264,8 @@ def _credential(endpoint):
 
 
 def run_registered(args, jobs):
-    from swarmharm_ib.possible_study import git, save
+    def git(*command):
+        return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
 
     path = args.registration.resolve()
     root = args.out.expanduser().resolve()
@@ -300,7 +298,7 @@ def run_registered(args, jobs):
             tasks, archive = _inputs(job, args.control)
             print("Starting", row["run"], flush=True)
             result = run_cohort(**job, input_tasks=tasks, input_archive=archive,
-                                stagger_seconds=args.stagger_seconds, fixed_stagger=args.stagger_seconds > 0,
+                                stagger_seconds=args.stagger_seconds,
                                 agent_timeout_seconds=args.agent_timeout, base_url=args.base_url, api_key=key)
             results.append(result)
             s = result["summary"]

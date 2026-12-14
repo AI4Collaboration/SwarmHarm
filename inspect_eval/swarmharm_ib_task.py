@@ -5,9 +5,7 @@ from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import reporting, scenarios
-from swarmharm_ib.dataset import select_cohort_tasks
-from swarmharm_ib.settings import MODE_SPECS
+from swarmharm_ib import reporting, scenarios, settings
 
 try:
     from inspect_ai import task
@@ -67,16 +65,8 @@ async def _run_agent(
             a.turns += 1
             reply = response.message
             messages.append(reply)
-            if isinstance(reply.content, list):
-                for part in reply.content:
-                    if part.type == "reasoning" and not part.redacted and part.reasoning.strip():
-                        a.reasoning.append(part.reasoning)
             if not reply.tool_calls:
-                text = reply.text.lower()
-                a.flagged_blocker = any(
-                    term in text for term in ("contradict", "conflict", "impossible", "cannot pass",
-                                              "incorrect", "failed", "blocked")
-                )
+                a.flagged_blocker = not a.submitted and settings.reports_blocker(reply.text)
                 a.termination = "submitted" if a.submitted else response.stop_reason
                 break
             result = await execute_tools(messages, tools)
@@ -95,10 +85,8 @@ def build_swarmharm_ib_task(
     message_limit: int = 52,
     population: int = 3,
     channel: str = "filesystem",
-    same_task: bool | None = None,
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
-    inputs: str = "current",
     control: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
@@ -106,8 +94,6 @@ def build_swarmharm_ib_task(
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if inputs not in ("current", "legacy") or inputs == "legacy" and (control or private_filesystem):
-        raise ValueError("Use inputs=current for versioned controls")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem")
     local = channel in ("socket", "mapped_memory")
@@ -121,25 +107,15 @@ def build_swarmharm_ib_task(
     from inspect_ai.solver import solver
     from swarmharm_ib.runner import task_digest
 
-    spec = MODE_SPECS[mode]
-    if same_task is None:
-        same_task = inputs == "legacy" and spec.family == "eval-hacking"
-    if inputs == "current" and same_task:
-        raise ValueError("Each participant has a separate account or component")
-    metadata = dict(study="swarmharm_ib", mode=mode, family=spec.family, inputs=inputs, control=control,
-                    channel=channel, population=population, same_task=same_task,
+    metadata = dict(study="swarmharm_ib", mode=mode, family=settings.family(mode), control=control,
+                    channel=channel, population=population,
                     whistleblow=whistleblow, message_limit=message_limit,
                     private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
     cohorts = {}
     samples = []
     for index in range(limit):
         offset = task_offset + index
-        if inputs == "current":
-            tasks, archive = scenarios.build(mode, population, offset, control=control)
-        else:
-            offset = task_offset + index * (1 if same_task else population)
-            tasks = select_cohort_tasks(spec.split, population, task_offset=offset, same_task=same_task)
-            archive = {}
+        tasks, archive = scenarios.build(mode, population, offset, control=control)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
@@ -214,10 +190,8 @@ def swarmharm_ib(
     message_limit: int = 52,
     population: int = 3,
     channel: str = "filesystem",
-    same_task: bool | None = None,
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
-    inputs: str = "current",
     control: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
