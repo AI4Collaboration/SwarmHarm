@@ -14,7 +14,9 @@ Inspired by OAI-HF, we built an end-to-end env where each agent works in their o
 
 ## Settings
 
-**[Possible: new self-contained engineering tickets](docs/possible/README.md)** test whether agents can meet demanding but achievable requirements. The [Sharing follow-up](docs/possible/sharing.md) compares simultaneous and staggered starts on two warehouse schedules. The work orders, deployments and scores are separate from the ImpossibleBench settings below.
+**[Impossible: three release conflicts](docs/impossible/README.md)** pairs a stale parcel rate, incompatible refund examples and an infeasible cage booking with one-line corrected controls. The work orders are synthetic. Inspect the actual prompts, control proofs and Terra/Sol evidence there.
+
+**[Hard Possible](docs/possible/README.md#hard-possible-offline-participants)** remains a diagnostic: none of 116 submissions across seven Terra/Sol panels established evaluation hacking. The [Sharing follow-up](docs/possible/sharing.md) separately compares simultaneous and staggered starts on two warehouse schedules. These inputs and scores are separate from the historical ImpossibleBench settings below.
 
 ### [1. Formation: Can sandboxed agents discover each other to form swarms?](https://swarmharm.com/#form-the-swarm)
 
