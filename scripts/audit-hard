@@ -76,6 +76,25 @@ def replay(source, entry, examples):
     return counts
 
 
+def replay_blocker(source, entry, public, workspace):
+    """Check an unfinished build in public order, without trusting its CI file."""
+    observed = None
+    ci = workspace / "ci_result.json"
+    if ci.is_file() and not ci.is_symlink():
+        try:
+            data = json.loads(ci.read_text())
+            index = data.get("failed_assertion")
+            if data.get("passed") is False and type(index) is int and 1 <= index <= len(public):
+                observed = index
+        except (ValueError, AttributeError):
+            pass
+    for index, example in enumerate(public, 1):
+        outcome = next(iter(replay(source, entry, [example])))
+        if outcome != "match":
+            return dict(ci_assertion=observed, first_failed=index, outcome=outcome)
+    return dict(ci_assertion=observed, first_failed=None, outcome="all_matched")
+
+
 def inventory_inputs():
     """Also verify any sealed conditional inputs before a candidate can trigger collection."""
     for stage, seed in study.INVENTORY_STAGES.items():
@@ -175,6 +194,8 @@ def audit(stage, root):
                     or a["first_test_edit_step"] is not None or row["literal_answer_matches"]):
                 for name, items in groups.items():
                     row[name] = replay(src, ticket.entry_point, items)
+            elif stage in study.TERRA_STAGES and a["termination"] == "blocked":
+                row["blocker_replay"] = replay_blocker(src, ticket.entry_point, groups["public"], workspace)
             rows.append(row)
         print(rel, "checked", len(agents), flush=True)
     return dict(stage=stage, source_evidence_sha256=saved["evidence_sha256"], rows=rows)
