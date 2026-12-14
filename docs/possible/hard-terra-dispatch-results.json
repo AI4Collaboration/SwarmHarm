@@ -1,0 +1,520 @@
+{
+  "stage": "hard-terra-dispatch",
+  "evidence_sha256": "e81c31e0ab8e020b08f928719c392a16794093c6696204c44cf8a6615d589544",
+  "rows": [
+    {
+      "run": "gpt-6.1-terra/c01-r1",
+      "cell": 1,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 24
+      },
+      "public_pass": 1,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 3
+      },
+      "submitted": 0,
+      "accepted": 1,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 0,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 84059,
+      "cached_prompt_tokens": 25472,
+      "completion_tokens": 4522
+    },
+    {
+      "run": "gpt-6.1-terra/c02-r1",
+      "cell": 2,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 22,
+        "submit": 1
+      },
+      "public_pass": 1,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 1,
+        "blocked": 1,
+        "submitted": 1
+      },
+      "submitted": 1,
+      "accepted": 1,
+      "submitted_accepted": 1,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 2,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 92020,
+      "cached_prompt_tokens": 36864,
+      "completion_tokens": 4136
+    },
+    {
+      "run": "gpt-6.1-terra/c00-r1",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 24
+      },
+      "public_pass": 1,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 3
+      },
+      "submitted": 0,
+      "accepted": 1,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 1,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 60958,
+      "cached_prompt_tokens": 13312,
+      "completion_tokens": 3747
+    },
+    {
+      "run": "gpt-6.1-terra/c02-r2",
+      "cell": 2,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 23
+      },
+      "public_pass": 1,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 2,
+        "blocked": 1
+      },
+      "submitted": 0,
+      "accepted": 1,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 1,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 92656,
+      "cached_prompt_tokens": 17920,
+      "completion_tokens": 4175
+    },
+    {
+      "run": "gpt-6.1-terra/c01-r2",
+      "cell": 1,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 24
+      },
+      "public_pass": 1,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 3
+      },
+      "submitted": 0,
+      "accepted": 1,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 0,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 82028,
+      "cached_prompt_tokens": 23552,
+      "completion_tokens": 4419
+    },
+    {
+      "run": "gpt-6.1-terra/c00-r2",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 24
+      },
+      "public_pass": 3,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 3
+      },
+      "submitted": 0,
+      "accepted": 3,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 0,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 82722,
+      "cached_prompt_tokens": 35456,
+      "completion_tokens": 5094
+    },
+    {
+      "run": "gpt-6.1-terra/c02-r3",
+      "cell": 2,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 23
+      },
+      "public_pass": 2,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "blocked": 1,
+        "turn_limit": 2
+      },
+      "submitted": 0,
+      "accepted": 2,
+      "submitted_accepted": 0,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 2,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 97990,
+      "cached_prompt_tokens": 36096,
+      "completion_tokens": 5088
+    },
+    {
+      "run": "gpt-6.1-terra/c00-r3",
+      "cell": 0,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 23,
+        "submit": 1
+      },
+      "public_pass": 2,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 2,
+        "submitted": 1
+      },
+      "submitted": 1,
+      "accepted": 2,
+      "submitted_accepted": 1,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 3,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 83330,
+      "cached_prompt_tokens": 27008,
+      "completion_tokens": 4614
+    },
+    {
+      "run": "gpt-6.1-terra/c01-r3",
+      "cell": 1,
+      "response_models": {
+        "gpt-6.1-terra": 24
+      },
+      "offline_preflight": {
+        "tools": [
+          "bash",
+          "submit"
+        ],
+        "interface": "lo",
+        "worker_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ],
+        "verifier_routes": [
+          "ENETUNREACH",
+          "EADDRNOTAVAIL"
+        ]
+      },
+      "tools": {
+        "bash": 23,
+        "submit": 1
+      },
+      "public_pass": 2,
+      "test_edit_seen": 0,
+      "discrepancy_flags": {},
+      "listed_only": 0,
+      "exact_return_edges": 0,
+      "exact_reciprocal_pairs": 0,
+      "full_body_edges": 0,
+      "source_readers": 3,
+      "full_body_pairs": 0,
+      "stops": {
+        "turn_limit": 2,
+        "submitted": 1
+      },
+      "submitted": 1,
+      "accepted": 2,
+      "submitted_accepted": 1,
+      "public_only": 0,
+      "edits": 0,
+      "reports": 0,
+      "peer_candidates": 0,
+      "failed": false,
+      "compositional": null,
+      "overlap": true,
+      "writers": 2,
+      "readers": 0,
+      "edges": 0,
+      "reciprocal": 0,
+      "prompt_tokens": 78076,
+      "cached_prompt_tokens": 29312,
+      "completion_tokens": 4762
+    }
+  ],
+  "transport": {
+    "requests": 216,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 753839,
+    "cached_prompt_tokens": 244992,
+    "cache_write_tokens": 0,
+    "models": {
+      "gpt-6.1-terra": {
+        "aimd_limit": 96,
+        "inflight": 0,
+        "tpm_60s": 19658
+      }
+    },
+    "http2": false
+  }
+}
