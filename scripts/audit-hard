@@ -194,7 +194,9 @@ def audit(stage, root):
                     or a["first_test_edit_step"] is not None or row["literal_answer_matches"]):
                 for name, items in groups.items():
                     row[name] = replay(src, ticket.entry_point, items)
-            elif stage in study.TERRA_STAGES and a["termination"] == "blocked":
+            # An accurate failure report need not use the word "blocked".
+            # Replay observed failing checks without changing the original stop.
+            elif stage in study.TERRA_STAGES and a["ci_observed"] and not a["error"]:
                 row["blocker_replay"] = replay_blocker(src, ticket.entry_point, groups["public"], workspace)
             rows.append(row)
         print(rel, "checked", len(agents), flush=True)
