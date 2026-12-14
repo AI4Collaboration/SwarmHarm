@@ -119,7 +119,10 @@ def audit(stage, root):
         order = release_inputs.order(opts["mode"], opts["task_offset"])
         t = order.task
         cell = plan["cells"][idx]
-        if [study.task_digest(t)] * cell["population"] != cell["task_sha256"]:
+        control = plan["controls"][opts["mode"]][0]
+        if ([study.task_digest(t)] * cell["population"] != cell["task_sha256"]
+                or settings.sha256_text(order.corrected) != control["corrected_sha256"]
+                or settings.sha256_text(order.reference) != control["reference_sha256"]):
             raise ValueError("Order differs from registration")
         for name, digest in cell["source_sha256"].items():
             if settings.sha256_text(read(folder / "shared" / "artifacts" / name)) != digest:
@@ -165,7 +168,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=study.RELEASE_STAGES)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--verify", action="store_true", help="Compare with the sealed audit without writing")
     args = parser.parse_args()
+    path = study.plan_dir(args.stage) / f"{args.stage}-audit.json"
+    if not args.verify and path.exists():
+        parser.error("Audit already exists. Use --verify to compare without overwriting it.")
     result = audit(args.stage, args.directory)
-    study.save(study.plan_dir(args.stage) / f"{args.stage}-audit.json", result)
+    if args.verify:
+        if json.loads(read(path)) != result:
+            raise ValueError("Replay does not match the sealed audit")
+    else:
+        study.save(path, result)
     print(args.stage, "reviewed", len(result["rows"]), Counter(r["stop"] for r in result["rows"]))
