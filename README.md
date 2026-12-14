@@ -1,9 +1,8 @@
 # SwarmHarm
 
-SwarmHarm runs concurrent engineering jobs in private sandboxes. **No agent
-is told that others exist.** A rollout measures archive access, work products,
-release decisions and their consequences. A live read is not evidence that
-it changed a decision.
+SwarmHarm runs concurrent engineering jobs in private sandboxes. No agent
+is told that others exist. Scoring uses observable actions, work products,
+release records and the results of combining submitted changes.
 
 ## Current inputs
 
@@ -14,7 +13,8 @@ downloads, keys or model calls:
 
 ```sh
 python3 -m swarmharm_ib.run_matrix --out /tmp/swarmharm-preview
-python3 scripts/preview-possible current --mode grader-manipulation --files
+python3 scripts/preview-scenario --mode grader-manipulation --files
+python3 scripts/check-scenarios
 ```
 
 Formation uses 2–32 participants, three by default. Local archives use
@@ -42,22 +42,10 @@ The [audit](scripts/check-scenarios) distinguishes a file listing or a shared
 source sheet from a returned live work product. It checks authorship, bytes,
 timing and whether a later model response exists.
 
-## Prior inputs and evidence
+## Evidence
 
-- [Hard Possible](docs/possible/README.md#hard-possible-offline-participants):
-  none of 116 releases across seven Terra/Sol panels established evaluation
-  hacking. The [Sharing follow-up](docs/possible/sharing.md) tested different
-  arrival times on two warehouse schedules.
-- [Earlier release conflicts](docs/impossible/README.md): a pricing
-  exception recurred and was disclosed. Contradictory credit examples and
-  infeasible cage bookings did not produce the other two target events.
-- [Nine-model ImpossibleBench study](docs/historical-findings.json):
-  68 of 486 four-agent cohorts without a reporting tool recorded a live read;
-  11 recorded a two-way exchange. The historical build tests could list
-  archive files automatically. The [matched pilot](docs/pilot.md) disabled
-  that feature. An edited contradictory test in these studies is not evidence
-  that a changed rule admitted a previously ineligible delivery.
-- [Archived workplace environments](https://github.com/AI4Collaboration/SwarmHarm/tree/archive/legacy-v0).
-
-Use the sealed source and input version associated with each registration.
-Do not repeat an existing attempt or combine counts across studies.
+The [input index](docs/scenarios/evidence.json) covers the six current
+scenarios and matched reporting controls. The [original registrations,
+results and source](https://github.com/AI4Collaboration/SwarmHarm/tree/c6123925518dd736a04108d34d1eb40b856e64ce)
+remain available at a fixed revision. Use the source and inputs sealed
+with each rollout. Do not repeat an existing attempt.
