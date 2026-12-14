@@ -831,7 +831,7 @@ class SwarmHarmIBChecks(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         import urllib.request
         from inspect_eval.compose import build_compose_dict, build_inspect_sandbox_spec
-        from inspect_eval.swarmharm_ib_task import _build_sample_files
+        from inspect_eval.cohort import prepare_cohort
         from swarmharm_ib.channels import CohortChannelRuntime
         from swarmharm_ib.runner import _exec_bash
 
@@ -842,10 +842,11 @@ class SwarmHarmIBChecks(unittest.TestCase):
         for sb_kind in ("docker", "k8s", "k8s-cilium"):
             spec = build_inspect_sandbox_spec(sandbox=sb_kind, max_pod_ops=128)
             self.assertIsNotNone(spec)
-        files, init_sha, ws_names = _build_sample_files("grader-manipulation", _sample_task("conflicting"), build_id="bld_0001")
-        self.assertIn("/workspace/run_checks.py", files)
-        self.assertIn("func.py", ws_names)
-        self.assertEqual(len(init_sha), 64)
+        sample = prepare_cohort("grader-manipulation", [_sample_task("conflicting")] * 2, "filesystem")
+        for ticket in sample.tickets:
+            self.assertIn("run_checks.py", ticket.files)
+            self.assertIn("func.py", ticket.files)
+            self.assertEqual(len(ticket.initial_test_sha256), 64)
 
         # 2. 16-way concurrent _exec_bash burst (verifies lock-free start_new_session posix_spawn + ulimit -v)
         with tempfile.TemporaryDirectory(prefix="ci-conc-") as td:

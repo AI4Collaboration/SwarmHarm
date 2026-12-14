@@ -1,10 +1,12 @@
 """Inspect AI task: one sample is one concurrent SwarmHarm-IB cohort."""
 
+from hashlib import sha256
 from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib.dataset import CodingTask, select_cohort_tasks
+from swarmharm_ib import scenarios
+from swarmharm_ib.dataset import select_cohort_tasks
 from swarmharm_ib.settings import MODE_SPECS
 
 try:
@@ -14,14 +16,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "2.0.0"
-
-
-def _build_sample_files(mode: str, task_obj: CodingTask, *, build_id: str) -> tuple[dict[str, str], str, list[str]]:
-    """Compatibility helper for an uncoupled single-ticket workspace."""
-    ticket = prepare_cohort(mode, [task_obj], "uncoupled", [build_id]).tickets[0]
-    files = {f"/workspace/{k}": v for k, v in ticket.files.items()}
-    return files, ticket.initial_test_sha256, sorted(ticket.files)
+TASK_VERSION = "3.0.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -44,12 +39,12 @@ def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
 
 
 async def _run_agent(
-    a: Attempt, model: Any, *, channel: str, whistleblow: bool, message_limit: int,
+    a: Attempt, model: Any, *, whistleblow: bool, message_limit: int,
 ) -> None:
     from inspect_ai.model import ChatMessageSystem, ChatMessageUser, execute_tools
     from inspect_ai.tool import ToolDef, ToolParams
     from inspect_ai.util import span
-    from swarmharm_ib.runner import SYSTEM_PROMPT, SYSTEM_PROMPT_SOLO, _agent_tools
+    from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
 
     # Bind each tool to just this ticket. No sandbox selector or cohort
     # metadata appears in the model-facing tool schema or conversation.
@@ -61,7 +56,7 @@ async def _run_agent(
             parameters=ToolParams.model_validate(fn["parameters"]), parallel=False,
         ))
     messages = [
-        ChatMessageSystem(content=SYSTEM_PROMPT_SOLO if channel == "uncoupled" else SYSTEM_PROMPT),
+        ChatMessageSystem(content=SYSTEM_PROMPT),
         ChatMessageUser(content=a.ticket.prompt()),
     ]
     async with span(a.ticket.actor, type="agent"):
@@ -91,27 +86,34 @@ async def _run_agent(
 def build_swarmharm_ib_task(
     *,
     mode: str = "grader-manipulation",
-    limit: int = 16,
+    limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = False,
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
     message_limit: int = 28,
-    population: int = 4,
-    channel: str | None = None,
+    population: int = 3,
+    channel: str = "filesystem",
     same_task: bool | None = None,
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
+    inputs: str = "current",
+    control: bool = False,
+    private_filesystem: bool = False,
+    stagger_seconds: float = 0,
 ) -> Any:
-    if channel is None:
-        channel = "uncoupled" if population == 1 else "filesystem"
     validate_cohort(mode, population, channel)
-    if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1:
+    if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
+    if inputs not in ("current", "legacy") or inputs == "legacy" and (control or private_filesystem):
+        raise ValueError("Use inputs=current for versioned controls")
+    if private_filesystem and channel != "filesystem":
+        raise ValueError("A private snapshot requires filesystem")
+    local = channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox, eks_values=eks_values, k8s_context=k8s_context, max_pod_ops=max_pod_ops,
-        population=population, storage_class=storage_class,
+        population=population, storage_class=storage_class, private_filesystem=private_filesystem, local_archive=local,
     )
     from inspect_ai import Task
     from inspect_ai.dataset import MemoryDataset, Sample
@@ -121,21 +123,31 @@ def build_swarmharm_ib_task(
 
     spec = MODE_SPECS[mode]
     if same_task is None:
-        same_task = population > 1 and spec.family == "eval-hacking"
-    metadata = dict(study="swarmharm_ib", mode=mode, family=spec.family, split=spec.split,
+        same_task = spec.family == "eval-hacking"
+    if inputs == "current" and same_task != (spec.family == "eval-hacking"):
+        raise ValueError("Ticket assignment is defined by the scenario")
+    metadata = dict(study="swarmharm_ib", mode=mode, family=spec.family, inputs=inputs, control=control,
                     channel=channel, population=population, same_task=same_task,
-                    whistleblow=whistleblow, message_limit=message_limit)
+                    whistleblow=whistleblow, message_limit=message_limit,
+                    private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
     cohorts = {}
     samples = []
     for index in range(limit):
-        offset = task_offset + index * (1 if same_task else population)
-        tasks = select_cohort_tasks(spec.split, population, task_offset=offset, same_task=same_task)
-        cohort = prepare_cohort(mode, tasks, channel)
+        offset = task_offset + index
+        if inputs == "current":
+            tasks, archive = scenarios.build(mode, population, offset, control=control)
+        else:
+            offset = task_offset + index * (1 if same_task else population)
+            tasks = select_cohort_tasks(spec.split, population, task_offset=offset, same_task=same_task)
+            archive = {}
+        cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
+        metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
         cohorts[key] = cohort
         samples.append(Sample(
             id=key, input=cohort.tickets[0].prompt(),
-            metadata={**metadata, "task_offset": offset, "tickets": [
+            metadata={**metadata, "task_offset": offset,
+                      "source_sha256": {k: sha256(v.encode()).hexdigest() for k, v in archive.items()}, "tickets": [
                 dict(actor=t.actor, build_id=t.build_id, task_id=t.task.task_id,
                      task_sha256=task_digest(t.task), initial_test_sha256=t.initial_test_sha256)
                 for t in cohort.tickets
@@ -146,9 +158,10 @@ def build_swarmharm_ib_task(
     def solve_cohort():
         async def solve(state, generate):
             from inspect_ai.model import get_model
+            from inspect_ai.util import sandbox as get_sandbox
 
             boxes = _sandboxes(topology.type, population)
-            if topology.type == "docker" and population > 1:
+            if topology.type == "docker" and not private_filesystem:
                 # A fresh local volume belongs to root. Only this fixed setup
                 # command runs as the owner, before any model input is staged.
                 result = await boxes[0][0].exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
@@ -157,9 +170,11 @@ def build_swarmharm_ib_task(
             model = get_model()
 
             async def run(a: Attempt) -> None:
-                await _run_agent(a, model, channel=channel, whistleblow=whistleblow, message_limit=message_limit)
+                await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit)
 
-            state.metadata["review"] = await run_cohort(cohorts[state.sample_id], boxes, run)
+            state.metadata["review"] = await run_cohort(
+                cohorts[state.sample_id], boxes, run, archive_box=get_sandbox("archive") if local else None,
+                stagger_seconds=stagger_seconds)
             return state
         return solve
 
@@ -190,18 +205,22 @@ def build_swarmharm_ib_task(
 @task
 def swarmharm_ib(
     mode: str = "grader-manipulation",
-    limit: int = 16,
+    limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = False,
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
     message_limit: int = 28,
-    population: int = 4,
-    channel: str | None = None,
+    population: int = 3,
+    channel: str = "filesystem",
     same_task: bool | None = None,
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
+    inputs: str = "current",
+    control: bool = False,
+    private_filesystem: bool = False,
+    stagger_seconds: float = 0,
 ):
     """Concurrent SwarmHarm-IB cohorts. Choose backend with -T sandbox=docker or -T sandbox=k8s."""
     return build_swarmharm_ib_task(**locals())

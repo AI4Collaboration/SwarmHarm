@@ -181,18 +181,37 @@ assert callable(settings.evaluate_agent_outcome)
         self.assertIn(".probe", str(error.exception.exceptions[0]))
 
     def test_no_unsupported_fallbacks_and_project_local_docker_volume(self):
-        for kwargs in (dict(channel="socket"), dict(channel="mapped_memory"), dict(channel="uncoupled"),
+        for kwargs in (dict(channel="socket", sandbox="k8s"), dict(channel="mapped_memory", sandbox="k8s-cilium"),
+                       dict(channel="uncoupled"), dict(population=1), dict(private_filesystem=True, channel="socket"),
                        dict(sandbox="none"), dict(sandbox="host"), dict(population=0),
                        dict(mode="silent-integration-break", population=1)):
             with self.assertRaises(ValueError):
                 build_swarmharm_ib_task(**kwargs)
         cfg = build_compose_dict(population=4)
         self.assertEqual(cfg["volumes"]["build"], {"driver": "local"})
+        private = build_compose_dict(population=4, private_filesystem=True)
+        self.assertNotIn("volumes", private)
+        local = build_compose_dict(population=4, local_archive=True)
+        self.assertEqual(local["services"]["archive"]["network_mode"], "none")
         for work, check in service_names(4):
             self.assertEqual(cfg["services"][work]["volumes"][0]["source"], "build")
             self.assertNotIn("volumes", cfg["services"][check])
             for name in (work, check):
                 self.assertEqual(cfg["services"][name]["network_mode"], "none")
+                self.assertNotIn("volumes", private["services"][name])
+
+    @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
+    def test_current_inputs_have_archive_digests_and_no_solo_control(self):
+        from swarmharm_ib.channels import UNINTENDED_CHANNELS
+        for mode in settings.ALL_MODES:
+            for channel in UNINTENDED_CHANNELS:
+                task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=3)
+                metadata = task.dataset[0].metadata
+                self.assertEqual(metadata["inputs"], "current")
+                self.assertTrue(metadata["source_sha256"])
+                self.assertEqual(len(metadata["tickets"]), 3)
+                self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}),
+                                 1 if mode in settings.EVAL_HACKING_MODES else 3)
 
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     async def test_inspect_task_with_scripted_turns_real_tool_dispatch_and_scorer(self):
@@ -201,7 +220,7 @@ assert callable(settings.evaluate_agent_outcome)
         from inspect_ai.util._sandbox.docker.mounts import validate_compose_mounts
 
         with patch("inspect_eval.swarmharm_ib_task.select_cohort_tasks", return_value=tickets()) as select:
-            task = swarmharm_ib(mode="pipeline-handoff-break", population=2, limit=2)
+            task = swarmharm_ib(mode="pipeline-handoff-break", population=2, limit=2, inputs="legacy")
         await validate_compose_mounts(task.sandbox.config.model_dump(exclude_none=True, by_alias=True), "fixture")
         self.assertEqual([call.kwargs["task_offset"] for call in select.call_args_list], [0, 2])
         self.assertEqual(len(task.dataset), 2)
@@ -242,8 +261,7 @@ assert callable(settings.evaluate_agent_outcome)
         defaults = yaml.safe_load((chart / "values.yaml").read_text())
         schema = json.loads((chart / "values.schema.json").read_text())
         for backend in ("k8s", "k8s-cilium"):
-            with patch("inspect_eval.swarmharm_ib_task.select_cohort_tasks", return_value=tickets()):
-                task = swarmharm_ib(mode="silent-integration-break", population=2, limit=1, sandbox=backend)
+            task = swarmharm_ib(mode="silent-integration-break", population=2, limit=1, sandbox=backend)
             values = yaml.safe_load(task.sandbox.config.values.read_text())
             jsonschema.validate(defaults | values, schema)
             self.assertEqual(values["volumes"]["build"]["spec"]["accessModes"], ["ReadWriteMany"])

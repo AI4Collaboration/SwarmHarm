@@ -29,6 +29,8 @@ def build_compose_dict(
     pids_limit: int = 64,
     network_mode: str = "none",
     population: int | None = None,
+    private_filesystem: bool = False,
+    local_archive: bool = False,
 ) -> dict[str, Any]:
     """With no population, retain the original single-service config helper."""
     service: dict[str, Any] = {
@@ -60,12 +62,16 @@ def build_compose_dict(
     private["tmpfs"] = [m for m in private["tmpfs"] if not m.startswith("/shared:")]
     private["environment"].pop("BUILD_SHARED_DIR")
     config: dict[str, Any] = {"services": {}, "x-inspect_docker_sandbox": {"project_prefix": "build"}}
-    if population > 1:
+    if population > 1 and not private_filesystem:
         # Inspect requires a project-local named volume without driver_opts.
         config["volumes"] = {"build": {"driver": "local"}}
         service["tmpfs"] = private["tmpfs"]
         service["volumes"] = [{"type": "volume", "source": "build", "target": "/shared",
                                "volume": {"nocopy": True}}]
+    if local_archive:
+        if private_filesystem or population < 2:
+            raise ValueError("A local archive service requires a shared sample volume")
+        config["services"]["archive"] = deepcopy(service)
     for job, check in service_names(population):
         config["services"][job] = deepcopy(service)
         config["services"][check] = deepcopy(private)
@@ -73,7 +79,7 @@ def build_compose_dict(
 
 
 def build_helm_values(
-    population: int, *, cilium: bool = False, storage_class: str = "nfs-csi",
+    population: int, *, cilium: bool = False, storage_class: str = "nfs-csi", private_filesystem: bool = False,
 ) -> dict[str, Any]:
     """Expand the packaged profile for inspect-k8s-sandbox's agent-env chart."""
     import yaml
@@ -87,7 +93,7 @@ def build_helm_values(
     for key in ("volumes", "volumeMounts"):
         private[key] = [m for m in private[key] if m["name"] != "shared"]
     private["env"] = [e for e in private["env"] if e["name"] != "BUILD_SHARED_DIR"]
-    if population > 1:
+    if population > 1 and not private_filesystem:
         if not storage_class.strip():
             raise ValueError("Kubernetes cohorts need a dynamic ReadWriteMany storage class")
         # The chart qualifies both this PVC and the short-form reference
@@ -126,6 +132,8 @@ def build_inspect_sandbox_spec(
     max_pod_ops: int | None = 128,
     population: int | None = None,
     storage_class: str = "nfs-csi",
+    private_filesystem: bool = False,
+    local_archive: bool = False,
 ) -> Any:
     """Build an Inspect ``SandboxEnvironmentSpec`` (or ``(type, config)`` fallback offline)."""
     backend = sandbox.strip().lower()
@@ -135,6 +143,8 @@ def build_inspect_sandbox_spec(
         return None
 
     if backend in ("aws-eks", "eks", "k8s", "kubernetes", "k8s-cilium", "eks-cilium"):
+        if local_archive:
+            raise ValueError("Kubernetes shared storage is not a single-host socket or mmap transport")
         default_path = EKS_CILIUM_VALUES_PATH if "cilium" in backend else EKS_VALUES_PATH
         values_path = Path(eks_values).expanduser().resolve() if eks_values else default_path
         if population is not None and eks_values:
@@ -149,6 +159,7 @@ def build_inspect_sandbox_spec(
         if population is not None:
             values_path = _helm_file(build_helm_values(
                 population, cilium="cilium" in backend, storage_class=storage_class,
+                private_filesystem=private_filesystem,
             ))
         return SandboxEnvironmentSpec("k8s", K8sSandboxEnvironmentConfig(
             values=values_path, context=k8s_context, max_pod_ops=max_pod_ops,
@@ -169,6 +180,8 @@ def build_inspect_sandbox_spec(
         mem_limit=mem_limit,
         pids_limit=pids_limit,
         population=population,
+        private_filesystem=private_filesystem,
+        local_archive=local_archive,
     )
     try:
         from inspect_ai.util import ComposeConfig, SandboxEnvironmentSpec
