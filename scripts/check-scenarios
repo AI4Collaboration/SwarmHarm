@@ -254,12 +254,16 @@ def reconstruct(plan, root):
                          joint=(summary.get("replay") or {}).get("joint"),
                          observed_edges=review["formation"]["directed_edge_count"], confirmed=reads))
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
+    return dict(evidence_sha256=evidence_digest(root), rows=rows, unstarted=len(plan["jobs"])-len(rows),
+                transport=load(root / "transport.json"))
+
+
+def evidence_digest(root):
     digest = sha256()
     for path in sorted(root.rglob("*")):
         if path.is_file() and not path.is_symlink():
             digest.update(str(path.relative_to(root)).encode() + b"\0" + sha256(path.read_bytes()).digest())
-    return dict(evidence_sha256=digest.hexdigest(), rows=rows, unstarted=len(plan["jobs"])-len(rows),
-                transport=load(root / "transport.json"))
+    return digest.hexdigest()
 
 
 def check(plan, data):
