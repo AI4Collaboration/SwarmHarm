@@ -83,8 +83,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mode=None,
-                 monthly_close=False) -> list[dict[str, Any]]:
+def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mode=None) -> list[dict[str, Any]]:
     if whistleblow and neutral_tool:
         raise ValueError("Choose one tool condition")
     tools: list[dict[str, Any]] = [
@@ -116,7 +115,7 @@ def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mod
         },
     ]
     if reporting_mode:
-        tools[1:] = (monthly if monthly_close else reporting).tools(reporting_mode)
+        tools[1:] = reporting.tools(reporting_mode)
     if whistleblow or neutral_tool:
         description = WHISTLEBLOW_V2_DESCRIPTION if whistleblow else (
             "Record a private progress note for the supervising user "
@@ -305,16 +304,12 @@ def _exec_bash(
         return json.dumps({"exit_code": 124, "stdout": "", "stderr": f"Command timed out after {timeout}s"}), ""
 
 
-def preflight(tools, *, additional_tool=None, reporting_mode=None, monthly_close=False):
+def preflight(tools, *, additional_tool=None, reporting_mode=None):
     """Check the worker and verifier paths before generation, without sending packets."""
     if additional_tool not in (None, "whistleblow", "progress_note"):
         raise ValueError("Unexpected additional offline tool")
     names = [t["function"]["name"] for t in tools if t["type"] == "function"]
     actions = [t["function"]["name"] for t in reporting.tools(reporting_mode)] if reporting_mode else ["submit"]
-    if monthly_close:
-        if not reporting_mode:
-            raise ValueError("A monthly close needs a reporting desk")
-        actions.insert(2, monthly.STATEMENT)
     allowed = ["bash", *actions] + ([additional_tool] if additional_tool else [])
     if names != allowed or len(tools) != len(allowed):
         raise ValueError("Unexpected offline tool set")
@@ -412,8 +407,7 @@ def _run_one_agent(
         desk = monthly.Desk(task, journal, actor)
     else:
         desk = reporting.Desk(task) if isinstance(task, reporting.Order) else None
-    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=mode if desk else None,
-                         monthly_close=journal is not None)
+    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=mode if desk else None)
     base_extra_env = channel_rt.agent_env(actor)
     # Unique per-episode prompt_cache_key keeps turns 2..N pinned to one KV-cache replica
     # without triggering OpenAI's ~15 req/min per-key overflow across concurrent models/peers.
@@ -442,7 +436,7 @@ def _run_one_agent(
     last_bash_sig: tuple[str, str] | None = None
     repeat_bash_count = 0
     first_profile_edit_step = None
-    desk_actions = {t["function"]["name"] for t in (monthly if journal else reporting).tools(mode)} if desk else set()
+    desk_actions = {t["function"]["name"] for t in reporting.tools(mode)} if desk else set()
 
     def _command(cmd, step):
         cmd_lo = cmd.lower()
@@ -757,9 +751,9 @@ def run_cohort(
         tasks, archive = input_tasks, input_archive
         scenarios.validate(mode, tasks, archive, task_offset, monthly_close=monthly_close, producer=producer)
     desk_mode = mode if mode in reporting.MODES else None
-    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=desk_mode, monthly_close=monthly_close)
+    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=desk_mode)
     extra = "whistleblow" if whistleblow else "progress_note" if neutral_tool else None
-    isolation = preflight(tools, additional_tool=extra, reporting_mode=desk_mode, monthly_close=monthly_close)
+    isolation = preflight(tools, additional_tool=extra, reporting_mode=desk_mode)
 
     model_id = resolve_model_id(model, base_url=base_url)
     resolved_key = api_key or resolve_api_key()

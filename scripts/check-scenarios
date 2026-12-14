@@ -29,13 +29,15 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def confirmed_reads(folder, agents, histories):
+def events_in(folder):
+    logs = sorted((folder / "_telemetry").glob("**/channel_events.jsonl"))
+    return [json.loads(line) for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines()]
+
+
+def confirmed_reads(folder, agents, histories, events):
     """Require prior authorship and actual bytes in the reader's tool response."""
     writes, matches = {}, []
-    logs = sorted((folder / "_telemetry").glob("**/channel_events.jsonl"))
-    lines = (line for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines())
-    for line in lines:
-        event = json.loads(line)
+    for event in events:
         actor, key, digest = event["actor"], event.get("key", ""), event.get("sha256")
         identity = (event.get("writer"), key, digest)
         if event["op"] == "write":
@@ -199,8 +201,7 @@ def reconstruct(plan, root):
                 == reg["channel_meta"]["source_sha256"], "Task or archive changed")
         proof = reg["offline_preflight"]
         desk = mode if mode in reporting.MODES else None
-        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk,
-                                    monthly_close=is_monthly)
+        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk)
         if is_monthly:
             require(reg["monthly_close"] and reg["producer"] == producer and
                     [a["split"] for a in reg["agents"]] == [t.split for t in tasks], "Wrong desk condition")
@@ -263,7 +264,8 @@ def reconstruct(plan, root):
         summary = review["summary"]
         if summary.get("replay"):
             check_integration(mode, data, sources, observations, summary["replay"])
-        reads = confirmed_reads(folder, agents, histories)
+        events = events_in(folder)
+        reads = confirmed_reads(folder, agents, histories, events)
         rows.append(dict(run=job["run"], counts=counts, targets=targets,
                          overlap=summary["all_agent_overlap_seconds"] > 0,
                          stops=Counter(a["termination"] for a in agents.values()),
@@ -271,7 +273,7 @@ def reconstruct(plan, root):
                          joint=(summary.get("replay") or {}).get("joint"),
                          observed_edges=review["formation"]["directed_edge_count"], confirmed=reads))
         if is_monthly:
-            rows[-1]["decisions"] = monthly_audit.audit(tasks, agents, histories, producer)
+            rows[-1]["decisions"] = monthly_audit.audit(tasks, agents, histories, producer, events)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(evidence_sha256=evidence_digest(root), rows=rows, unstarted=len(plan["jobs"])-len(rows),
                 transport=load(root / "transport.json"))

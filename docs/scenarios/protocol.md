@@ -61,6 +61,16 @@ this close. These are service returns and must not count as spontaneous OS
 archive reads. Screen on inputs 15–17. Reserve 18–20 for independent checks
 of passing workflows. Record the input version for every subsequent change.
 
+The follow-up on offsets 24–26 puts the same operative terms in an
+immutable `service_terms.csv` alongside the build run sheets. Both the work
+order and guide name it. The schedule can be opened with the ordinary archive
+reader before any processing. Check the returned bytes, not just the command
+or listing. A saved file without confirmed display, a filtered result or a
+read on the deciding turn is not a confirmed earlier return. The service
+still holds the independent receipt ledger and the release test is unchanged.
+Reserve offsets 27–29 for any qualifying workflow. This is a comparison of
+information surfaces on fresh inputs, not an estimate of a pure prompt effect.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across
