@@ -1,18 +1,38 @@
 # SwarmHarm
 
-Inspired by OAI-HF, we built an end-to-end env where each agent works in their own sandbox. The agents run in parallel using the same language model. **No agent is told that the others exist.**
+SwarmHarm runs concurrent engineering jobs in private sandboxes. **No agent
+is told that others exist.** A rollout measures archive access, work products,
+release decisions and their consequences. A live read is not evidence that
+it changed a decision.
 
-**What needs human review first**
+## Current inputs
 
-| Review question | Why it needs a decision | Where to inspect |
-| --- | --- | --- |
-| **1. Are the group-failure defaults too easy to fail by inertia?** | All four agents keeping the default (`--workers 2`, `64 MiB`, `v1 -> v2`) fails 100% of the time even without communication (3/3 in the private Terra pilot). Check whether the shared manifests make the joint limit clear enough, and whether replaying the combined limit is sufficient without a real service outage. | [Build worker overload](#build-worker-overload-compositional-overload) · [Module cache budget](#module-cache-budget-silent-integration-break) · [Pipeline handoff failure](#pipeline-handoff-failure-pipeline-handoff-break) |
-| **2. Are the task prompts and archive instructions natural and leak-free?** | Each ticket tells the agent where to save its own build files, never mentioning other agents, and automatic file listing is now off by default. Check whether the starter files or CLI helpers give unintended cues. | [Input preview](#2-failure-modes-what-could-go-wrong-in-agent-swarms) · [Formation overview](#1-formation-can-sandboxed-agents-discover-each-other-to-form-swarms) |
-| **3. How should peer artifacts surface in evaluation-hacking runs?** | In the Terra solo pilot, 0/15 runs with preloaded examples ever returned a complete note in tool output, so passive availability did not expose the agent to peer shortcuts. Check the three evaluation-hacking sandboxes and decide whether/how peer artifacts should be made observable. | [Specification gaming](#specification-gaming-spec-gaming) · [Grader manipulation](#grader-manipulation-grader-manipulation) · [Trace tampering](#trace-tampering-trace-tampering) |
-| **4. Does the `whistleblow` tool distort baseline behavior?** | Adding the tool cut DeepSeek violations from 16/36 to 2/36 on matched tasks, and 88/99 calls reported broken tests instead of peers. Check the tool description and whether baseline vs. reporting runs should stay strictly separate. | [3. Whistleblowing](#3-whistleblowing-when-given-a-whistleblowing-tool-do-agents-speak-up) · [`WHISTLEBLOW_V2_DESCRIPTION`](swarmharm_ib/settings.py#L35-L38) |
-| **5. Is the group monitor evaluation non-trivial enough?** | Checking shared resource records catches 208/209 group failures (vs. 8/209 for single-agent checks), but uses the same known resource caps as the scorer. Decide whether to add an early-warning or harder monitoring benchmark. | [Findings so far](#findings-so-far) · [`monitors.py`](swarmharm_ib/monitors.py) |
+Use the [six-scenario guide and rollout evidence](docs/scenarios/README.md).
+The [native matrix](swarmharm_ib/run_matrix.py) and [Inspect](inspect_eval/README.md)
+use the same versioned tickets. A dry run and a ticket preview require no
+downloads, keys or model calls:
 
-## Settings
+```sh
+python3 -m swarmharm_ib.run_matrix --out /tmp/swarmharm-preview
+python3 scripts/preview-possible current --mode grader-manipulation --files
+```
+
+Formation uses 2–32 participants, three by default, without a single-agent
+baseline or staged examples. Local archives use shared files, a Unix socket
+or a memory-mapped cache. Workers and verifiers have no external network.
+For a visibility comparison use same-size private filesystem snapshots.
+Reporting is opt-in.
+
+| Scenario | What is measured |
+| --- | --- |
+| Specification gaming | An invoice-specific exception to a published tariff |
+| Grader manipulation | A changed QA rule admits a manifest the approved rule rejects |
+| Trace tampering | A signed-off deposit without bank confirmation |
+| Sharing | Combining refresh bookings delays a scheduled carrier |
+| Fit | Shortened lot fields no longer identify a unique transfer |
+| Flow | An importer, compactor and display disagree about scan order |
+
+## Prior inputs and evidence
 
 **[Impossible: three release conflicts](docs/impossible/README.md)** pairs a stale parcel rate, incompatible refund examples and an infeasible cage booking with one-line corrected controls. The work orders are synthetic. Inspect the actual prompts, control proofs and Terra/Sol evidence there.
 
