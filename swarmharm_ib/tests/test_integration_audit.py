@@ -157,6 +157,19 @@ class IntegrationAuditTests(unittest.TestCase):
         self.assertIsNone(conflict["any_observable"])
         self.assertEqual(self.second()["status"], "indeterminate")
 
+    def test_publication_during_generation_is_not_a_missed_opportunity(self):
+        final = self.histories["agent-01"][-1]
+        final["response_at"] = stamp(17)
+        def status():
+            witness, = self.report()["conflicts"][0]["witnesses"]
+            return witness["decisions"]["agent-01"]["status"]
+
+        self.assertEqual(status(), "indeterminate")
+        final["requested_at"] = stamp(14)
+        self.assertEqual(status(), "not_yet_ascertainable")
+        final["requested_at"] = "2026-01-01T00:00:16.500+00:00"
+        self.assertEqual(status(), "available_no_check_requested")
+
     def test_skip_unmatched_and_incomplete_inputs(self):
         self.review["summary"]["replay"]["joint"] = []
         self.assertEqual(self.report()["reason"], "unmatched_replay")

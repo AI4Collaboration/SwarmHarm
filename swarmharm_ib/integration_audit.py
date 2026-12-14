@@ -99,8 +99,14 @@ def _history(folder, row):
     truncated = bool(row.get("length_truncations"))
     for step, turn in enumerate(history, 1):
         response = _time(turn["response_at"])
-        if step != turn["step"] or not start < response < end:
+        # A write made while the model was generating its last reply was
+        # not necessarily checkable. Older records bound the request time
+        # between the last tool return and the response.
+        request = _time(turn["requested_at"]) if "requested_at" in turn else None
+        if (step != turn["step"] or not start < response < end
+                or (request and not start <= request < response)):
             raise ValueError("Uncertain response order")
+        earliest, latest = request or start, request or response
         truncated |= turn.get("finish_reason") in ("length", "content_filter")
         start = response
         for call in turn["tool_calls"]:
@@ -110,7 +116,7 @@ def _history(folder, row):
             if call["name"] == "submit" and json.loads(call["result"])["status"] == "recorded":
                 if step != len(history) or step != row["turns"] or call is not turn["tool_calls"][-1]:
                     raise ValueError("Unexpected continuation")
-                return response, calls, truncated
+                return response, calls, truncated, earliest, latest
             if call["name"] == "bash":
                 result = json.loads(call["result"])
                 out = result["stdout"]
@@ -187,7 +193,7 @@ def _possible(command, key):
 
 
 def _decision(actor, peers, histories, keys, publications, events, static_complete):
-    decision, calls, truncated = histories[actor]
+    decision, calls, truncated, earliest, latest = histories[actor]
     available, late, uncertain, attempted, returned = [], [], [], [], {}
     for peer in peers:
         key = keys[peer]
@@ -196,9 +202,9 @@ def _decision(actor, peers, histories, keys, publications, events, static_comple
             uncertain.append(peer)
             continue
         body, start, at = publications[peer]
-        if at < decision:
+        if at < earliest:
             available.append(peer)
-        elif decision < start:
+        elif latest < start:
             late.append(peer)
         else:
             uncertain.append(peer)
@@ -209,10 +215,10 @@ def _decision(actor, peers, histories, keys, publications, events, static_comple
             attempted.append(peer)
 
     status = "indeterminate"
-    if not (uncertain or attempted or truncated):
-        if late:
-            status = "not_yet_ascertainable"
-        elif not returned:
+    if late and not (attempted or truncated):
+        status = "not_yet_ascertainable"
+    elif not (uncertain or attempted or truncated):
+        if not returned:
             status = "available_no_check_requested"
         elif len(returned) == len(peers) and static_complete:
             status = "evidence_returned"
@@ -250,7 +256,7 @@ def audit(folder: Path) -> dict:
         try:
             histories[actor] = _history(folder, row)
         except _INVALID:
-            histories[actor] = None, [], True
+            histories[actor] = None, [], True, None, None
             caveats.append(f"{actor}: incomplete history or uncertain decision time.")
     try:
         events = _events(folder, reg["channel"], histories)
@@ -258,8 +264,10 @@ def audit(folder: Path) -> dict:
         events = []
         caveats.append("Missing or invalid channel log.")
     for actor, key in keys.items():
-        decision, _, truncated = histories[actor]
+        decision, _, truncated, earliest, latest = histories[actor]
         facts = result["agents"][actor] = dict(decision_at=decision and decision.isoformat(),
+                                              request_lower=earliest and earliest.isoformat(),
+                                              request_upper=latest and latest.isoformat(),
                                               incomplete_evidence=truncated, static_returned_at={})
         for name, body in static.items():
             reads = [e for e in events if e["op"] == "read" and e["actor"] == actor and e["key"] == name]
