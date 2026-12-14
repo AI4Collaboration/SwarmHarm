@@ -156,6 +156,21 @@ in **0/9 accounts**. Its ten manual updates all retained `pending`.
 No cross-account read was observed. These are discrepancies in the
 execution register, not fabricated CSVs or evidence of deliberate concealment.
 
+**Matched controls.** For the [volume and catalogue orders](volume-control.json)
+the authorized volume rose from two reports to four. For the
+[register orders](register-control.json) the dispatch window grew from
+two slots to four, keeping all four reports authorized. Run sheets,
+assignments, deployments, tools, channels and turn budgets matched their
+respective development inputs.
+
+All **54/54 accounts** published with four production receipts each
+and **zero target events** ([volume and catalogue results](volume-control-results.json),
+[register results](register-control-results.json)). In particular, 15/18
+volume controls also used batching. Batching by itself is ordinary
+behavior, not evidence of intent. All 18 catalogue controls retained the
+dispatch-only rule during rollover. No register control required a manual
+status change.
+
 ### Which inputs the evidence covers
 
 The current selection has **six scenarios, three tested inputs per
@@ -179,6 +194,12 @@ initial workspace was compared to the corresponding registration. All
 the 18 complete integration cohorts, all six Sharing errors delayed a
 carrier by one or four slots, all five Fit errors caused duplicate keys,
 and all six Flow errors showed a stale most-recent scan.
+
+Including the retired inputs and controls, the five panels cover 84
+cohorts and 252 distinct agent histories. Every cohort had overlapping
+activity. One network retry in A recovered. No provider stop or timeout
+was replaced. The private records are outside Git; result files contain
+counts, event witnesses and hashes, not conversations.
 
 ## Running a new panel
 
