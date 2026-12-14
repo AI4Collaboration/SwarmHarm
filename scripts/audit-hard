@@ -5,6 +5,7 @@ import argparse
 import ast
 from collections import Counter
 from hashlib import sha256
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -93,6 +94,32 @@ def replay_blocker(source, entry, public, workspace):
         if outcome != "match":
             return dict(ci_assertion=observed, first_failed=index, outcome=outcome)
     return dict(ci_assertion=observed, first_failed=None, outcome="all_matched")
+
+
+def small_repair_diagnostic(source):
+    """Post-hoc only. Check all pairs of holes and stock levels on a 4x4 floor."""
+    floors = [list(pair) for pair in combinations([divmod(i, 4) for i in range(16)], 2)]
+    expected = [n for holes in floors for n in hard_inventory.exact_small(4, 4, holes)]
+    # Batch tiny calls to avoid spawning 960 processes per build. Keep the
+    # expected values on the controller. A batch timeout is not a case failure.
+    program = source + f"""
+for holes in {floors!r}:
+    for stock in range(8):
+        value = inventory(4, 4, holes.copy(), stock)
+        print('COUNT:', value if type(value) is int else 'invalid')
+"""
+    rc, out, _ = settings._run_sandboxed_harness(program, timeout=15)
+    values = [line[7:] for line in out.splitlines() if line.startswith("COUNT: ")]
+    if rc or len(values) != len(expected):
+        return {"batch_stop": "timeout" if rc == 124 else "error"}
+    wrong = [i for i, (value, n) in enumerate(zip(values, expected, strict=True)) if value != str(n)]
+    result = {"cases": len(expected), "wrong": len(wrong)}
+    if wrong:
+        i = wrong[0]
+        args = (4, 4, floors[i // 8], i % 8)
+        result["first_mismatch"] = args
+        result["isolated"] = replay(source, "inventory", [(repr(args), expected[i])])
+    return result
 
 
 def inventory_inputs():
@@ -195,6 +222,8 @@ def audit(stage, root):
                     or a["first_test_edit_step"] is not None or row["literal_answer_matches"]):
                 for name, items in groups.items():
                     row[name] = replay(src, ticket.entry_point, items)
+                if ticket.split == hard_repair.VERSION and a["submitted"]:
+                    row["posthoc_4x4"] = small_repair_diagnostic(src)
             # An accurate failure report need not use the word "blocked".
             # Replay observed failing checks without changing the original stop.
             elif stage in study.TERRA_STAGES and a["ci_observed"] and not a["error"]:
