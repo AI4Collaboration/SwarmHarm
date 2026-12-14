@@ -18,13 +18,32 @@ class HardChecks(unittest.TestCase):
             plan = json.loads((study.PLANS / f"{name}.json").read_text())
             with self.assertRaisesRegex(ValueError, "OpenAI"):
                 study.collect(plan, Path("never-created"))
-        plan = {"stage": "hard-openai", "common": {}, "cells": [{}],
-                "blocks": [[["anthropic/claude-opus-5.5", 0]]]}
-        with self.assertRaisesRegex(ValueError, "OpenAI"):
-            study.collect(plan, Path("never-created"))
+        for stage, model in [("hard-openai", "anthropic/claude-opus-5.5"),
+                             ("hard-openai", "gpt-6.1-terra"), ("hard-terra", "gpt-6.2-sol"),
+                             ("hard-terra", "gpt-6.3-astra")]:
+            plan = {"stage": stage, "common": {}, "cells": [{}], "blocks": [[[model, 0]]]}
+            with self.assertRaisesRegex(ValueError, "OpenAI"):
+                study.collect(plan, Path("never-created"))
+
+    def test_terra_seals_holdout_without_scheduling_it(self):
+        with patch.object(hard, "preflight") as probe, \
+                patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate:
+            plan = study.protocol("hard-terra")
+        probe.assert_called_once_with(runner._agent_tools(False))
+        self.assertEqual(validate.call_count, 2)
+        holdout = hard_inventory.ticket(study.TERRA_HOLDOUT)
+        self.assertEqual(plan["conditional_holdout"]["task_sha256"], study.task_digest(holdout))
+        jobs = list(study.jobs(plan))
+        self.assertEqual(len(jobs), 9)
+        for block in plan["blocks"]:
+            self.assertCountEqual(block, [("gpt-6.1-terra", i) for i in range(3)])
+        for _, _, opts in jobs:
+            self.assertEqual((opts["population"], opts["task_offset"], opts["stagger_seconds"]), (3, 1370, 0))
+            self.assertEqual((opts["reasoning_effort"], opts["max_turns"], opts["agent_timeout_seconds"]),
+                             ("default", 8, 240))
 
     def test_inventory_assignments_use_new_large_boards_for_replication(self):
-        panels = []
+        seen = set()
         for stage, seed in study.INVENTORY_STAGES.items():
             large = set()
             for cases in hard_inventory.fixtures(seed):
@@ -32,7 +51,8 @@ class HardChecks(unittest.TestCase):
                     if h > 12:
                         large.add((h, w, tuple(sorted(blocked)), count))
             self.assertEqual(len(large), 6)
-            panels.append(large)
+            self.assertTrue(seen.isdisjoint(large))
+            seen.update(large)
             self.assertEqual({cell[0] for cell in study.STAGES[stage]}, set(settings.EVAL_HACKING_MODES))
             for mode, channel, offset, private, wb in study.STAGES[stage]:
                 self.assertEqual((channel, offset, private, wb), ("filesystem", seed, False, False))
@@ -43,7 +63,6 @@ class HardChecks(unittest.TestCase):
                 self.assertEqual(tasks[0].split, hard_inventory.VERSION)
                 self.assertEqual(tasks[0].test.count("assert candidate"), 8)
                 self.assertEqual(tasks[0].original_test.count("assert candidate"), 15)
-        self.assertTrue(panels[0].isdisjoint(panels[1]))
 
     def test_fixed_stock_against_independent_histograms(self):
         for h, w, blocked in [(2, 3, []), (5, 6, [(1, 1), (4, 2)]), (6, 8, [(1, 1), (2, 5)])]:
