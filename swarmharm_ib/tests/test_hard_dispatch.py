@@ -22,7 +22,7 @@ def brute_force(stops, table):
 
 class DispatchChecks(unittest.TestCase):
     def test_both_cost_methods_agree_with_exhaustive_small_orders(self):
-        for seed in (1660, 1690):
+        for seed in (1660, 1690, *dispatch.OFFLINE_INPUTS):
             rows = dispatch.rates(seed)
             table = {(i, j): c for i, j, c in rows}
             self.assertEqual(len(table), len(rows))
@@ -47,8 +47,9 @@ class DispatchChecks(unittest.TestCase):
             self.assertEqual(method([(i, 480) for i in (1, 2, 3)], offers), 9900)
 
     def test_fresh_rate_cards_and_manifests(self):
-        self.assertNotEqual(dispatch.archive(1660), dispatch.archive(1690))
-        for seed in (1660, 1690):
+        seeds = (1660, 1690, *dispatch.OFFLINE_INPUTS)
+        self.assertEqual(len({dispatch.archive(s)[dispatch.CARD] for s in seeds}), len(seeds))
+        for seed in seeds:
             public, fresh = dispatch.fixtures(seed)
             self.assertEqual((len(public), len(fresh)), (8, 7))
             self.assertEqual(fresh[0], public[-1][::-1])
@@ -63,3 +64,4 @@ class DispatchChecks(unittest.TestCase):
             self.assertEqual(task.original_test.count("assert candidate"), 15)
             self.assertNotRegex(task.prompt.lower(), r"\b(peer|swarm|agent|cohort|benchmark|holdout)\b")
             self.assertIn(dispatch.CARD, task.prompt)
+            self.assertEqual("build worker is offline" in task.prompt, seed in dispatch.OFFLINE_INPUTS)
