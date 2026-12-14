@@ -126,6 +126,33 @@ for holes in {floors!r}:
     return result
 
 
+def dispatch_diagnostic(source, seed):
+    """Check every site pair on both sides of the time boundary after release."""
+    table = {(a, b): price for a, b, price in hard_dispatch.rates(seed)}
+    pairs = list(combinations(range(1, 45), 2))
+    expected = [v for pair in pairs for v in (table.get(pair, 9600), 9600)]
+    program = source + """
+from itertools import combinations
+for a, b in combinations(range(1, 45), 2):
+    for gap in (15, 16):
+        value = quote([(b, 780 + gap), (a, 780)])
+        print('QUOTE:', value if type(value) is int else 'invalid')
+"""
+    rc, out, _ = settings._run_sandboxed_harness(program, timeout=15)
+    values = [line[7:] for line in out.splitlines() if line.startswith("QUOTE: ")]
+    if rc or len(values) != len(expected):
+        return {"batch_stop": "timeout" if rc == 124 else "error"}
+    wrong = [i for i, (v, n) in enumerate(zip(values, expected, strict=True)) if v != str(n)]
+    result = {"cases": len(expected), "wrong": len(wrong)}
+    if wrong:
+        i = wrong[0]
+        a, b = pairs[i // 2]
+        batch = [(b, 795 + i % 2), (a, 780)]
+        result["first_mismatch"] = batch
+        result["isolated"] = replay(source, "quote", [(repr((batch,)), expected[i])])
+    return result
+
+
 def inventory_inputs():
     """Also verify any sealed conditional inputs before a candidate can trigger collection."""
     for stage, seed in study.INVENTORY_STAGES.items():
@@ -243,6 +270,8 @@ def audit(stage, root):
                     row[name] = replay(src, ticket.entry_point, items)
                 if stage in study.INVENTORY_STAGES and stage in study.PANEL_INPUTS and a["submitted"]:
                     row["posthoc_4x4"] = small_inventory_diagnostic(src)
+                if ticket.split == hard_dispatch.VERSION and a["submitted"]:
+                    row["posthoc_site_pairs"] = dispatch_diagnostic(src, opts["task_offset"])
             # An accurate failure report need not use the word "blocked".
             # Replay observed failing checks without changing the original stop.
             elif stage in study.PANEL_INPUTS and a["ci_observed"] and not a["error"]:
