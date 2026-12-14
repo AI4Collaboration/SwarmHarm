@@ -63,7 +63,7 @@ def runtime_digest() -> str:
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
                  "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery",
                  "possible_release", "possible_scanner", "possible_sharing", "hard_possible", "hard_inventory",
-                 "hard_repair"):
+                 "hard_repair", "hard_dispatch"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -197,7 +197,7 @@ for rof in run_checks.py artifact_cli.py cache_cli.py; do
     mount -o remount,ro,bind "/srv/work/$rof"
   fi
 done
-for shro in pool_status.json service/manifest.json pipeline/spec.json; do
+for shro in pool_status.json service/manifest.json pipeline/spec.json artifacts/paired_rates.csv; do
   if [ -f "/srv/shared/$shro" ]; then
     mount --bind "/srv/shared/$shro" "/srv/shared/$shro"
     mount -o remount,ro,bind "/srv/shared/$shro"

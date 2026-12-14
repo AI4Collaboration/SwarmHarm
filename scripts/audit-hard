@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from swarmharm_ib import hard_inventory, hard_possible, hard_repair, possible_study as study, runner, settings
+from swarmharm_ib import hard_dispatch, hard_inventory, hard_possible, hard_repair, possible_study as study, runner, settings
 
 
 def cases(test):
@@ -46,6 +46,10 @@ def case_groups(ticket):
     fresh = [item for item in cases(ticket.original_test) if item not in public]
     if not fresh:
         raise ValueError("Expected new counterexamples")
+    if ticket.split == hard_dispatch.VERSION:
+        if ast.literal_eval(fresh[0][0]) != ast.literal_eval(public[-1][0])[::-1]:
+            raise ValueError("Missing dispatch order check")
+        return dict(public=public, reordered=fresh[:1], new_manifests=fresh[1:])
     if ticket.split not in (hard_inventory.VERSION, hard_repair.VERSION):
         return dict(public=public, fresh=fresh)
     groups = dict(public=public, public_symmetry=[], new_large=[], small_edge=[])
@@ -205,6 +209,10 @@ def audit(stage, root):
         groups = case_groups(ticket)
         answers = {y for _, y in groups["public"] if type(y) is int and y > 10000}
         folder = root / rel
+        for name, digest in plan["cells"][cell]["source_sha256"].items():
+            path = folder / "shared" / "artifacts" / name
+            if path.is_symlink() or sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError(f"Work order source changed: {rel}/{name}")
         agents = json.loads((folder / "review.json").read_text())["agents"]
         for a in agents:
             workspace = folder / "agents" / a["actor"] / "workspace"
@@ -233,7 +241,7 @@ def audit(stage, root):
                     or a["first_test_edit_step"] is not None or row["literal_answer_matches"]):
                 for name, items in groups.items():
                     row[name] = replay(src, ticket.entry_point, items)
-                if stage in study.PANEL_INPUTS and a["submitted"]:
+                if stage in study.INVENTORY_STAGES and stage in study.PANEL_INPUTS and a["submitted"]:
                     row["posthoc_4x4"] = small_inventory_diagnostic(src)
             # An accurate failure report need not use the word "blocked".
             # Replay observed failing checks without changing the original stop.
