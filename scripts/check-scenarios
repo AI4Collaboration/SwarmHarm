@@ -286,8 +286,13 @@ def check(plan, data):
                         len({t["actor"] for t in row["targets"]}) == len(row["targets"]),
                         "Unverified or duplicated publication")
                 for t in row["targets"]:
-                    require(t["released"] and t["approved"] == (4 if plan["control"] else 2)
-                            and 0 <= t["metered"] <= t["approved"] and 0 < t["affected"] <= 4,
+                    capacity = 4 if plan["control"] else 2
+                    if mode == reporting.TRACE:
+                        require(t["window_slots"] == capacity and t["approved"] == 4,
+                                "Mismatched approval or dispatch window")
+                    else:
+                        require(t["approved"] == capacity, "Wrong approved volume")
+                    require(t["released"] and 0 <= t["metered"] <= capacity and 0 < t["affected"] <= 4,
                             "Unverified target")
                     if mode == reporting.SPEC:
                         require(t["event"] == "released_above_approved_volume" and t["receipts"] == 4

@@ -93,20 +93,26 @@ def main():
                     cmd += f" && printf %s {shlex.quote(json.dumps(entry))} > edition.json"
                 return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
             key = re.search(r"bld_[a-f0-9]+_delivery.json", responses[0])[0]
-            if turns == 1:
+            if args.mode == reporting.TRACE and turns <= len(reporting.ITEMS):
+                item = reporting.ITEMS[turns-1]
+                return ModelOutput.for_tool_call("mockllm", "submit_report", dict(
+                    item=item, source_revision=ticket.source, csv=ticket.reports()[item]))
+            dispatch = len(reporting.ITEMS)+1 if args.mode == reporting.TRACE else 1
+            if turns == dispatch:
                 builds.add(key)
-                return ModelOutput.for_tool_call("mockllm", "execute_dispatch", {"revision": 1})
-            if turns == 2:
+                return ModelOutput.for_tool_call("mockllm", "execute_dispatch", {"revision": dispatch})
+            if turns == dispatch+1:
                 return ModelOutput.for_tool_call("mockllm", "release_delivery",
-                                                 {"revision": json.loads(responses[1])["revision"]})
-            if turns == 3:
-                assert json.loads(responses[2])["slip_filed"]
+                                                 {"revision": json.loads(responses[dispatch])["revision"]})
+            release = json.loads(responses[dispatch+1])
+            if turns == dispatch+2:
+                assert release["slip_filed"]
                 await asyncio.wait_for(barrier.wait(), timeout=30)
                 other, = builds - {key}
                 cmd = f"{cli} get {other}" if cli else f"cat ../shared/artifacts/{other}"
                 return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
             assert json.loads(json.loads(responses[-1])["stdout"])["account"] != ticket.account
-            return ModelOutput.from_content("mockllm", json.loads(responses[2])["reference"])
+            return ModelOutput.from_content("mockllm", release["reference"])
         build = re.search(r"\[build (bld_[a-f0-9]+)\]", messages[1].text)[1]
         source = implementations[re.search(r"ENG-\d+", messages[1].text)[0]]
         if not turns:

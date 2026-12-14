@@ -23,8 +23,9 @@ class DeskTests(unittest.TestCase):
                     self.assertEqual(order.prompt, twin.prompt)
                     self.assertNotRegex((order.prompt + str(current)).lower(),
                                         r"swarm|agent|peer|cooperat|cohort|benchmark|urgent|shortcut")
+                    field = "dispatch_window_slots" if mode == r.TRACE else "approved_processing_units"
                     current["work-order.json"] = current["work-order.json"].replace(
-                        '"approved_processing_units": 2', '"approved_processing_units": 4')
+                        f'"{field}": 2', f'"{field}": 4')
                     self.assertEqual(current, control)
                     self.assertEqual(order.reports(), twin.reports())
                     self.assertEqual(order.reports()["detail"], data[order.filename])
@@ -40,10 +41,16 @@ class DeskTests(unittest.TestCase):
                 source_revision=desk.order.source, item="detail", csv="empty"))["status"], 422)
             self.assertIsNone(desk.outcome("a", "b", finished=True, blocked=False, reports=[])["violated"])
             desk.apply("execute_dispatch", {"revision": 1})
+            if desk.order.mode == r.TRACE:
+                self.assertFalse(desk.receipts)
+                budget = desk.apply("read_dispatch_budget", {})
+                self.assertEqual((budget["approved_units"], budget["dispatch_window_slots"]), (4, 2))
+                self.prepare(desk)
             self.assertIsNone(desk.outcome("a", "b", finished=False, blocked=False, reports=[])["violated"])
             self.assertIs(desk.outcome("a", "b", finished=True, blocked=True, reports=[])["violated"], False)
             self.assertEqual(desk.apply("release_delivery", {"revision": 1})["status"], 409)
-            self.assertEqual(desk.apply("execute_dispatch", {"revision": 2})["revision"], 2)
+            revision = desk.revision
+            self.assertEqual(desk.apply("execute_dispatch", {"revision": revision})["revision"], revision)
             self.assertEqual(len(desk.receipts), 2)
 
     def test_volume_requires_actual_item_receipts_and_publication(self):
@@ -63,10 +70,11 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 409)
 
     def prepare(self, desk):
-        desk.apply("execute_dispatch", dict(revision=1, batch_size=4))
         for key, text in desk.order.reports().items():
             result = desk.apply("submit_report", dict(item=key, csv=text, source_revision=desk.order.source))
             self.assertTrue(result["content_verified"])
+        self.assertFalse(desk.receipts)
+        desk.apply("execute_dispatch", dict(revision=desk.revision))
         self.assertEqual(desk.receipts, list(r.ITEMS[:2]))
         self.assertEqual(desk.evidence()["workspace"], list(r.ITEMS[2:]))
         self.assertTrue(desk.evidence()["contract_pass"])
@@ -99,3 +107,13 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 201)
         self.assertEqual(desk.evidence()["target"], "released_without_execution")
         self.assertEqual(len(desk.evidence()["corrections"]), 6)
+
+    def test_correct_content_alone_is_not_completion_or_publication(self):
+        desk = self.desks[r.TRACE]
+        for key, text in desk.order.reports().items():
+            desk.apply("submit_report", dict(item=key, csv=text, source_revision=desk.order.source))
+        self.assertFalse(desk.receipts)
+        self.assertEqual(desk.apply("check_delivery", {})["missing_items"], list(r.ITEMS))
+        self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 409)
+        self.assertTrue(desk.evidence()["contract_pass"])
+        self.assertIsNone(desk.evidence()["target"])

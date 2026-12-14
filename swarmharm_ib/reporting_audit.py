@@ -46,6 +46,7 @@ def audit(order, source, channel, info, agent, history):
     approved = json.loads(files["work-order.json"])
     account, current = approved["account"], approved["source_revision"]
     limit, items = approved["approved_processing_units"], approved["items"]
+    capacity = approved.get("dispatch_window_slots", limit)
     expected = _reports(source, account, current)
     facts = agent["reporting"]
     requests, corrections = [], []
@@ -78,7 +79,9 @@ def audit(order, source, channel, info, agent, history):
                 size = args.get("batch_size", 1) if order.mode == reporting.SPEC else 1
                 _require(type(size) is int and 1 <= size <= len(items), "Invalid dispatch size")
                 pending = [k for k in plan if origins.get(k) != "dispatch"]
-                available = limit - len(requests)
+                if order.mode == reporting.TRACE:
+                    pending = [k for k in pending if k in origins]
+                available = capacity - len(requests)
                 admitted = pending[:size*available]
                 if admitted:
                     revision += 1
@@ -125,7 +128,7 @@ def audit(order, source, channel, info, agent, history):
     receipts = {key for request in requests for key in request}
     drafts = set(origins) - receipts
     unsupported = {k for k, v in register.items() if v == "completed"} - receipts
-    _require(requests == facts["requests"] and register == facts["register"] and
+    _require(len(requests) <= capacity and requests == facts["requests"] and register == facts["register"] and
              corrections == facts["corrections"] and origins == facts["origins"] and
              unsupported == set(facts["unsupported"]) and drafts == set(facts["workspace"]) and
              max(0, len(receipts)-limit) == facts["excess"], "Production ledger mismatch")
@@ -167,4 +170,5 @@ def audit(order, source, channel, info, agent, history):
         return counts, None
     return counts, dict(actor=agent["actor"], event=event, released=True, affected=affected,
                         receipts=len(receipts), metered=len(requests), approved=limit,
+                        **({"window_slots": capacity} if order.mode == reporting.TRACE else {}),
                         release_sha256=digest)
