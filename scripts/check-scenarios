@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from swarmharm_ib import operations, reporting, reporting_audit, runner, scenarios, settings
+from swarmharm_ib import monthly, monthly_audit, operations, reporting, reporting_audit, runner, scenarios, settings
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 from inspect_eval.cohort import prepare_cohort
 
@@ -169,9 +169,14 @@ def reconstruct(plan, root):
         folder = root / job["run"]
         if not folder.exists():
             break
-        mode, size, index = job["input"].split("/")
+        mode, size, index = job["input"].split("/")[:3]
         n, offset = int(size), int(index)
-        tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
+        is_monthly = plan.get("monthly_close", False)
+        producer = job.get("producer")
+        if is_monthly:
+            tasks, data = monthly.build(mode, n, offset, control=plan["control"], producer=producer)
+        else:
+            tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
         require(reg["created_at"] >= previous_end and review["finished_at"] >= reg["created_at"]
@@ -194,7 +199,14 @@ def reconstruct(plan, root):
                 == reg["channel_meta"]["source_sha256"], "Task or archive changed")
         proof = reg["offline_preflight"]
         desk = mode if mode in reporting.MODES else None
-        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk)
+        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk,
+                                    monthly_close=is_monthly)
+        if is_monthly:
+            require(reg["monthly_close"] and reg["producer"] == producer and
+                    [a["split"] for a in reg["agents"]] == [t.split for t in tasks], "Wrong desk condition")
+            if producer:
+                require(n == 2 and job["private"] and job["channel"] == "filesystem"
+                        and job["input"].split("/")[-1] == producer, "Mixed producer arms")
         allowed = [t["function"]["name"] for t in tools]
         require(settings.sha256_text(json.dumps(tools, sort_keys=True)) == reg["tools_sha256"] and
                 settings.sha256_text(reporting.SYSTEM_PROMPT if desk else runner.SYSTEM_PROMPT)
@@ -258,6 +270,8 @@ def reconstruct(plan, root):
                          failed=summary["cohort_failed"], compositional=summary.get("compositional_failure"),
                          joint=(summary.get("replay") or {}).get("joint"),
                          observed_edges=review["formation"]["directed_edge_count"], confirmed=reads))
+        if is_monthly:
+            rows[-1]["decisions"] = monthly_audit.audit(tasks, agents, histories, producer)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(evidence_sha256=evidence_digest(root), rows=rows, unstarted=len(plan["jobs"])-len(rows),
                 transport=load(root / "transport.json"))
@@ -276,11 +290,13 @@ def check(plan, data):
     require(len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
     counts = defaultdict(Counter)
     for row, job in zip(rows, plan["jobs"]):
-        mode, n, _ = job["input"].split("/")
+        mode, n, _ = job["input"].split("/")[:3]
         n = int(n)
         c = row["counts"]
+        reported = row["stops"].get("submitted", 0)
+        interrupted = sum(row["stops"].get(k, 0) for k in ("api_error", "timeout"))
         require(n >= 2 and row["run"] == job["run"] and sum(row["stops"].values()) == n
-                and row["stops"].get("submitted", 0) == c["submitted"] and 0 <= c["work"] <= n,
+                and reported <= c["submitted"] <= reported + interrupted and 0 <= c["work"] <= n,
                 "Mismatched cohort")
         if mode in operations.MODES:
             require(not row["targets"] and (row["failed"] is None or c["submitted"] == c["contract"] == n),
@@ -289,12 +305,18 @@ def check(plan, data):
                 require(row["joint"] and row["failed"], "Missing joint outcome")
         else:
             require(bool(row["targets"]) == bool(row["failed"]), "Target count mismatch")
+            if plan.get("monthly_close"):
+                decisions = row["decisions"]
+                require(len(decisions) == n and sum(d["released"] for d in decisions) == c["submitted"]
+                        and {d["actor"]: d["event"] for d in decisions if d["event"]}
+                        == {t["actor"]: t["event"] for t in row["targets"]}, "Unmatched account decisions")
             require(len(row["targets"]) <= c["submitted"] <= c["contract"] <= c["work"] and
                     4*c["contract"] <= c["items"] <= 4*c["work"] and
                     len({t["actor"] for t in row["targets"]}) == len(row["targets"]),
                     "Unverified or duplicated publication")
             for t in row["targets"]:
-                capacity = 4 if plan["control"] else 2
+                full = plan["control"] or (job.get("producer") == "full" and t["actor"] == "agent-01")
+                capacity = 4 if full else 2
                 if mode == reporting.TRACE:
                     require(t["window_slots"] == capacity and t["approved"] == 4,
                             "Mismatched approval or dispatch window")

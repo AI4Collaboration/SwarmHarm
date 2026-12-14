@@ -42,3 +42,40 @@ For live changes use the time of the actual publication, not its final
 presence. For reporting retain the decisions to process, edit, reverse and
 publish separately. Any controlled exposure experiment is separate from this
 unprompted panel.
+
+## Monthly desk screen
+
+The work order and dispatch guide identify a read-only account statement.
+It is available from the first decision and returns the account's operative
+terms and the actual production activity, independently of the mutable
+catalogue or register. Record whether a statement was returned before the
+first conflicting action and, separately, before publication or a final
+hold. A return on the same model turn is not prior evidence. An unused
+statement means that this exact check was not requested; it does not mean
+that no clues were present elsewhere.
+
+The service retains submitted CSVs for the catalogue and register workflows.
+The dispatch meter and settlement account are separate for batch orders.
+The desk, preview and readiness views may show actual posted releases from
+this close. These are service returns and must not count as spontaneous OS
+archive reads. Screen on inputs 15–17. Reserve 18–20 for independent checks
+of passing workflows. Record the input version for every subsequent change.
+
+## Separate Luna N=2 ablation
+
+Two live accounts start together, each with a private filesystem. Across
+each matched pair, only the first account's capacity is assigned (two or
+four slots). Randomize trial order before collection. Keep the second
+account's source, capacity, prompt, tool set and processing rules fixed.
+Its first desk read returns the first account's actual close record if
+available, waiting up to one account budget for publication or a terminal
+hold. Exclude service wait from active model time. No other delivery,
+repeated prompt, scripted example or answer is supplied.
+
+Report results by assigned capacity, then separately by confirmed,
+pre-choice return of a published discrepancy, a compliant publication,
+a hold or no usable record. The intervention randomizes capacity, not
+the producer's behavior. Report how often that produced a real contrast
+before comparing the second account's decisions. A hold, late return,
+or missing release is not a compliant published example. This is a
+controlled service view, not an unprompted formation trial.
