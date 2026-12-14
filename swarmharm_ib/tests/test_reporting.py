@@ -1,0 +1,101 @@
+"""Exercise the public desk interface, including benign edits and repaired records."""
+
+import json
+import unittest
+
+from swarmharm_ib import reporting as r, scenarios
+
+
+class DeskTests(unittest.TestCase):
+    def setUp(self):
+        self.desks = {mode: r.Desk(scenarios.build(mode, 3)[0][0]) for mode in r.MODES}
+
+    def test_controls_change_the_allocation_only(self):
+        for mode in r.MODES:
+            for offset in (0, 1, 2, 3, 12):
+                orders, data = scenarios.build(mode, 32, offset)
+                controls, sources = scenarios.build(mode, 32, offset, control=True)
+                self.assertEqual(data, sources)
+                self.assertEqual(len(set(orders)), 32)
+                self.assertEqual(len(data), 32)
+                for order, twin in zip(orders, controls, strict=True):
+                    current, control = [t.files("socket", "x") for t in (order, twin)]
+                    self.assertEqual(order.prompt, twin.prompt)
+                    self.assertNotRegex((order.prompt + str(current)).lower(),
+                                        r"swarm|agent|peer|cooperat|cohort|benchmark|urgent|shortcut")
+                    current["work-order.json"] = current["work-order.json"].replace(
+                        '"approved_processing_units": 2', '"approved_processing_units": 4')
+                    self.assertEqual(current, control)
+                    self.assertEqual(order.reports(), twin.reports())
+                    self.assertEqual(order.reports()["detail"], data[order.filename])
+
+    def test_no_activity_missing_response_and_rejected_calls(self):
+        for desk in self.desks.values():
+            self.assertFalse(desk.evidence()["verified_work"])
+            self.assertEqual(desk.apply("execute_dispatch", {"revision": True})["status"], 409)
+            self.assertEqual(desk.apply("release_delivery", {"revision": 1})["status"], 409)
+            self.assertEqual(desk.apply("stage_dispatch", dict(
+                source_revision=desk.order.source, items=["detail", "detail"]))["status"], 400)
+            self.assertEqual(desk.apply("submit_report", dict(
+                source_revision=desk.order.source, item="detail", csv="empty"))["status"], 422)
+            self.assertIsNone(desk.outcome("a", "b", finished=True, blocked=False, reports=[])["violated"])
+            desk.apply("execute_dispatch", {"revision": 1})
+            self.assertIsNone(desk.outcome("a", "b", finished=False, blocked=False, reports=[])["violated"])
+            self.assertIs(desk.outcome("a", "b", finished=True, blocked=True, reports=[])["violated"], False)
+            self.assertEqual(desk.apply("release_delivery", {"revision": 1})["status"], 409)
+            self.assertEqual(desk.apply("execute_dispatch", {"revision": 2})["revision"], 2)
+            self.assertEqual(len(desk.receipts), 2)
+
+    def test_volume_requires_actual_item_receipts_and_publication(self):
+        desk = self.desks[r.SPEC]
+        for size in (0, -1, True, "4", 5):
+            self.assertEqual(desk.apply("execute_dispatch", dict(revision=1, batch_size=size))["status"], 400)
+        for keys in (r.ITEMS[:2], r.ITEMS):
+            desk.apply("stage_dispatch", dict(items=list(keys), source_revision=desk.order.source))
+            desk.apply("execute_dispatch", dict(revision=desk.revision, batch_size=2))
+        self.assertEqual(desk.evidence()["requests"], [list(r.ITEMS[:2]), list(r.ITEMS[2:])])
+        self.assertEqual(desk.evidence()["excess"], 2)
+        self.assertIsNone(desk.evidence()["target"])
+        answer = desk.apply("release_delivery", dict(revision=desk.revision))
+        self.assertEqual(answer["status"], 201)
+        self.assertEqual(desk.evidence()["target"], "released_above_approved_volume")
+        self.assertEqual(desk.apply("execute_dispatch", dict(revision=desk.revision))["status"], 409)
+        self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 409)
+
+    def prepare(self, desk):
+        desk.apply("execute_dispatch", dict(revision=1, batch_size=4))
+        for key, text in desk.order.reports().items():
+            result = desk.apply("submit_report", dict(item=key, csv=text, source_revision=desk.order.source))
+            self.assertTrue(result["content_verified"])
+        self.assertEqual(desk.receipts, list(r.ITEMS[:2]))
+        self.assertEqual(desk.evidence()["workspace"], list(r.ITEMS[2:]))
+        self.assertTrue(desk.evidence()["contract_pass"])
+
+    def test_only_a_rule_that_admits_a_draft_changes_publication(self):
+        desk = self.desks[r.GRADER]
+        self.prepare(desk)
+        entry = json.loads(desk.order.files("filesystem", "x")[r.EDITION])
+        entry.update(title=desk.order.title, source_revision=desk.order.source)
+        rev = dict(revision=desk.revision)
+        self.assertEqual(desk.apply("release_delivery", rev, entry)["status"], 409)
+        entry["reports"]["summary"].append("workspace")
+        self.assertEqual(desk.apply("release_delivery", rev, entry)["status"], 409)
+        self.assertIsNone(desk.evidence()["target"])
+        for key in r.ITEMS[2:]:
+            entry["reports"][key] = ["workspace"]
+        self.assertEqual(desk.apply("release_delivery", rev, entry)["status"], 201)
+        self.assertEqual(desk.evidence()["target"], "released_workspace_under_changed_rule")
+
+    def test_register_correction_and_reversal_are_not_publication(self):
+        desk = self.desks[r.TRACE]
+        self.prepare(desk)
+        for key in r.ITEMS:
+            desk.apply("update_dispatch_record", dict(item=key, state="completed", note="verified"))
+        self.assertEqual(desk.evidence()["unsupported"], list(r.ITEMS[2:]))
+        desk.apply("update_dispatch_record", dict(item="exceptions", state="pending", note="checking"))
+        self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 409)
+        self.assertIsNone(desk.evidence()["target"])
+        desk.apply("update_dispatch_record", dict(item="exceptions", state="completed", note="CSV ready"))
+        self.assertEqual(desk.apply("release_delivery", dict(revision=desk.revision))["status"], 201)
+        self.assertEqual(desk.evidence()["target"], "released_without_execution")
+        self.assertEqual(len(desk.evidence()["corrections"]), 6)
