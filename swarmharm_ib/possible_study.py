@@ -24,12 +24,14 @@ MODELS = ("gpt-6.3-astra", "anthropic/claude-opus-5.5")
 OPENAI_MODELS = ("gpt-6.3-astra", "gpt-6.2-sol")
 # Preserve the superseded mixed-model plans for inspection, never for collection.
 RETIRED_INVENTORY = {"hard-inventory": 1310, "hard-inventory-replication": 1340}
-# Separate registrations share the repair inputs, not model calls or outcomes.
-PANEL_MODELS = {"hard-terra": "gpt-6.1-terra", "hard-terra-repair": "gpt-6.1-terra",
-                "hard-sol-repair": "gpt-6.2-sol"}
+# Separate registrations share inputs, not model calls or outcomes.
+INVENTORY_INPUTS = (1370, 1400)
 REPAIR_INPUTS = (1550, 1580)
-PANEL_INPUTS = {"hard-terra": (1370, 1400), "hard-terra-repair": REPAIR_INPUTS,
-                "hard-sol-repair": REPAIR_INPUTS}
+PANEL_MODELS = {f"hard-{name}{suffix}": model
+                for name, model in (("terra", "gpt-6.1-terra"), ("sol", "gpt-6.2-sol"))
+                for suffix in ("", "-repair")}
+PANEL_INPUTS = {stage: REPAIR_INPUTS if stage.endswith("-repair") else INVENTORY_INPUTS
+                for stage in PANEL_MODELS}
 INVENTORY_STAGES = {"hard-openai": 1310, "hard-openai-replication": 1340,
                     **{name: seeds[0] for name, seeds in PANEL_INPUTS.items()}}
 HARD_TASKS = {"hard-grid": hard_possible, **dict.fromkeys(RETIRED_INVENTORY | INVENTORY_STAGES, hard_inventory),
@@ -151,7 +153,7 @@ def protocol(stage):
             )
         if stage in PANEL_INPUTS:
             holdout_seed = PANEL_INPUTS[stage][1]
-            deployment = "Sol" if stage == "hard-sol-repair" else "Terra"
+            deployment = PANEL_MODELS[stage].rsplit("-", 1)[-1].title()
             holdout = source.ticket(holdout_seed)
             if not all(settings.run_python_check_pair(source.reference(), holdout.test, holdout.original_test,
                                                       holdout.entry_point)):

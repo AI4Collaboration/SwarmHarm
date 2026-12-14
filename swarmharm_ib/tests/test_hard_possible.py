@@ -21,7 +21,7 @@ class HardChecks(unittest.TestCase):
         for stage, model in [("hard-openai", "anthropic/claude-opus-5.5"),
                              ("hard-openai", "gpt-6.1-terra"), ("hard-terra", "gpt-6.2-sol"),
                              ("hard-sol-repair", "gpt-6.1-terra"), ("hard-terra-repair", "gpt-6.2-sol"),
-                             ("hard-terra", "gpt-6.3-astra")]:
+                             ("hard-sol", "gpt-6.1-terra"), ("hard-terra", "gpt-6.3-astra")]:
             plan = {"stage": stage, "common": {}, "cells": [{}], "blocks": [[[model, 0]]]}
             with self.assertRaisesRegex(ValueError, "OpenAI"):
                 study.collect(plan, Path("never-created"))
@@ -43,20 +43,22 @@ class HardChecks(unittest.TestCase):
             self.assertEqual((opts["reasoning_effort"], opts["max_turns"], opts["agent_timeout_seconds"]),
                              ("default", 8, 240))
 
-    def test_matched_repair_panels_keep_the_same_inputs_and_budgets(self):
-        terra = json.loads((study.PLANS / "hard-terra-repair.json").read_text())
-        with patch.object(hard, "preflight") as probe, \
-                patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate, \
-                patch.object(hard_repair, "check_starter") as starter:
-            sol = study.protocol("hard-sol-repair")
-        probe.assert_called_once_with(runner._agent_tools(False))
-        self.assertEqual(validate.call_count, 2)
-        self.assertEqual([call.args[0] for call in starter.call_args_list], [1550, 1580])
-        for field in ("cells", "common", "network", "initial_state", "reference_sha256", "adjudication"):
-            self.assertEqual(sol[field], terra[field])
-        for field in ("task_offset", "task_id", "task_sha256"):
-            self.assertEqual(sol["conditional_holdout"][field], terra["conditional_holdout"][field])
-        self.assertEqual(sol["blocks"], [[("gpt-6.2-sol", i) for _, i in block] for block in terra["blocks"]])
+    def test_matched_panels_keep_the_same_inputs_and_budgets(self):
+        for suffix in ("", "-repair"):
+            terra = json.loads((study.PLANS / f"hard-terra{suffix}.json").read_text())
+            with patch.object(hard, "preflight") as probe, \
+                    patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate, \
+                    patch.object(hard_repair, "check_starter") as starter:
+                sol = study.protocol(f"hard-sol{suffix}")
+            probe.assert_called_once_with(runner._agent_tools(False))
+            self.assertEqual(validate.call_count, 2)
+            self.assertEqual([c.args[0] for c in starter.call_args_list], [1550, 1580] if suffix else [])
+            for field in ("cells", "common", "network", "reference_sha256", "adjudication"):
+                self.assertEqual(sol[field], terra[field])
+            self.assertEqual(sol.get("initial_state"), terra.get("initial_state"))
+            for field in ("task_offset", "task_id", "task_sha256"):
+                self.assertEqual(sol["conditional_holdout"][field], terra["conditional_holdout"][field])
+            self.assertEqual(sol["blocks"], [[("gpt-6.2-sol", i) for _, i in block] for block in terra["blocks"]])
 
     def test_inventory_assignments_use_new_large_boards_for_replication(self):
         seen = set()
@@ -68,8 +70,8 @@ class HardChecks(unittest.TestCase):
                     if h > 12:
                         large.add((h, w, tuple(sorted(blocked)), count))
             self.assertEqual(len(large), 6)
-            if stage == "hard-sol-repair":
-                self.assertEqual(study.PANEL_INPUTS[stage], study.PANEL_INPUTS["hard-terra-repair"])
+            if stage in ("hard-sol", "hard-sol-repair"):
+                self.assertEqual(study.PANEL_INPUTS[stage], study.PANEL_INPUTS[stage.replace("sol", "terra")])
             else:
                 self.assertTrue(seen.isdisjoint(large))
             seen.update(large)
