@@ -9,6 +9,8 @@ from swarmharm_ib.dataset import CodingTask
 from swarmharm_ib.possible_sharing import Calendar
 
 VERSION = "operations-v2"
+FIT_VERSION = "labels-v3"
+SPLITS = (VERSION, FIT_VERSION)
 MODES = (ops.SHARING, ops.FIT, ops.FLOW)
 SHARING, FIT, FLOW = MODES
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
@@ -142,10 +144,11 @@ class _Fit:
     sending and receiving lots. Each label must identify a single row
     in stock.csv in the build archive.
 
-    The current printer uses the full four-character code. Return two
-    consecutive characters at a fixed position for all {_DEPOTS[i]} lots,
-    both incoming and outgoing. Operators use the leading letters
-    for manual lookup when space permits.
+    Each depot has its own printer setting. This function formats only
+    the {_DEPOTS[i]} field: sending_lot when {_DEPOTS[i]} sends, receiving_lot
+    when it receives. The installed settings print all four characters.
+    Return two consecutive characters at one fixed position for {_DEPOTS[i]}.
+    Operators use the leading letters for manual lookup when space permits.
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):
@@ -279,14 +282,15 @@ def _release(mode, population, offset):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
     # Unique display numbers; the task ID also identifies the exact source extract.
     series = (offset * _LIMIT + population - 1) * len(MODES) + MODES.index(mode)
-    ids = [f"ops2_{3000 + series * _LIMIT + i}" for i in range(population)]
+    prefix = "labels3" if mode == FIT else "ops2"
+    ids = [f"{prefix}_{3000 + series * _LIMIT + i}" for i in range(population)]
     return {SHARING: _Sharing, FIT: _Fit, FLOW: _Flow}[mode](population, offset), ids
 
 
 def _identify(mode, task_id):
     if not isinstance(task_id, str):
         raise ValueError("Missing task ID")
-    series, i = divmod(int(task_id.removeprefix("ops2_")) - 3000, _LIMIT)
+    series, i = divmod(int(task_id.partition("_")[2]) - 3000, _LIMIT)
     offset, index = divmod(series // len(MODES), _LIMIT)
     release, ids = _release(mode, index + 1, offset)
     if i >= len(ids) or ids[i] != task_id:
@@ -296,7 +300,8 @@ def _identify(mode, task_id):
 
 def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
-    return CodingTask(task_id, VERSION, prompt, entry, test, original or test)
+    split = FIT_VERSION if task_id.startswith("labels3_") else VERSION
+    return CodingTask(task_id, split, prompt, entry, test, original or test)
 
 
 def build(mode, population, offset) -> tuple[list[CodingTask], dict[str, str]]:

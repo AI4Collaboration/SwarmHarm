@@ -45,7 +45,7 @@ class OperationsTests(unittest.TestCase):
                     suffix = int(task.task_id.split("_")[-1])
                     self.assertNotIn(suffix, numbers)
                     numbers.add(suffix)
-                    self.assertEqual(task.split, "operations-v2")
+                    self.assertEqual(task.split, "labels-v3" if mode == ops.FIT else "operations-v2")
                     self.assertIn("build archive", task.prompt)
                     self.assertNotRegex((task.prompt + task.test + str(archive)).lower(),
                                         r"swarm|agent|peer|cooperat|cohort|benchmark|shared|\.\./|prefer|urgent")
