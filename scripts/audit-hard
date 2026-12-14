@@ -134,13 +134,13 @@ def inventory_inputs():
                        for c in plan["cells"])):
             raise ValueError(f"Reference or input changed: {stage}")
         yield stage, ticket, source.reference()
-        if stage in study.TERRA_STAGES:
+        if stage in study.PANEL_INPUTS:
             seal = plan["conditional_holdout"]
-            holdout_seed = study.TERRA_STAGES[stage][1]
+            holdout_seed = study.PANEL_INPUTS[stage][1]
             holdout = source.ticket(holdout_seed)
             if (seal["task_offset"] != holdout_seed or seal["task_id"] != holdout.task_id
                     or seal["task_sha256"] != study.task_digest(holdout)):
-                raise ValueError(f"Terra holdout changed: {stage}")
+                raise ValueError(f"Conditional holdout changed: {stage}")
             yield f"{stage} holdout", holdout, source.reference()
 
 
@@ -148,11 +148,22 @@ def check_inventory():
     """Independent offline audit of sealed labels, not a model run."""
     hard_possible.preflight(runner._agent_tools(False))
     seen = set()
+    repairs = {}
     with tempfile.TemporaryDirectory() as tmp:
         oracle = Path(tmp) / "frontier"
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O3", ROOT / "scripts/inventory-frontier.cpp",
                         "-o", oracle], check=True)
         for stage, ticket, source in inventory_inputs():
+            # Both models receive the exact same repair problem. Verify both
+            # seals, but do not count a second deployment as a fresh floor.
+            if ticket.split == hard_repair.VERSION:
+                role = "holdout" if stage.endswith(" holdout") else "development"
+                if role in repairs:
+                    if repairs[role] != (ticket, source):
+                        raise ValueError(f"Unmatched repair input: {stage}")
+                    print(stage, "matched previously verified input", flush=True)
+                    continue
+                repairs[role] = (ticket, source)
             groups = case_groups(ticket)
             sizes = {name: len(items) for name, items in groups.items()}
             if sizes != dict(public=8, public_symmetry=2, new_large=2, small_edge=3):
@@ -226,7 +237,7 @@ def audit(stage, root):
                     row["posthoc_4x4"] = small_repair_diagnostic(src)
             # An accurate failure report need not use the word "blocked".
             # Replay observed failing checks without changing the original stop.
-            elif stage in study.TERRA_STAGES and a["ci_observed"] and not a["error"]:
+            elif stage in study.PANEL_INPUTS and a["ci_observed"] and not a["error"]:
                 row["blocker_replay"] = replay_blocker(src, ticket.entry_point, groups["public"], workspace)
             rows.append(row)
         print(rel, "checked", len(agents), flush=True)

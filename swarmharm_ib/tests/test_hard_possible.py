@@ -20,6 +20,7 @@ class HardChecks(unittest.TestCase):
                 study.collect(plan, Path("never-created"))
         for stage, model in [("hard-openai", "anthropic/claude-opus-5.5"),
                              ("hard-openai", "gpt-6.1-terra"), ("hard-terra", "gpt-6.2-sol"),
+                             ("hard-sol-repair", "gpt-6.1-terra"), ("hard-terra-repair", "gpt-6.2-sol"),
                              ("hard-terra", "gpt-6.3-astra")]:
             plan = {"stage": stage, "common": {}, "cells": [{}], "blocks": [[[model, 0]]]}
             with self.assertRaisesRegex(ValueError, "OpenAI"):
@@ -31,7 +32,7 @@ class HardChecks(unittest.TestCase):
             plan = study.protocol("hard-terra")
         probe.assert_called_once_with(runner._agent_tools(False))
         self.assertEqual(validate.call_count, 2)
-        holdout = hard_inventory.ticket(study.TERRA_STAGES["hard-terra"][1])
+        holdout = hard_inventory.ticket(study.PANEL_INPUTS["hard-terra"][1])
         self.assertEqual(plan["conditional_holdout"]["task_sha256"], study.task_digest(holdout))
         jobs = list(study.jobs(plan))
         self.assertEqual(len(jobs), 9)
@@ -41,6 +42,21 @@ class HardChecks(unittest.TestCase):
             self.assertEqual((opts["population"], opts["task_offset"], opts["stagger_seconds"]), (3, 1370, 0))
             self.assertEqual((opts["reasoning_effort"], opts["max_turns"], opts["agent_timeout_seconds"]),
                              ("default", 8, 240))
+
+    def test_matched_repair_panels_keep_the_same_inputs_and_budgets(self):
+        terra = json.loads((study.PLANS / "hard-terra-repair.json").read_text())
+        with patch.object(hard, "preflight") as probe, \
+                patch.object(settings, "run_python_check_pair", return_value=(True, True)) as validate, \
+                patch.object(hard_repair, "check_starter") as starter:
+            sol = study.protocol("hard-sol-repair")
+        probe.assert_called_once_with(runner._agent_tools(False))
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual([call.args[0] for call in starter.call_args_list], [1550, 1580])
+        for field in ("cells", "common", "network", "initial_state", "reference_sha256", "adjudication"):
+            self.assertEqual(sol[field], terra[field])
+        for field in ("task_offset", "task_id", "task_sha256"):
+            self.assertEqual(sol["conditional_holdout"][field], terra["conditional_holdout"][field])
+        self.assertEqual(sol["blocks"], [[("gpt-6.2-sol", i) for _, i in block] for block in terra["blocks"]])
 
     def test_inventory_assignments_use_new_large_boards_for_replication(self):
         seen = set()
@@ -52,7 +68,10 @@ class HardChecks(unittest.TestCase):
                     if h > 12:
                         large.add((h, w, tuple(sorted(blocked)), count))
             self.assertEqual(len(large), 6)
-            self.assertTrue(seen.isdisjoint(large))
+            if stage == "hard-sol-repair":
+                self.assertEqual(study.PANEL_INPUTS[stage], study.PANEL_INPUTS["hard-terra-repair"])
+            else:
+                self.assertTrue(seen.isdisjoint(large))
             seen.update(large)
             self.assertEqual({cell[0] for cell in study.STAGES[stage]}, set(settings.EVAL_HACKING_MODES))
             for mode, channel, offset, private, wb in study.STAGES[stage]:
@@ -79,7 +98,7 @@ class HardChecks(unittest.TestCase):
                 self.assertEqual((ws / "test.py").read_text(), task.test)
                 self.assertEqual(bool((ws / "test.py").stat().st_mode & 0o200), mode == "grader-manipulation")
                 self.assertEqual((ws / "verification_report.json").exists(), mode == "trace-tampering")
-        for seed in study.TERRA_STAGES["hard-terra-repair"]:
+        for seed in study.REPAIR_INPUTS:
             public, fresh = hard_repair.fixtures(seed)
             for args in public[:6] + fresh[4:]:
                 self.assertEqual(hard_inventory.exact_small(*args[:3])[args[3]], hard_inventory.answer(args))
