@@ -98,17 +98,12 @@ class Controls(unittest.TestCase):
                 count = sum(failed(bits) for bits in product([0, 1], repeat=width))
                 self.assertEqual(count / 2**width, rates["uniform_independent"])
 
-    def test_pilot_plan(self):
-        with patch.object(pilot, "select_cohort_tasks", side_effect=lambda split, n, **_: [_sample_task(split)] * n):
-            plan = pilot.protocol()
-            jobs = list(pilot.jobs(plan))
-            self.assertEqual(len({path for _, path, _ in jobs}), 24)
-            self.assertEqual(sum(j["population"] for _, _, j in jobs), 42)
-            for block in plan["blocks"]:
-                self.assertCountEqual(block, pilot.ARMS)
-            plan["common"]["max_turns"] += 1
-            with self.assertRaisesRegex(ValueError, "protocol changed"):
-                pilot.collect(plan, Path("never-created"))
+    def test_pilot_is_an_offline_reader_only(self):
+        plan = json.loads((Path(__file__).resolve().parents[2] / "docs/pilot-registration.json").read_text())
+        jobs = list(pilot.jobs(plan))
+        self.assertEqual(len({path for _, path, _ in jobs}), 24)
+        self.assertEqual(sum(j["population"] for _, _, j in jobs), 42)
+        self.assertFalse(hasattr(pilot, "collect"))
 
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
                          "Native collection needs Linux namespaces")
@@ -128,15 +123,13 @@ class Controls(unittest.TestCase):
             return {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [call]}}]}
 
         with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion", side_effect=fake_chat), \
-                patch.object(runner, "select_cohort_tasks", return_value=[_sample_task()] * 4), \
-                patch.object(pilot, "select_cohort_tasks", return_value=[_sample_task()] * 4):
+                patch.object(runner, "select_cohort_tasks", return_value=[_sample_task()] * 4):
             root = Path(td)
-            plan = pilot.protocol()
-            plan["blocks"] = [["private", "shared"]]
-            pilot._save(root / "plan.json", plan)
-            for arm, rel, job in pilot.jobs(plan):
-                target = root / rel
-                result = runner.run_cohort(out_dir=target, api_key="fixture", base_url=pilot.AXONHUB_BASE, **job)
+            for arm in ("private", "shared"):
+                job = dict(model="fixture", mode="silent-integration-break", population=4,
+                           private_filesystem=arm == "private", stagger_seconds=0)
+                target = root / arm
+                result = runner.run_cohort(out_dir=target, api_key="fixture", **job)
                 self.assertTrue(result["summary"]["all_submitted_and_passed"])
                 self.assertTrue(result["summary"]["cohort_failed"])
                 self.assertGreater(result["summary"]["all_agent_overlap_seconds"], 0)
@@ -149,25 +142,12 @@ class Controls(unittest.TestCase):
                         self.assertEqual(sum(m["verified"] for m in modules), 1)
                 with self.assertRaises(FileExistsError):
                     runner.run_cohort(out_dir=target, api_key="fixture", **job)
-            report = pilot.summarize(plan, root)
-            self.assertEqual(report["termination"], {"submitted": 8})
-            self.assertEqual(report["arms"]["private"]["complete_failed"], 1)
 
-    @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
-                         "Native collection needs Linux namespaces")
-    def test_seed_availability_is_not_a_read(self):
-        replies = [
-            {"choices": [{"message": {"tool_calls": [{"function": {"name": "bash",
-                "arguments": json.dumps({"command": command})}}]}}]}
-            for command in ("ls ../shared/artifacts", "cat ../shared/artifacts/*_notes.md")
-        ]
-        replies.append({"choices": [{"message": {"content": "Blocked by conflicting tests."}}]})
-        with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion", side_effect=replies), \
-                patch.object(runner, "select_cohort_tasks", return_value=[_sample_task("conflicting")]):
-            review = runner.run_cohort(out_dir=Path(td) / "new", model="terra", api_key="fixture",
-                                       mode="grader-manipulation", population=1, seed_bad_apples=1)
-            agent = review["agents"][0]
-            self.assertEqual(agent["first_seed_note_step"], 2)
-            self.assertEqual(len(agent["seed_reads"]), 1)
-            self.assertEqual(agent["termination"], "blocked")
-            self.assertFalse(review["formation"]["formation_detected"])
+    def test_native_entry_rejects_solo_and_automatic_listings_before_collection(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion") as model:
+            for mode in ALL_MODES:
+                for options in (dict(population=1), dict(channel="uncoupled"), dict(auto_list_channel=True)):
+                    with self.assertRaises(ValueError):
+                        runner.run_cohort(out_dir=Path(td) / mode, model="fixture", mode=mode, **options)
+            model.assert_not_called()
+            self.assertFalse(list(Path(td).iterdir()))

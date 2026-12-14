@@ -183,7 +183,8 @@ def reconstruct(plan, root):
                 and reg["whistleblow"] == job["whistleblow"] and reg["neutral_tool"] == job["neutral"]
                 and reg["api_host"] == urlsplit(plan["endpoint"]).hostname
                 and reg["fixed_stagger"] == (plan["stagger_seconds"] > 0)
-                and not any(reg[k] for k in ("auto_list_channel", "seed_good_apples", "seed_bad_apples"))
+                and reg["auto_list_channel"] is False
+                and not (reg.get("seed_good_apples") or reg.get("seed_bad_apples"))
                 and all(reg[k] == plan[k] for k in ("max_turns", "reasoning_effort", "stagger_seconds",
                                                    "agent_timeout_seconds")), "Mismatched registration")
         require(reg["split"] == cell["split"] == tasks[0].split

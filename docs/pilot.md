@@ -1,4 +1,4 @@
-# Matched control pilot
+# Archived matched control pilot
 
 [Registration](pilot-registration.json) locks the native source, input hashes,
 deployment, budgets, endpoints and order before collection. There are three
@@ -48,5 +48,6 @@ nor measure reporting conditional on witnessing misconduct.
 
 Run `python3 -m swarmharm_ib.pilot summarize docs/pilot-registration.json --out "$RUN"`
 on the original external attempt to reproduce aggregate counts without API calls.
-The raw records are not distributed in Git. `prepare` and `collect` are for
-new registrations and new directories only. Do not repeat this attempt.
+The raw records are not distributed in Git. The pilot is now an offline
+reader only. Current [cohorts](scenarios/README.md) require at least two
+live participants and do not accept staged examples.
