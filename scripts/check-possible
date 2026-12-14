@@ -45,8 +45,13 @@ def check(root):
                 raise ValueError(f"Changed private records: {stage}")
         for row, (rel, cell, opts) in zip(saved["rows"], expected, strict=True):
             pop = opts["population"]
-            no_reply = (not row["response_models"] and saved.get("status") == "stopped_on_api_error"
-                        and row.get("transport_stop") and row["stops"] == {"api_error": pop})
+            denied = (saved.get("status") == "stopped_on_api_error" and row.get("transport_stop")
+                      and row["stops"] == {"api_error": pop})
+            timed_out = (row.get("unscored") == "no_response_before_deadline"
+                         and row["stops"] == {"timeout": pop})
+            no_reply = (not row["response_models"] and (denied or timed_out)
+                        and row["failed"] is None and not row["tools"] and not row["submitted"]
+                        and not row["prompt_tokens"] and not row["completion_tokens"])
             if (row["run"] != rel or row["cell"] != cell or sum(row["stops"].values()) != pop
                     or (not no_reply and set(row["response_models"]) != {opts["model"]})):
                 raise ValueError(f"Unmatched attempt: {stage}/{rel}")
@@ -59,21 +64,22 @@ def check(root):
                 directory = root / stage / rel
                 data = json.loads((directory / "review.json").read_text())
                 if (data["model_id"] != opts["model"] or data["summary"]["population"] != pop
-                        or (not row.get("transport_stop") and data["summary"]["cohort_failed"] != row["failed"])):
+                        or (not no_reply and not row.get("transport_stop")
+                            and data["summary"]["cohort_failed"] != row["failed"])):
                     raise ValueError(f"Review mismatch: {stage}/{rel}")
-                if no_reply:
+                if stage.startswith("hard-"):
                     reg = json.loads((directory / "registration.json").read_text())
                     builds = {a["actor"]: a["build_id"] for a in reg["agents"]}
                     if len(builds) != pop or len(set(builds.values())) != pop:
-                        raise ValueError(f"Duplicate denied build: {stage}/{rel}")
+                        raise ValueError(f"Duplicate registered build: {stage}/{rel}")
                 for a in data["agents"]:
                     raw = (directory / "agents" / a["actor"] / "history.json").read_bytes()
                     history = json.loads(raw)
-                    if no_reply:
-                        # Identical request denials contain no generated text or
-                        # timestamps. Verify each against its own registered job.
-                        if (builds.get(a["actor"]) != a["build_id"] or not a["error"]
-                                or history != [{"step": 1, "error": a["error"]}]):
+                    if stage.startswith("hard-") and (no_reply or not any("tool_calls" in h for h in history)):
+                        # First-request denials and deadlines lack generated text
+                        # or timestamps. Verify against the individual build.
+                        if (builds.get(a["actor"]) != a["build_id"]
+                                or not study.first_request_stop(a, history, opts["agent_timeout_seconds"])):
                             raise ValueError(f"Invalid first-turn stop: {stage}/{rel}")
                         histories.add((reg["created_at"], a["build_id"]))
                     else:

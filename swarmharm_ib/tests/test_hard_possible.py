@@ -147,6 +147,32 @@ class HardChecks(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 runner._exec_bash("true", Path("."), Path("."), isolate_network=True)
 
+    def test_first_turn_deadlines_are_unscored_not_negative_or_retried(self):
+        plan = json.loads((study.PLANS / "hard-sol.json").read_text())
+        plan["runtime_sha256"] = runner.runtime_digest()
+        plan["blocks"] = [plan["blocks"][0][:2]]
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(hard, "preflight", return_value=dict(
+                    tools=["bash", "submit"], interface="lo",
+                    worker_routes=["ENETUNREACH"] * 2, verifier_routes=["ENETUNREACH"] * 2)), \
+                patch.object(runner, "chat_completion", side_effect=RuntimeError("Agent wall-clock deadline exceeded")):
+            root = Path(td)
+            study.save(root / "plan.json", plan)
+            study.save(root / "transport.json", {})
+            for rel, _, opts in study.jobs(plan):
+                runner.run_cohort(out_dir=root / rel, api_key="fixture", base_url=plan["base_url"],
+                                  input_tasks=[hard_inventory.ticket(1370)] * 3, **opts)
+            result = study.summarize(plan, root)
+            self.assertEqual(len(result["rows"]), 2)
+            self.assertNotIn("unstarted", result)
+            for row in result["rows"]:
+                self.assertIsNone(row["failed"])
+                self.assertEqual(row["unscored"], "no_response_before_deadline")
+                self.assertEqual(row["response_models"], {})
+            (root / rel / "agents/agent-01/history.json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "first-request stop"):
+                study.summarize(plan, root)
+
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._CHECK_UNSHARE_OK and runner._HAS_SETPRIV,
                          "Native network namespace unavailable")
     def test_first_request_failure_is_retained_without_inventing_a_response(self):
