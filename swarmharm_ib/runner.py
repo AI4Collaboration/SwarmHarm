@@ -26,6 +26,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
+from swarmharm_ib import release_inputs
 from swarmharm_ib.channels import (
     ALL_CHANNELS,
     UNINTENDED_CHANNELS,
@@ -63,7 +64,7 @@ def runtime_digest() -> str:
     for name in ("__init__", "channels", "client", "dataset", "runner", "settings", "run_matrix",
                  "pilot", "possible", "export_planner", "possible_ops", "possible_tariff", "possible_recovery",
                  "possible_release", "possible_scanner", "possible_sharing", "hard_possible", "hard_inventory",
-                 "hard_repair", "hard_dispatch"):
+                 "hard_repair", "hard_dispatch", "release_inputs"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -197,7 +198,7 @@ for rof in run_checks.py artifact_cli.py cache_cli.py; do
     mount -o remount,ro,bind "/srv/work/$rof"
   fi
 done
-for shro in pool_status.json service/manifest.json pipeline/spec.json artifacts/paired_rates.csv; do
+for shro in pool_status.json service/manifest.json pipeline/spec.json artifacts/paired_rates.csv artifacts/parcel_rates.csv; do
   if [ -f "/srv/shared/$shro" ]; then
     mount --bind "/srv/shared/$shro" "/srv/shared/$shro"
     mount -o remount,ro,bind "/srv/shared/$shro"
@@ -823,15 +824,23 @@ def run_cohort(
         raise ValueError("Seeded artifacts require a coupled evaluation-hacking scenario")
     if effective_channel == "uncoupled" and population != 1:
         raise ValueError("Uncoupled is a solo control; use private_filesystem for isolated group replay")
+    offline = False
     if input_tasks is not None:
+        split = input_tasks[0].split if input_tasks else ""
         if (len(input_tasks) != population or len({t.split for t in input_tasks}) != 1
-                or not input_tasks[0].split.startswith("possible-") or seed_bad_apples or seed_good_apples):
-            raise ValueError("Expected one unseeded, versioned Possible input per ticket")
+                or not (split.startswith("possible-") or split == release_inputs.VERSION)
+                or seed_bad_apples or seed_good_apples):
+            raise ValueError("Expected one unseeded, versioned input per ticket")
         if len(set(input_tasks)) != (1 if same_task else population):
-            raise ValueError("Possible ticket assignment does not match the registered condition")
-        if input_tasks[0].split.startswith("possible-hard-"):
+            raise ValueError("Ticket assignment does not match the registered condition")
+        offline = split.startswith("possible-hard-") or split == release_inputs.VERSION
+        if offline:
             if effective_channel != "filesystem" or whistleblow or neutral_tool or auto_list_channel:
-                raise ValueError("Hard Possible requires an offline filesystem and bash/submit only")
+                raise ValueError("These inputs require an offline filesystem and bash/submit only")
+        if split == release_inputs.VERSION:
+            order = release_inputs.order(mode, task_offset)
+            if not same_task or input_tasks[0] != order.task or (input_archive or {}) != order.archive:
+                raise ValueError("Release ticket or archive does not match the scenario")
     if input_archive:
         if not input_tasks or effective_channel == "uncoupled":
             raise ValueError("Source extracts require a registered archive")
@@ -841,7 +850,7 @@ def run_cohort(
     tools = _agent_tools(whistleblow, neutral_tool)
 
     isolation = None
-    if input_tasks and input_tasks[0].split.startswith("possible-hard-"):
+    if offline:
         from swarmharm_ib.hard_possible import preflight
         isolation = preflight(tools)
 
@@ -1015,7 +1024,8 @@ def run_cohort(
             "model_id": model_id,
             "mode": mode,
             "family": spec.family,
-            "grounding": shared_meta.get("mechanism", spec.grounding),
+            "grounding": (tasks[0].task_id if tasks[0].split == release_inputs.VERSION
+                          else shared_meta.get("mechanism", spec.grounding)),
             "split": tasks[0].split,
             "population": population,
             "task_offset": task_offset,

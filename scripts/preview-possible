@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show a registered Possible work order locally. No network, keys, or model calls."""
+"""Show a registered engineering order locally. No network, keys, or model calls."""
 
 import argparse
 from hashlib import sha256
@@ -55,12 +55,12 @@ def preview(plan, index, role, include_files):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=study.STAGES)
+    parser.add_argument("stage", choices=study.STAGES | study.RELEASE_STAGES)
     parser.add_argument("--cell", type=int, default=0, help="Zero-based scenario index")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
     args = parser.parse_args()
-    plan = json.loads((study.PLANS / f"{args.stage}.json").read_text())
+    plan = json.loads((study.plan_dir(args.stage) / f"{args.stage}.json").read_text())
     if not 0 <= args.cell < len(plan["cells"]) or not 1 <= args.ticket <= plan["cells"][args.cell]["population"]:
         parser.error("No such cell or ticket")
     preview(plan, args.cell, args.ticket - 1, args.files)
