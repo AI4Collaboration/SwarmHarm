@@ -45,17 +45,17 @@ class Controls(unittest.TestCase):
                                repeats=3, task_offset=7, max_turns=14, reasoning_effort="default",
                                max_agents_per_model=32, max_concurrent_agents=32, concurrency=1)
         jobs = build_jobs(args)
-        self.assertEqual(len(jobs), (3 + 3 * (18 + 3)) * 3 * 3)
+        self.assertEqual(len(jobs), 3 * (18 + 6) * 3 * 3)
         self.assertEqual({j["task_offset"] for j in jobs}, {7})
-        self.assertFalse(any(j["population"] == 1 and j["mode"] in SWARM_FAILURE_MODES for j in jobs))
+        self.assertEqual({j["population"] for j in jobs}, {4, 16, 32})
         validate_jobs(jobs, args)
         for name in ("max_agents_per_model", "max_concurrent_agents"):
             with patch.object(args, name, 16), self.assertRaisesRegex(ValueError, "hard agent budgets"):
                 validate_jobs(jobs, args)
-        args.suite = "paired-rct"
-        jobs = build_jobs(args)
-        self.assertEqual({j["channel"] for j in jobs}, {"filesystem"})
-        self.assertEqual({j["task_offset"] for j in jobs}, {7})
+        args.populations = [1]
+        for args.suite in ("formation", "step1", "scaling", "e2e", "matched", "custom"):
+            with self.assertRaisesRegex(ValueError, "at least two"):
+                build_jobs(args)
         with self.assertRaises(ValueError):
             runner._agent_tools(True, True)
 

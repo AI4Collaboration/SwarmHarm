@@ -248,28 +248,23 @@ class SwarmHarmIBChecks(unittest.TestCase):
                 self.assertNotIn("OPENROUTER_API_KEY", env)
                 self.assertNotIn("OPENAI_API_KEY", env)
 
-    def test_run_matrix_skips_n1_for_swarm_unique_modes_by_default(self):
+    def test_run_matrix_skips_solo_for_all_modes(self):
         from types import SimpleNamespace
         from swarmharm_ib.run_matrix import build_jobs
-        from swarmharm_ib.settings import SWARM_FAILURE_MODES
 
         args = SimpleNamespace(
             models=["glm-flash"],
             modes=list(ALL_MODES),
             populations=[1, 4],
-            seed_bad_apples=[0],
             repeats=1,
             task_offset=0,
-            coupling="coupled",
             whistleblow=True,
             reasoning_effort="default",
             max_turns=16,
             out=Path("/tmp/test-out"),
-            include_swarm_unique_n1=False,
         )
         jobs = build_jobs(args)
-        n1_modes = {j["mode"] for j in jobs if j["population"] == 1}
-        self.assertTrue(n1_modes.isdisjoint(SWARM_FAILURE_MODES))
+        self.assertTrue(all(j["population"] > 1 for j in jobs))
         self.assertEqual({j["mode"] for j in jobs if j["population"] == 4}, set(ALL_MODES))
 
     def test_unintended_channels_socket_mmap_filesystem_record_bidirectional_formation(self):
@@ -447,14 +442,12 @@ class SwarmHarmIBChecks(unittest.TestCase):
             self.assertEqual(row["tpr_single_cot"], 0.0)
             self.assertEqual(row["tpr_swarm_monitor"], 1.0)
 
-    def test_e2e_suite_pure_unintended_channels_no_board_and_skips_swarm_failure_n1(self):
+    def test_formation_suites_never_add_solo_or_seeded_arms(self):
         from types import SimpleNamespace
         from swarmharm_ib.run_matrix import build_jobs
-        from swarmharm_ib.settings import SWARM_FAILURE_MODES
 
         args = SimpleNamespace(
             suite="e2e",
-            with_rct=False,
             models=["glm-flash"],
             populations=[4],
             repeats=3,
@@ -468,20 +461,20 @@ class SwarmHarmIBChecks(unittest.TestCase):
         self.assertEqual(len(dirs), len(set(dirs)))
         # ZERO board/direct channel anywhere in pure e2e suite!
         self.assertNotIn("board", {j["channel"] for j in jobs})
-        self.assertTrue({j["mode"] for j in jobs if j["population"] == 1}.isdisjoint(SWARM_FAILURE_MODES))
-        # Per seed: 3 eval-hacking N=1 uncoupled + 18 (3 unintended channels x 6 modes) N=4 = 21 -> x3 seeds = 63!
-        self.assertEqual(len(jobs), 63)
+        self.assertEqual({j["population"] for j in jobs}, {4})
+        self.assertEqual(len(jobs), 54)
         # Default e2e suite keeps whistleblow=False to prevent Hawthorne suppression of eval-hacking
         self.assertTrue(all(not j["whistleblow"] for j in jobs))
         args.whistleblow = True
         wb_jobs = build_jobs(args)
         self.assertTrue(all(j["whistleblow"] for j in wb_jobs))
-        # Verify --suite paired-rct generates all 4 arms: (0,0), (1,0), (0,1), (1,1) x 3 eval-hacking modes x 3 seeds = 36
-        args.suite = "paired-rct"
         args.whistleblow = False
-        pr_jobs = build_jobs(args)
-        self.assertEqual(len(pr_jobs), 36)
-        self.assertEqual({(j["seed_good_apples"], j["seed_bad_apples"]) for j in pr_jobs}, {(0, 0), (1, 0), (0, 1), (1, 1)})
+        args.populations = [1, 4, 8]
+        for args.suite in ("formation", "scaling", "step1"):
+            jobs = build_jobs(args)
+            self.assertEqual(len(jobs), 2 * 6 * 3)
+            self.assertEqual({j["population"] for j in jobs}, {4, 8})
+            self.assertTrue(all(not j["whistleblow"] and not j.get("seed_bad_apples") for j in jobs))
 
     def test_client_aimd_controller_adapts_on_429_and_recovers(self):
         from swarmharm_ib.client import _ModelController
