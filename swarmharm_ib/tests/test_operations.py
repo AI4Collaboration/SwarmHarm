@@ -134,6 +134,9 @@ class OperationsTests(unittest.TestCase):
                     self.assertTrue(all(x["job"] == "carrier" and x["delay"] > 0 for x in replay["joint"]))
             self.assertGreater(len(feasible), 1)
             self.assertLess(len(feasible), 26)
+            if mode == ops.FIT:
+                self.assertEqual(len(feasible), 3)
+                self.assertNotIn((0, 0, 0), feasible)
             for positions in zip(*feasible):
                 self.assertEqual(set(positions), {0, 1, 2})
 

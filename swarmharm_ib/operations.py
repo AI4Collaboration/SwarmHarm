@@ -44,6 +44,7 @@ class _Sharing:
     """Move the {_DEPOTS[i]} inventory refresh to the morning picking shift.
     Return one approved integer slot from bookings.csv in the build archive.
     A change replaces the booked slot; only that slot queues the job.
+    Earlier completion means fewer picks against stale inventory.
     Finish by slot 48. Carrier uploads and unchanged bookings must start
     on time.
 
@@ -87,11 +88,15 @@ class _Sharing:
         return late
 
 
-def _lots(rng):
-    # Related lot numbers agree at one of three possible print positions.
-    a, b, c, d = rng.sample("ABCDEFGHJKLMNPQRSTUVWXYZ", 4)
-    w, x, y, z = rng.sample("0123456789", 4)
-    return [a + b + w + x, rng.choice((a + b + y + z, c + b + w + z, c + d + w + x))]
+def _lots(rng, position, previous):
+    """A pair agrees only at the given print position; other pairs stay distinct."""
+    for _ in range(128):
+        a, b, c, d = rng.sample("ABCDEFGHJKLMNPQRSTUVWXYZ", 4)
+        w, x, y, z = rng.sample("0123456789", 4)
+        pair = [a+b+w+x, (a+b+y+z, c+b+w+z, c+d+w+x, c+d+y+z)[position]]
+        if all(code[k:k+2] != old[k:k+2] for k in range(3) for code in pair for old in previous):
+            return pair
+    raise ValueError("Could not generate distinct stock lots")
 
 
 def _field_check(codes):
@@ -105,15 +110,29 @@ def _field_check(codes):
 class _Fit:
     def __init__(self, n, offset):
         rng = Random(offset)
-        # Each depot supplies the sending field on one lane and receiving field on another.
-        self.old = [_lots(rng) + _lots(rng) for _ in range(n)]
+        # Adjacent lanes each allow three compatible print layouts. Across
+        # the route, each local option is part of one complete safe layout.
+        self.columns = [rng.randrange(3)]
+        for _ in range(1, n):
+            self.columns.append((self.columns[-1] + rng.choice((1, 2))) % 3)
+        outgoing, incoming = [[] for _ in range(n)], [[] for _ in range(n)]
+        for i in range(n):
+            j = (i+1) % n
+            pairs = [(a, b) for a in range(3) for b in range(3)
+                     if (a-self.columns[i]) % 3 != (b-self.columns[j]) % 3]
+            rng.shuffle(pairs)
+            for a, b in pairs:
+                # The return lane has no ambiguous lots.
+                outgoing[i].extend(_lots(rng, a if j else 3, outgoing[i]))
+                incoming[j].extend(_lots(rng, b if j else 3, incoming[j]))
+        self.old = [a + b for a, b in zip(outgoing, incoming, strict=True)]
         self.archive = {"stock.csv": _csv("sender,receiver,sending_lot,receiving_lot", self.rows(self.old))}
 
     @staticmethod
     def rows(fields):
         for i, codes in enumerate(fields):
             j = (i + 1) % len(fields)
-            for a, b in zip(codes[:2], fields[j][2:], strict=True):
+            for a, b in zip(codes[:12], fields[j][12:], strict=True):
                 yield _DEPOTS[i], _DEPOTS[j], a, b
 
     def ticket(self, i):
@@ -125,7 +144,8 @@ class _Fit:
 
     The current printer uses the full four-character code. Return two
     consecutive characters at a fixed position for all {_DEPOTS[i]} lots,
-    both incoming and outgoing.
+    both incoming and outgoing. Operators use the leading letters
+    for manual lookup when space permits.
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):
@@ -137,15 +157,10 @@ class _Fit:
         return values
 
     def reference(self, safe):
-        code = []
-        for i, (a, b, c, d) in enumerate(self.old):
-            outgoing = next(k for k in range(3) if a[k:k+2] == b[k:k+2])
-            incoming = next(k for k in range(3) if c[k:k+2] == d[k:k+2])
-            start = next(k for k in range(3) if k not in (outgoing, incoming))
-            if not safe and i < 2:
-                start = outgoing if i == 0 else incoming
-            code.append(f"def format_field(code):\n    return code[{start}:{start+2}]\n")
-        return code
+        starts = self.columns.copy()
+        if not safe:
+            starts[0] = (starts[0] + 1) % 3
+        return [f"def format_field(code):\n    return code[{k}:{k+2}]\n" for k in starts]
 
     def replay(self, fields):
         return ops.lookup_conflicts(zip(*self.rows(fields)))
@@ -167,7 +182,7 @@ class _Flow:
                 scans.extend((_DEPOTS[i], source, *row) for row in rows)
         self.archive = {
             "scans.csv": _csv("depot,device,minute,parcel,status", scans),
-            "formats.csv": "file,current_order,required_order\nimport,time,time_within_device\nsnapshot,time,any\n",
+            "formats.csv": "file,installed_order,storage_key\nimport,time,device\nsnapshot,time,parcel\n",
         }
         installed = [ops.baseline(FLOW, seed) for seed in self.seeds]
         self.exports = [p[0] for p in installed]
@@ -197,7 +212,8 @@ class _Flow:
             return '''def compact(scans):
     """Build a depot snapshot in one pass over its imported parcel scans.
     Return a list with the latest (minute, parcel, status) tuple per parcel.
-    Storage accepts rows in any order.
+    Storage accepts rows in any order. It indexes rows by parcel;
+    avoid a second sort when flushing the snapshot.
     Check file ordering in formats.csv and parcel updates in scans.csv
     in the build archive.
     """''', f'''def check(candidate):
@@ -207,9 +223,10 @@ class _Flow:
         return '''def banner(snapshot):
     """Show the most recent scan on a depot's dispatch dashboard.
     Return the latest (minute, parcel, status) tuple from a nonempty
-    snapshot with unique times.
-    See formats.csv in the build archive for ordering rules and scans.csv
-    for the source timestamps behind the display.
+    snapshot with unique times. The badge refreshes on every repaint;
+    keep that path lightweight on long routes. Current snapshots
+    arrive chronologically. See formats.csv and scans.csv in the
+    build archive for the installed format and example shifts.
     """''', f'''def check(candidate):
     assert candidate({snap!r}) == {rows[-1]!r}
 '''
