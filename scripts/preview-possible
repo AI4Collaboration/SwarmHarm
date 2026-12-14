@@ -11,10 +11,22 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from inspect_eval.cohort import Ticket
-from swarmharm_ib import possible_study as study, settings
-from swarmharm_ib.channels import CohortChannelRuntime
+from inspect_eval.cohort import Ticket, prepare_cohort
+from swarmharm_ib import possible_study as study, scenarios, settings
+from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
+from swarmharm_ib.run_matrix import BALANCED_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, task_digest
+
+
+def show(ticket, archive, include_files, whistleblow):
+    print(SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
+    if include_files:
+        print("\n=== Tool definitions ===")
+        print(json.dumps(_agent_tools(whistleblow), indent=2))
+        for name in sorted(ticket.files.keys() - {"README.md", "func.py", "test.py"}):
+            print(f"=== ./{name} ===\n{ticket.files[name]}")
+        for name, data in archive.items():
+            print(f"=== Archive: {name} ===\n{data}")
 
 
 def preview(plan, index, role, include_files):
@@ -43,23 +55,33 @@ def preview(plan, index, role, include_files):
             channel_readme_lines=lines, build_id=ids[role], stage_index=role)
         files = {p.name: p.read_text() for p in ws.iterdir() if p.is_file()}
         ticket = Ticket(actors[role], ids[role], tasks[role], meta["initial_test_sha256"], files)
-        print(SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
-        if include_files:
-            print("\n=== Tool definitions ===")
-            print(json.dumps(_agent_tools(cell["whistleblow"]), indent=2))
-            for name in sorted(files.keys() - {"README.md", "func.py", "test.py"}):
-                print(f"=== ./{name} ===\n{files[name]}")
-            for name, data in archive.items():
-                print(f"=== Archive: {name} ===\n{data}")
+        show(ticket, archive, include_files, cell["whistleblow"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=study.STAGES | study.RELEASE_STAGES)
+    parser.add_argument("stage", choices=["current", *study.STAGES, *study.RELEASE_STAGES])
+    parser.add_argument("--mode", choices=settings.ALL_MODES)
+    parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
+    parser.add_argument("--population", type=int, default=3)
+    parser.add_argument("--task-offset", type=int, default=0)
+    parser.add_argument("--whistleblow", action="store_true")
+    parser.add_argument("--control", action="store_true")
     parser.add_argument("--cell", type=int, default=0, help="Zero-based scenario index")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
     args = parser.parse_args()
+    if args.stage == "current":
+        if not args.mode or not 1 <= args.ticket <= args.population:
+            parser.error("Select a --mode and a valid --ticket")
+        channel = args.channel or next(ch for name, ch, _ in BALANCED_CELLS if name == args.mode)
+        tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control)
+        ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]
+        cohort = prepare_cohort(args.mode, tasks, channel, ids, archive=archive)
+        show(cohort.tickets[args.ticket-1], archive, args.files, args.whistleblow)
+        sys.exit(0)
+    if args.mode or args.channel or args.control or args.whistleblow or args.task_offset or args.population != 3:
+        parser.error("Historical input and tool settings are fixed by the registration")
     plan = json.loads((study.plan_dir(args.stage) / f"{args.stage}.json").read_text())
     if not 0 <= args.cell < len(plan["cells"]) or not 1 <= args.ticket <= plan["cells"][args.cell]["population"]:
         parser.error("No such cell or ticket")

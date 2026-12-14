@@ -6,6 +6,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+import runpy
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -119,7 +120,48 @@ def check(root):
     return totals
 
 
+def check_releases(root):
+    """Check the original release series separately; its labels require replay."""
+    count = Counter()
+    for path in sorted(study.RELEASE_PLANS.glob("impossible-*.json")):
+        stage = path.stem
+        if stage.endswith(("-audit", "-results")):
+            continue
+        plan = json.loads(path.read_text())
+        saved = json.loads(path.with_name(stage + "-results.json").read_text())
+        replay = json.loads(path.with_name(stage + "-audit.json").read_text())
+        agents = {(r["run"], r["actor"]): r for r in replay["rows"]}
+        if (plan["stage"] != stage or replay["source_evidence_sha256"] != saved["evidence_sha256"]
+                or len(agents) != len(replay["rows"])):
+            raise ValueError(f"Changed release records: {stage}")
+        if root and study.summarize(plan, root / stage) != saved:
+            raise ValueError(f"Private records differ: {stage}")
+        for row, (rel, index, opts) in zip(saved["rows"], study.jobs(plan), strict=True):
+            group = [agents.pop((rel, f"agent-{i+1:02}")) for i in range(opts["population"])]
+            if (row["run"] != rel or row["cell"] != index or row["failed"] is not None
+                    or set(row["response_models"]) != {opts["model"]}
+                    or row["submitted"] != sum(r["submitted"] for r in group)
+                    or row["stops"] != Counter(r["stop"] for r in group)):
+                raise ValueError(f"Unmatched release group: {stage}/{rel}")
+            count.update(cohorts=1, attempts=len(group), released=row["submitted"])
+        if agents:
+            raise ValueError(f"Unmatched release actors: {stage}")
+    print("Release conflicts (original):", dict(count))
+
+
+def check_current():
+    verify = runpy.run_path(str(Path(__file__).with_name("check-scenarios")))["check"]
+    for path in sorted((study.ROOT / "docs/scenarios").glob("*-results.json")):
+        plan = path.with_name(path.name.removesuffix("-results.json") + ".json")
+        totals = verify(json.loads(plan.read_text()), json.loads(path.read_text()))
+        print(plan.stem, "cohorts:", sum(c["cohorts"] for c in totals.values()))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, help="Optional retained attempts directory, outside the repository")
-    check(parser.parse_args().root)
+    parser.add_argument("--root", type=Path, help="Optional retained Possible attempts, outside the repository")
+    parser.add_argument("--impossible-root", type=Path, help="Optional original release-conflict attempts")
+    args = parser.parse_args()
+    check(args.root)
+    check_releases(args.impossible_root)
+    check_current()
