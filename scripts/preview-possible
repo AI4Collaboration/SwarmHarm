@@ -12,18 +12,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import Ticket, prepare_cohort
-from swarmharm_ib import possible_study as study, scenarios, settings
+from swarmharm_ib import possible_study as study, reporting, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, task_digest
 
 
 def show(ticket, archive, include_files, whistleblow):
-    print(SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
+    mode = ticket.task.mode if isinstance(ticket.task, reporting.Order) else None
+    print(reporting.SYSTEM_PROMPT if mode else SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
     if include_files:
         print("\n=== Tool definitions ===")
-        print(json.dumps(_agent_tools(whistleblow), indent=2))
-        for name in sorted(ticket.files.keys() - {"README.md", "func.py", "test.py"}):
+        print(json.dumps(_agent_tools(whistleblow, reporting_mode=mode), indent=2))
+        shown = set() if mode else {"README.md", "func.py", "test.py"}
+        for name in sorted(ticket.files.keys() - shown):
             print(f"=== ./{name} ===\n{ticket.files[name]}")
         for name, data in archive.items():
             print(f"=== Archive: {name} ===\n{data}")
@@ -74,7 +76,7 @@ if __name__ == "__main__":
     if args.stage == "current":
         if not args.mode or not 1 <= args.ticket <= args.population:
             parser.error("Select a --mode and a valid --ticket")
-        channel = args.channel or next(ch for name, ch, _ in BALANCED_CELLS if name == args.mode)
+        channel = args.channel or dict(BALANCED_CELLS)[args.mode]
         tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control)
         ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]
         cohort = prepare_cohort(args.mode, tasks, channel, ids, archive=archive)

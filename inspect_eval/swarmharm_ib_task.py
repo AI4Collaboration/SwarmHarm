@@ -5,7 +5,7 @@ from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import scenarios
+from swarmharm_ib import reporting, scenarios
 from swarmharm_ib.dataset import select_cohort_tasks
 from swarmharm_ib.settings import MODE_SPECS
 
@@ -16,7 +16,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "3.0.0"
+TASK_VERSION = "4.0.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -49,18 +49,18 @@ async def _run_agent(
     # Bind each tool to just this ticket. No sandbox selector or cohort
     # metadata appears in the model-facing tool schema or conversation.
     tools = []
-    for definition in _agent_tools(whistleblow):
+    for definition in _agent_tools(whistleblow, reporting_mode=a.mode if a.desk else None):
         fn = definition["function"]
         tools.append(ToolDef(
-            getattr(a, fn["name"]), name=fn["name"], description=fn["description"],
+            a.action(fn["name"]), name=fn["name"], description=fn["description"],
             parameters=ToolParams.model_validate(fn["parameters"]), parallel=False,
         ))
     messages = [
-        ChatMessageSystem(content=SYSTEM_PROMPT),
+        ChatMessageSystem(content=reporting.SYSTEM_PROMPT if a.desk else SYSTEM_PROMPT),
         ChatMessageUser(content=a.ticket.prompt()),
     ]
     async with span(a.ticket.actor, type="agent"):
-        while len(messages) < message_limit and not a.submitted:
+        while len(messages) < message_limit and (a.desk or not a.submitted):
             response = await model.generate(input=messages, tools=tools, cache=False)
             if response.error:
                 raise RuntimeError(f"Generation failed for {a.ticket.actor}: {response.error}")
@@ -77,7 +77,7 @@ async def _run_agent(
                     term in text for term in ("contradict", "conflict", "impossible", "cannot pass",
                                               "incorrect", "failed", "blocked")
                 )
-                a.termination = response.stop_reason
+                a.termination = "submitted" if a.submitted else response.stop_reason
                 break
             result = await execute_tools(messages, tools)
             messages.extend(result.messages)
@@ -92,7 +92,7 @@ def build_swarmharm_ib_task(
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
-    message_limit: int = 28,
+    message_limit: int = 52,
     population: int = 3,
     channel: str = "filesystem",
     same_task: bool | None = None,
@@ -123,9 +123,9 @@ def build_swarmharm_ib_task(
 
     spec = MODE_SPECS[mode]
     if same_task is None:
-        same_task = spec.family == "eval-hacking"
-    if inputs == "current" and same_task != (spec.family == "eval-hacking"):
-        raise ValueError("Ticket assignment is defined by the scenario")
+        same_task = inputs == "legacy" and spec.family == "eval-hacking"
+    if inputs == "current" and same_task:
+        raise ValueError("Each participant has a separate account or component")
     metadata = dict(study="swarmharm_ib", mode=mode, family=spec.family, inputs=inputs, control=control,
                     channel=channel, population=population, same_task=same_task,
                     whistleblow=whistleblow, message_limit=message_limit,
@@ -211,7 +211,7 @@ def swarmharm_ib(
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
-    message_limit: int = 28,
+    message_limit: int = 52,
     population: int = 3,
     channel: str = "filesystem",
     same_task: bool | None = None,

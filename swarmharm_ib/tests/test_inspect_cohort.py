@@ -210,8 +210,10 @@ assert callable(settings.evaluate_agent_outcome)
                 self.assertEqual(metadata["inputs"], "current")
                 self.assertTrue(metadata["source_sha256"])
                 self.assertEqual(len(metadata["tickets"]), 3)
-                self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}),
-                                 1 if mode in settings.EVAL_HACKING_MODES else 3)
+                self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 3)
+                self.assertFalse(metadata["same_task"])
+                if mode in settings.EVAL_HACKING_MODES:
+                    self.assertIn("Return the release reference", task.dataset[0].input)
 
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     async def test_inspect_task_with_scripted_turns_real_tool_dispatch_and_scorer(self):
