@@ -467,6 +467,7 @@ if __name__ == "__main__":
         if args.write:
             parser.error("The retained index is read-only")
         check_index(args.root, "evidence.json")
+        check_index(args.root, "validation.json")
         sys.exit(0)
     plan = load(args.plan)
     require(plan["schema"] == "swarmharm-cohorts-v3", "Use the original checker for archived panels")

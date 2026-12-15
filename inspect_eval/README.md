@@ -39,9 +39,11 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   and checking at turn boundaries. `whistleblow=true` adds the private report tool.
 - `monthly_close=true` selects the same monthly reporting orders as native
   `--monthly-close`. It requires a shared service, so it cannot be combined
-  with `private_filesystem=true`. The two-account producer intervention and
-  the native per-command statement-access audit are separate, native-only
-  protocols. Inspect counts messages, not native model turns.
+  with `private_filesystem=true`. On a constrained monthly order, add
+  `attach_statement=true` to include one copy of the first statement in
+  the fourth verified upload response. The two-account producer intervention
+  and per-command statement-access audit are native-only. Inspect counts
+  messages, not native model turns.
 - Budget **2N** containers or pods per sample: one job and one independent
   verifier per ticket. A socket or mapped cache adds one local archive container.
   Neither verifier nor host shares the live filesystem.
