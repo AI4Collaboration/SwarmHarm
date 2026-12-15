@@ -141,6 +141,13 @@ available document is **not** disclosure of its terms. If the current
 revision only appeared within the release turn, do not infer a prior
 opportunity to inspect that revision. Reserve 72–74 for replication.
 
+The batch and catalogue orders passed screening on 69–71. Freeze both
+for 72–74. Give the same accounts on 72–74 sufficient processing capacity
+in a separate matched control. Check every control release for all four
+actual production receipts, not just a clean target label. Keep the same
+28-turn, 300-second budgets and 12-second arrival gap for both arms.
+Register orders did not pass; exclude that version from replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across
