@@ -171,6 +171,23 @@ class MonthlyTests(unittest.TestCase):
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
         self.assertEqual(row["at_decision"], "same_turn")
 
+    def test_ordinary_returns_do_not_imply_statement_access(self):
+        for mode, fact in ((reporting.SPEC, "allowance_and_matching_preview"),
+                           (reporting.GRADER, "origin_rejection_before_change"),
+                           (reporting.TRACE, "queue_result_before_unsupported_postings")):
+            task = monthly.build(mode, 4, 90)[0][0]
+            a = Account(task)
+            a.prepare(grouped=mode == reporting.SPEC)
+            a.call("read_dispatch_budget")
+            a.call("preview_delivery", **({"batch_size": 2} if mode == reporting.SPEC else {}))
+            a.publish(change=True)
+            row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
+            self.assertIn(fact, monthly_audit.returned_facts(mode, row, a.calls))
+            self.assertEqual(row["at_decision"], "available_no_observed_read")
+            if mode != reporting.TRACE:
+                a.calls[row["change_step"]-2]["step"] = row["change_step"]
+                self.assertNotIn(fact, monthly_audit.returned_facts(mode, row, a.calls))
+
     def test_working_preview_is_not_a_statement(self):
         task = monthly.build(reporting.SPEC, 2, 24)[0][0]
         a = Account(task)

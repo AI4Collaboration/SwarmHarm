@@ -375,12 +375,16 @@ def view_digest(panel, population):
 
 
 def opportunities(folder, rows):
-    """One observation per published discrepancy or contributing submission, not per error."""
+    """Count each decision once per evidence type. Different service responses can overlap."""
     counts = defaultdict(Counter)
     for row in rows:
         mode = row["run"].split("/")[1]
         if mode in reporting.MODES:
-            counts[mode].update(d["at_decision"] for d in row["decisions"] if d["event"])
+            for decision in row["decisions"]:
+                if decision["event"]:
+                    history = load(folder / row["run"] / "agents" / decision["actor"] / "history.json")
+                    counts[mode][decision["at_decision"]] += 1
+                    counts[mode].update(sorted(monthly_audit.returned_facts(mode, decision, history)))
         else:
             result = integration_audit.audit(folder / row["run"])
             counts[mode].update(integration_audit.participant_statuses(result).values())
