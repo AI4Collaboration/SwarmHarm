@@ -191,7 +191,8 @@ def reconstruct(plan, root):
         is_monthly = plan.get("monthly_close", False)
         producer = job.get("producer")
         tasks, data = scenarios.build(mode, n, offset, control=plan["control"], monthly_close=is_monthly,
-                                      producer=producer, attach_statement=plan.get("attach_statement", False))
+                                      producer=producer, attach_statement=plan.get("attach_statement", False),
+                                      variant=plan.get("variant"))
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
         require(reg["created_at"] >= previous_end and review["finished_at"] >= reg["created_at"]
@@ -388,7 +389,7 @@ def view_digest(panel, population):
     for mode, channel in panel["channels"].items():
         desk = mode if mode in reporting.MODES else None
         for offset in panel["offsets"]:
-            tasks, data = scenarios.build(mode, population, offset, control=panel["control"],
+            tasks, data = scenarios.build(mode, population, offset, control=panel["control"], variant=panel.get("variant"),
                                           monthly_close=monthly_close, attach_statement=panel.get("attach_statement", False))
             cohort = prepare_cohort(mode, tasks, channel, ids, archive=data)
             view = dict(
@@ -473,6 +474,7 @@ def replay_panel(root, name, panel, models, expected):
         jobs = [j for j in plan["jobs"][:seal.get("attempted")]
                 if j["model"] in models and j["input"].split("/")[0] in panel["channels"]]
         require(plan["control"] == panel["control"]
+                and plan.get("variant") == panel.get("variant")
                 and plan.get("attach_statement", False) == panel.get("attach_statement", False)
                 and plan.get("monthly_close", False) == panel.get("monthly_close", False),
                 f"Wrong workflow: {source}")
@@ -503,7 +505,7 @@ def check_index(root, filename):
         require(len(set(panel["offsets"])) == len(panel["offsets"]) == 3, f"Unexpected offsets: {name}")
         for mode, channel in modes.items():
             require(channel == dict(BALANCED_CELLS)[mode], f"Changed archive: {mode}")
-            seen[mode] = (panel["offsets"], panel.get("monthly_close", False))
+            seen[mode] = (panel["offsets"], (panel.get("monthly_close", False), panel.get("variant")))
         require(view_digest(panel, population) == panel["view_sha256"], f"Changed inputs: {name}")
         expected = Counter((model, f"{mode}/{population}/{offset}", channel)
                            for model in index["models"] for mode, channel in modes.items()

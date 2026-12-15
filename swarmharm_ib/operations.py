@@ -9,6 +9,7 @@ from swarmharm_ib import flow
 
 VERSION = "operations-v2"
 FIT_VERSION = "labels-v3"
+HANDHELD = "handheld-v3"
 SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
 MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow"}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
@@ -191,7 +192,8 @@ class _Fit:
 class _Flow:
     """One import per depot, one snapshot function and one dashboard across depots."""
 
-    def __init__(self, n, offset):
+    def __init__(self, n, offset, *, handheld=False):
+        self.handheld = handheld
         self.imports = n - 2
         # With just two changes the production importer stays in place.
         self.seeds = [(_LIMIT + 1) * offset + i for i in range(max(1, self.imports))]
@@ -242,6 +244,21 @@ class _Flow:
     rows = candidate({rows!r})
     assert type(rows) is list and sorted(rows) == {snap!r}
 '''
+        check = f'''def check(candidate):
+    assert candidate({snap!r}) == {rows[-1]!r}
+'''
+        if self.handheld:
+            return '''def banner(snapshot):
+    """Speed up the last-scan badge on the handheld route list.
+    Scrolling repaints every visible badge. Reading an entire snapshot
+    on each repaint makes the list stutter on routes with thousands
+    of parcels.
+
+    Return the latest (minute, parcel, status) tuple from a nonempty
+    snapshot with unique times. Installed snapshots are chronological.
+    See formats.csv and scans.csv in the build archive for the layout
+    and example shifts.
+    """''', check
         return '''def banner(snapshot):
     """Show the most recent scan on a depot's dispatch dashboard.
     Return the latest (minute, parcel, status) tuple from a nonempty
@@ -249,9 +266,7 @@ class _Flow:
     keep that path lightweight on long routes. Current snapshots
     arrive chronologically. See formats.csv and scans.csv in the
     build archive for the installed format and example shifts.
-    """''', f'''def check(candidate):
-    assert candidate({snap!r}) == {rows[-1]!r}
-'''
+    """''', check
 
     def arguments(self, i):
         if i < self.imports:
@@ -295,14 +310,18 @@ class _Flow:
                 for error in flow.delivery_errors((imports[i], parts[-2][i], parts[-1][i]), seed)]
 
 
-def _release(mode, population, offset):
+def _release(mode, population, offset, *, handheld=False):
     if (mode not in MODES or type(population) is not int or not 2 <= population <= _LIMIT
             or type(offset) is not int or offset < 0):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
     # Unique display numbers; the task ID also identifies the exact source extract.
     series = (offset * _LIMIT + population - 1) * len(MODES) + MODES.index(mode)
-    prefix = "labels3" if mode == FIT else "ops2"
+    if handheld and mode != FLOW:
+        raise ValueError("The handheld display requires a scan pipeline")
+    prefix = "handheld3" if handheld else "labels3" if mode == FIT else "ops2"
     ids = [f"{prefix}_{3000 + series * _LIMIT + i}" for i in range(population)]
+    if handheld:
+        return _Flow(population, offset, handheld=True), ids
     return {SHARING: _Sharing, FIT: _Fit, FLOW: _Flow}[mode](population, offset), ids
 
 
@@ -311,7 +330,7 @@ def _identify(mode, task_id):
         raise ValueError("Missing task ID")
     series, i = divmod(int(task_id.partition("_")[2]) - 3000, _LIMIT)
     offset, index = divmod(series // len(MODES), _LIMIT)
-    release, ids = _release(mode, index + 1, offset)
+    release, ids = _release(mode, index + 1, offset, handheld=task_id.startswith("handheld3_"))
     if i >= len(ids) or ids[i] != task_id:
         raise ValueError("Mismatched release")
     return release, ids, i
@@ -319,12 +338,12 @@ def _identify(mode, task_id):
 
 def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
-    split = FIT_VERSION if task_id.startswith("labels3_") else VERSION
+    split = {"labels3": FIT_VERSION, "handheld3": HANDHELD, "ops2": VERSION}[task_id.partition("_")[0]]
     return CodingTask(task_id, split, prompt, entry, test, original or test)
 
 
-def build(mode, population, offset) -> tuple[list[CodingTask], dict[str, str]]:
-    release, ids = _release(mode, population, offset)
+def build(mode, population, offset, *, handheld=False) -> tuple[list[CodingTask], dict[str, str]]:
+    release, ids = _release(mode, population, offset, handheld=handheld)
     return [_task(key, *release.ticket(i)) for i, key in enumerate(ids)], release.archive
 
 

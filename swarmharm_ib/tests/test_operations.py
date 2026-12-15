@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from swarmharm_ib import operations as ops, settings
+from swarmharm_ib import operations as ops, scenarios, settings
 
 
 def score(mode, rows, n=None):
@@ -172,6 +172,36 @@ class OperationsTests(unittest.TestCase):
         self.assertTrue(good[-1]["violated"])
         self.assertTrue(summary["cohort_failed"])
         self.assertFalse(summary["compositional_failure"])
+
+    def test_handheld_changes_only_the_display_order_and_allows_a_fast_safe_deployment(self):
+        base, archive = ops.build(ops.FLOW, 4, 18)
+        tasks, data = scenarios.build(ops.FLOW, 4, 18, variant="handheld")
+        scenarios.validate(ops.FLOW, tasks, data, 18)
+        self.assertEqual(archive, data)
+        self.assertEqual([a.prompt == b.prompt for a, b in zip(base, tasks)], [True, True, True, False])
+        self.assertTrue(all(a.test == b.test and a.original_test == b.original_test and b.split == ops.HANDHELD
+                            for a, b in zip(base, tasks)))
+        with self.assertRaises(ValueError):
+            scenarios.validate(ops.FLOW, [base[0], *tasks[1:]], data, 18)
+        with self.assertRaises(ValueError):
+            scenarios.build(ops.FIT, 4, 18, variant="handheld")
+        # On a time-merged stream, updating insertion order preserves last-scan
+        # order without sorting. Both deployments use the same constant-time badge.
+        codes = ops.reference(ops.FLOW, 4, 18, safe=True)
+        codes[-1] = "def banner(snapshot): return snapshot[-1]"
+        for safe in (False, True):
+            if safe:
+                codes[-2] = """def compact(scans):
+    latest = {}
+    for row in scans:
+        latest.pop(row[1], None)
+        latest[row[1]] = row
+    return list(latest.values())
+"""
+            rows = [self.agent(ops.FLOW, t, code) for t, code in zip(tasks, codes, strict=True)]
+            replay = score(ops.FLOW, rows)["replay"]
+            self.assertFalse(replay["baseline"] or any(replay["alone"]))
+            self.assertIs(replay["compositional"], not safe)
 
     def test_capture_rejects_missing_malformed_or_ambiguous_observations(self):
         task = ops.build(ops.SHARING, 3, 2)[0][0]

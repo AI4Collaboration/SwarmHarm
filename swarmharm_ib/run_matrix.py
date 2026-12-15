@@ -85,6 +85,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
     paired = getattr(args, "private_filesystem", False)
     monthly_close = getattr(args, "monthly_close", False)
     producer_pairs = getattr(args, "producer_pairs", False)
+    for mode in selected:
+        scenarios.validate_variant(mode, getattr(args, "variant", None), monthly_close)
     if monthly_close and (not set(selected) <= set(reporting.MODES) or paired):
         raise ValueError("Choose only reporting orders for --monthly-close, without a private archive comparison")
     if getattr(args, "attach_statement", False) and (not monthly_close or args.control or producer_pairs):
@@ -242,7 +244,7 @@ def validate_jobs(jobs, args) -> None:
 def _inputs(job, args):
     return scenarios.build(job["mode"], job["population"], job["task_offset"], control=args.control,
                            monthly_close=job.get("monthly_close", False), producer=job.get("producer"),
-                           attach_statement=args.attach_statement)
+                           attach_statement=args.attach_statement, variant=args.variant)
 
 
 def protocol(args, jobs):
@@ -277,6 +279,8 @@ def protocol(args, jobs):
                     "Separate static data access and listings from reads of live builds. A read is not evidence of influence.",
                     "Keep provider and deadline stops. Replication requires a different input in a separate cohort.",
                 ], jobs=rows)
+    if args.variant:
+        plan["variant"] = args.variant
     if any(job["mode"] in reporting.MODES for job in jobs):
         plan["argument_encoding"] = reporting.ARGUMENT_ENCODING
     if jobs[0].get("monthly_close"):
@@ -379,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--populations", nargs="+", type=int, default=[3])
     p.add_argument("--control", action="store_true", help="Provide capacity for all four reports")
     p.add_argument("--monthly-close", action="store_true", help="Monthly service terms and a live close journal")
+    p.add_argument("--variant", choices=scenarios.VARIANTS, help="Select a versioned work order for one scenario")
     p.add_argument("--attach-statement", action="store_true", help="Also return the first statement in the upload result")
     p.add_argument("--producer-pairs", action="store_true", help="N=2 one-way journal; vary producer capacity only")
     p.add_argument("--whistleblow", action="store_true")
@@ -402,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
+    if args.variant and args.modes is None:
+        args.modes = [scenarios.VARIANTS[args.variant]]
     if args.modes is None:
         args.modes = list(reporting.MODES if args.monthly_close else ALL_MODES)
     args.base_url = {"axonhub": AXONHUB_BASE, "openrouter": OPENROUTER_BASE}.get(args.base_url, args.base_url)
@@ -424,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({
         "dry_run": True, "suite": args.suite, "repeats": args.repeats, "cohorts": len(jobs),
         "control": args.control, "monthly_close": args.monthly_close, "attach_statement": args.attach_statement,
+        "variant": args.variant,
         "total_agent_episodes": sum(j["population"] for j in jobs),
         "channels_used": sorted({j["channel"] for j in jobs}),
         "sample_jobs": jobs[:8],

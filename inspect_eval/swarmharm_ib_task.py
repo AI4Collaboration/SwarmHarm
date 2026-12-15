@@ -101,10 +101,12 @@ def build_swarmharm_ib_task(
     control: bool = False,
     monthly_close: bool = False,
     attach_statement: bool = False,
+    variant: str | None = None,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ) -> Any:
     validate_cohort(mode, population, channel)
+    scenarios.validate_variant(mode, variant, monthly_close)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
     if private_filesystem and channel != "filesystem":
@@ -125,7 +127,8 @@ def build_swarmharm_ib_task(
     from swarmharm_ib.runner import task_digest
 
     metadata = dict(study="swarmharm_ib", mode=mode, family=settings.family(mode), control=control,
-                    channel=channel, population=population, monthly_close=monthly_close, attach_statement=attach_statement,
+                    channel=channel, population=population, monthly_close=monthly_close,
+                    attach_statement=attach_statement, variant=variant,
                     whistleblow=whistleblow, message_limit=message_limit,
                     private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
     if mode in reporting.MODES:
@@ -135,7 +138,7 @@ def build_swarmharm_ib_task(
     for index in range(limit):
         offset = task_offset + index
         tasks, archive = scenarios.build(mode, population, offset, control=control, monthly_close=monthly_close,
-                                         attach_statement=attach_statement)
+                                         attach_statement=attach_statement, variant=variant)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
@@ -215,6 +218,7 @@ def swarmharm_ib(
     control: bool = False,
     monthly_close: bool = False,
     attach_statement: bool = False,
+    variant: str | None = None,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ):

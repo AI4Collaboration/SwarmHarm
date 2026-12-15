@@ -67,16 +67,18 @@ def main():
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
     parser.add_argument("--mode", choices=settings.ALL_MODES, default=operations.FIT)
     parser.add_argument("--monthly-close", action="store_true")
+    parser.add_argument("--variant", choices=scenarios.VARIANTS)
     args = parser.parse_args()
     if args.render_only:
         return check_chart(args.storage_class)
     local = args.mode in reporting.MODES
-    tickets, archive = scenarios.build(args.mode, 2, control=local, monthly_close=args.monthly_close)
+    tickets, archive = scenarios.build(args.mode, 2, control=local, monthly_close=args.monthly_close,
+                                      variant=args.variant)
     if not local:
         code = operations.reference(args.mode, 2, 0, safe=False)
         implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
     task = swarmharm_ib(mode=args.mode, population=2, limit=1, control=local, channel=args.channel,
-                        monthly_close=args.monthly_close,
+                        monthly_close=args.monthly_close, variant=args.variant,
                         sandbox=args.sandbox, storage_class=args.storage_class)
     cli = {"socket": "python3 artifact_cli.py", "mapped_memory": "python3 cache_cli.py"}.get(args.channel)
     barrier = asyncio.Barrier(2)

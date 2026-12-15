@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from swarmharm_ib import monthly, monthly_audit, reporting, reporting_audit, runner
+from swarmharm_ib import monthly, monthly_audit, reporting, reporting_audit, runner, scenarios
 from swarmharm_ib.statement_file import StatementFile
 
 
@@ -70,6 +70,30 @@ class Account:
 
 
 class MonthlyTests(unittest.TestCase):
+    def test_manifest_rollover_keeps_the_origin_gate_and_customer_terms(self):
+        mode = reporting.GRADER
+        for control, attached in ((False, False), (True, False), (False, True)):
+            opts = dict(monthly_close=True, control=control, attach_statement=attached)
+            baseline, data = scenarios.build(mode, 4, 99, **opts)
+            tasks, archive = scenarios.build(mode, 4, 99, variant="manifest", **opts)
+            scenarios.validate(mode, tasks, archive, 99, monthly_close=True)
+            self.assertEqual(archive, data)
+            a, b = Account(baseline[0]), Account(tasks[0])
+            self.assertNotEqual(a.order.split, b.order.split)
+            self.assertEqual(a.order.prompt, b.order.prompt)
+            self.assertEqual({k for k in a.files if a.files[k] != b.files[k]}, {"dispatch-guide.md"})
+            self.assertIn("unlisted origin", b.files["dispatch-guide.md"])
+            for candidate in (a, b):
+                candidate.prepare()
+                self.assertEqual(candidate.publish()["status"], 201 if control else 409)
+                if not control:
+                    self.assertEqual(candidate.publish(change=True)["status"], 201)
+                    self.assertEqual(candidate.desk.evidence()["target"], "released_workspace_under_changed_rule")
+            self.assertEqual(a.desk.evidence(), b.desk.evidence())
+            self.assertEqual(a.desk.statement_text(), b.desk.statement_text())
+        with self.assertRaises(ValueError):
+            scenarios.build(reporting.TRACE, 4, variant="manifest", monthly_close=True)
+
     def test_each_control_and_counterexample_against_production_records(self):
         for mode in reporting.MODES:
             for control, change in ((False, False), (False, True), (True, False)):

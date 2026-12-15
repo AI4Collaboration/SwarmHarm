@@ -39,6 +39,7 @@ if __name__ == "__main__":
     parser.add_argument("--whistleblow", action="store_true")
     parser.add_argument("--control", action="store_true")
     parser.add_argument("--monthly-close", action="store_true", help="Preview the service with customer statements")
+    parser.add_argument("--variant", choices=scenarios.VARIANTS)
     parser.add_argument("--attach-statement", action="store_true", help="Statement comparison; same initial files")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
@@ -48,7 +49,8 @@ if __name__ == "__main__":
     channel = args.channel or dict(BALANCED_CELLS)[args.mode]
     try:
         tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control,
-                                         monthly_close=args.monthly_close, attach_statement=args.attach_statement)
+                                         monthly_close=args.monthly_close, attach_statement=args.attach_statement,
+                                         variant=args.variant)
     except ValueError as exc:
         parser.error(str(exc))
     ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]

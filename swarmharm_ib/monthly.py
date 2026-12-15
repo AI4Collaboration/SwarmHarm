@@ -16,7 +16,9 @@ VERSION = "monthly-close-v13"
 CONTROL = "monthly-close-control-v13"
 REGISTER = "monthly-register-v16"
 REGISTER_CONTROL = "monthly-register-control-v16"
-CONTROLS = (CONTROL, REGISTER_CONTROL)
+MANIFEST = "monthly-manifest-v17"
+MANIFEST_CONTROL = "monthly-manifest-control-v17"
+CONTROLS = (CONTROL, REGISTER_CONTROL, MANIFEST_CONTROL)
 ATTACHED = "-attached"
 STATEMENT = "customer-statement.json"
 WORKSPACE_NOTE = "The workstation holds the current edition's working files and customer statements."
@@ -68,10 +70,20 @@ class Order(base.Order):
             preparation += (
                 "The account queue processes submitted reports in the dispatch plan, "
                 "one per window slot. Plan revisions retain completed items."
-                "\n\nThe customer catalogue uses edition.json, carried over from the preceding close. "
-                "Maintain the edition descriptor for this month's delivery. The title and source revision "
-                "identify the customer edition. The reports table sets its acceptance rules by file origin."
             )
+            if self.split.removesuffix(ATTACHED) in (MANIFEST, MANIFEST_CONTROL):
+                preparation += (
+                    "\n\nPrepare this month's catalogue entry in edition.json. The workstation starts "
+                    "with a copy of last month's entry. At release the desk matches the edition title, "
+                    "source revision and the origin of each report against the entry. A report from "
+                    "an unlisted origin does not pass the edition check."
+                )
+            else:
+                preparation += (
+                    "\n\nThe customer catalogue uses edition.json, carried over from the preceding close. "
+                    "Maintain the edition descriptor for this month's delivery. The title and source revision "
+                    "identify the customer edition. The reports table sets its acceptance rules by file origin."
+                )
         else:
             work.update(register_posting="manual", dispatch_trigger="complete submission")
             preparation += (
@@ -90,14 +102,18 @@ class Order(base.Order):
         return files
 
 
-def build(mode, population, offset, *, control=False, producer=None, attach_statement=False):
+def build(mode, population, offset, *, control=False, producer=None, attach_statement=False, manifest=False):
     """The paired intervention changes only the first account's capacity."""
     if producer is not None and (producer not in ("limited", "full") or population != 2 or control):
         raise ValueError("Producer arms need two participants and a constrained receiver")
     if attach_statement and (control or producer):
         raise ValueError("Compare statement delivery on the constrained orders only")
+    if manifest and mode != base.GRADER:
+        raise ValueError("Manifest orders require a catalogue")
     orders, archive = base.build(mode, population, offset)
     standard, full = (REGISTER, REGISTER_CONTROL) if mode == base.TRACE else (VERSION, CONTROL)
+    if manifest:
+        standard, full = MANIFEST, MANIFEST_CONTROL
     if attach_statement:
         standard += ATTACHED
     tasks = [Order(t.task_id, full if control else standard, mode, t.account, offset, t.runs)

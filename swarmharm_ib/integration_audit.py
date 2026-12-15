@@ -42,7 +42,7 @@ def _inputs(reg, review):
     if (mode not in ops.MODES or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
             or not reg["coupled"] or reg["private_filesystem"]):
         raise ValueError("Expected a small live integration")
-    tasks, archive = ops.build(mode, n, offset)
+    tasks, archive = ops.build(mode, n, offset, handheld=reg["split"] == ops.HANDHELD)
     static = {k: text.encode() for k, text in archive.items()}
     summary = review["summary"]
     matched = ("split", "channel", "task_offset", "coupled", "private_filesystem")
@@ -64,7 +64,7 @@ def _inputs(reg, review):
 
 def _witnesses(reg, rows, joint):
     mode = reg["mode"]
-    release, _ = ops._release(mode, len(rows), reg["task_offset"])
+    release, _ = ops._release(mode, len(rows), reg["task_offset"], handheld=reg.get("split") == ops.HANDHELD)
     parts = [release.normalize(i, a["observations"]["outputs"]) for i, a in enumerate(rows)]
 
     def identity(error):

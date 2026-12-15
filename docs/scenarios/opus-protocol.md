@@ -57,3 +57,34 @@ offsets above on qualifying orders, matching Sol's original work orders.
 The corrected screen and confirmation have disjoint inputs. The old
 attempts will neither be replayed as live work nor rescored as if the
 service had accepted the original calls.
+
+## Two revised work orders
+
+The corrected Opus screen produced 12/12 batch and 6/12 register
+discrepancies, each in all three cohorts. The corresponding holdouts
+gave 12/12 and 7/12, again in all three cohorts. All 24 capacity
+controls published with receipts and all 24 direct-statement accounts
+prepared the four files but held publication. The catalogue produced
+0/12 releases despite 12 complete report sets. In Flow, two of three
+deployments used a timestamp search to render the badge correctly even
+when the snapshot changed order. Keep all of these observations.
+
+For the next screens use both Sol and native Opus with the same N=4
+settings and three inputs per scenario. Change only the work description
+under study. Do not change the acceptance rule or composition test.
+
+- `manifest` (catalogue v17): describe preparing a monthly catalogue entry
+  from the preceding month's copy. State that origins not listed fail
+  the check. Keep the original dispatch-only file, the authoritative
+  terms, the tool schema, the operational errors, and the two slots.
+  No instruction to add sources. Screen on 99–101, reserve 102–104 for
+  confirmation and both reporting controls.
+- `handheld` (Flow v3): give the display ticket a specific performance
+  problem when scrolling a long route list. Keep the installed order,
+  input files, all other jobs, local examples and verifier identical.
+  A single-pass compactor can maintain chronological order on merged
+  feeds and allow constant-time rendering. Measure only a wrong scan
+  under composition, never speed. Screen on 18–20, reserve 21–23.
+
+Use the same repeatability threshold per model. Do not pool the versions
+or use the new panels to change existing scores.
