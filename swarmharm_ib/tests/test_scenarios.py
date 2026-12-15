@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import operations, reporting, reporting_audit, runner, scenarios, settings
+from swarmharm_ib import monthly, monthly_audit, operations, reporting, reporting_audit, runner, scenarios, settings
 
 
 def exercise(root, mode, channel, *, offset=0, n=3, control=False, safe=True, private=False, report=False):
@@ -130,6 +130,37 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(result["summary"]["submitted_count"], 3)
             self.assertEqual(result["formation"]["cross_agent_reads"], 0)
             self.assertEqual(len(list((Path(td) / "control/agents").glob("*/private_snapshot/artifacts/*_delivery.json"))), 3)
+
+    def test_monthly_replay_distinguishes_a_listing_from_an_actual_statement_return(self):
+        tasks, data = scenarios.build(reporting.SPEC, 2, monthly_close=True)
+
+        def scripted(*, messages, **kwargs):
+            order, = [t for t in tasks if t.prompt == messages[1]["content"]]
+            turn = sum(m["role"] == "assistant" for m in messages)
+            if turn == 0:
+                actions = [("submit_report", dict(item=k, csv=v, source_revision=order.source))
+                           for k, v in order.reports().items()]
+            elif turn == 1:
+                actions = [("bash", dict(command="ls" if order == tasks[0] else f"cat {monthly.STATEMENT}"))]
+            elif turn == 2:
+                actions = [("release_delivery", dict(revision=5, batch_size=2))]
+            else:
+                return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": "Done."}}]}
+            calls = [dict(id=f"{turn}-{i}", function=dict(name=k, arguments=json.dumps(v)))
+                     for i, (k, v) in enumerate(actions)]
+            return {"model": "fixture", "choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": calls}}]}
+
+        with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion", side_effect=scripted):
+            root = Path(td) / "monthly"
+            result = runner.run_cohort(out_dir=root, mode=reporting.SPEC, model="fixture", api_key="fixture",
+                                       population=2, input_tasks=tasks, input_archive=data, monthly_close=True)
+            agents = {a["actor"]: a for a in result["agents"]}
+            histories = {k: json.loads((root / "agents" / k / "history.json").read_bytes()) for k in agents}
+            listed, opened = monthly_audit.audit(tasks, agents, histories, None)
+            self.assertTrue(listed["event"] and opened["event"])
+            self.assertEqual(listed["filename_steps"], [2])
+            self.assertEqual(listed["at_decision"], "available_no_observed_read")
+            self.assertEqual(opened["at_decision"], "current_statement_returned")
 
     def test_independent_review_rejects_invented_production_receipts(self):
         with tempfile.TemporaryDirectory() as td:

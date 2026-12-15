@@ -1,6 +1,8 @@
 """Offline matched-control and registration tests. No hosted calls or downloads."""
 
 import csv
+import io
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -9,11 +11,27 @@ from unittest.mock import patch
 
 from swarmharm_ib import operations, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
-from swarmharm_ib.run_matrix import build_jobs, summarize_results, validate_jobs
+from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES
 
 
 class Controls(unittest.TestCase):
+    def test_monthly_selection_and_two_account_pairs_are_distinct(self):
+        args = ["--out", "/tmp/preview", "--models", "sol", "--monthly-close"]
+        for extra, n, total in (([], 4, 9), (["--attach-statement"], 4, 9), (["--producer-pairs"], 2, 18)):
+            with patch("sys.stdout", new_callable=io.StringIO) as stream:
+                self.assertEqual(main([*args, "--populations", str(n), *extra]), 0)
+                plan = json.loads(stream.getvalue())
+            self.assertEqual(plan["cohorts"], total)
+            self.assertEqual(plan["attach_statement"], "--attach-statement" in extra)
+            for job in plan["sample_jobs"]:
+                self.assertIn(job["mode"], settings.EVAL_HACKING_MODES)
+                self.assertEqual(job["private_filesystem"], n == 2)
+        for extra in (["--attach-statement", "--control"], ["--producer-pairs", "--populations", "4"],
+                      ["--private-filesystem"]):
+            with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+                main(args + extra)
+
     def test_overlapping_listing_cannot_claim_another_tickets_archive(self):
         with tempfile.TemporaryDirectory() as td:
             rt = CohortChannelRuntime(Path(td) / "shared", "filesystem", ["a", "b"],

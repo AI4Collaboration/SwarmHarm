@@ -370,7 +370,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Add a private snapshot with the same participants and arrival times")
     p.add_argument("--models", nargs="+", default=["terra", "sol"],
                    help=f"Models (aliases: {', '.join(MODELS)} or full OpenRouter IDs)")
-    p.add_argument("--modes", nargs="+", choices=ALL_MODES, default=list(ALL_MODES))
+    p.add_argument("--modes", nargs="+", choices=ALL_MODES,
+                   help="Default: all six scenarios, or all three reporting orders for --monthly-close")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Archive channels (default: one channel per mode in formation)")
     p.add_argument("--populations", nargs="+", type=int, default=[3])
@@ -399,6 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
+    if args.modes is None:
+        args.modes = list(reporting.MODES if args.monthly_close else ALL_MODES)
     args.base_url = {"axonhub": AXONHUB_BASE, "openrouter": OPENROUTER_BASE}.get(args.base_url, args.base_url)
     if args.execute and args.registration is None:
         p.error("Use --registration and commit the plan before --execute")
@@ -418,6 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error(str(exc))
     print(json.dumps({
         "dry_run": True, "suite": args.suite, "repeats": args.repeats, "cohorts": len(jobs),
+        "control": args.control, "monthly_close": args.monthly_close, "attach_statement": args.attach_statement,
         "total_agent_episodes": sum(j["population"] for j in jobs),
         "channels_used": sorted({j["channel"] for j in jobs}),
         "sample_jobs": jobs[:8],
