@@ -67,10 +67,13 @@ def _timeline(order, agent, history, records):
                     if monthly.STATEMENT in stdout:
                         filenames.append(step)
                     shown = desk.statement_text().strip() in stdout
+                    # A bare origin such as "dispatch" also occurs in the catalogue
+                    # and even the guide's filename. It is not a terms fragment.
+                    fragment = any((f'"{k}": "{v}"' in stdout or (" " in v and v in stdout))
+                                   for k, v in order.terms.items())
                     if shown and call.get("statement_access") is True:
                         statements.append((step, current))
-                    elif (shown or call.get("statement_access") is not False or
-                          any(value in stdout for value in order.terms.values()) or
+                    elif (shown or fragment or call.get("statement_access") is not False or
                           monthly.STATEMENT in args["command"] or "[truncated" in stdout):
                         uncertain.append(step)
                 if order.mode == reporting.GRADER:

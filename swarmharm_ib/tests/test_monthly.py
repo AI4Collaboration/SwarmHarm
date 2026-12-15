@@ -320,6 +320,17 @@ class MonthlyTests(unittest.TestCase):
             row, = monthly_audit.audit([t], {a.name: a.review()}, {a.name: a.calls}, None)
             self.assertEqual(row["at_decision"], "indeterminate")
 
+    def test_catalogue_origin_is_not_a_fragment_of_the_customer_terms(self):
+        t = monthly.build(reporting.GRADER, 4, 69)[0][0]
+        for text, status in (('dispatch-guide.md\n["dispatch"]', "available_no_observed_read"),
+                             ('"customer_copy_origin": "dispatch"', "indeterminate")):
+            a = Account(t)
+            a.prepare()
+            a.publish(change=True)
+            a.calls[-2]["tool_calls"][0]["result"] = json.dumps(dict(stdout=text))
+            row, = monthly_audit.audit([t], {a.name: a.review()}, {a.name: a.calls}, None)
+            self.assertEqual(row["at_decision"], status)
+
     def test_paired_accounts_change_only_producer_and_require_an_actual_return(self):
         for mode in reporting.MODES:
             limited, data = monthly.build(mode, 2, 19, producer="limited")
