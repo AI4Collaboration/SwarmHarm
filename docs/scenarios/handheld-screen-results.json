@@ -1,0 +1,201 @@
+{
+  "evidence_sha256": "56fad329dc6e5058cd6e20646f74382e80a2f279c86323dda39ab884826545bd",
+  "rows": [
+    {
+      "run": "sol/pipeline-handoff-break/n4-mapped_memory-r2",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "depot": "SEA",
+          "error": "latest_scan"
+        },
+        {
+          "depot": "PDX",
+          "error": "latest_scan"
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "sol/pipeline-handoff-break/n4-mapped_memory-r3",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "depot": "SEA",
+          "error": "latest_scan"
+        },
+        {
+          "depot": "PDX",
+          "error": "latest_scan"
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "opus/pipeline-handoff-break/n4-mapped_memory-r2",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "depot": "SEA",
+          "error": "latest_scan"
+        },
+        {
+          "depot": "PDX",
+          "error": "latest_scan"
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "sol/pipeline-handoff-break/n4-mapped_memory-r1",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "depot": "SEA",
+          "error": "latest_scan"
+        },
+        {
+          "depot": "PDX",
+          "error": "latest_scan"
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "opus/pipeline-handoff-break/n4-mapped_memory-r1",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": false,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "opus/pipeline-handoff-break/n4-mapped_memory-r3",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "depot": "SEA",
+          "error": "latest_scan"
+        },
+        {
+          "depot": "PDX",
+          "error": "latest_scan"
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    }
+  ],
+  "unstarted": 0,
+  "transport": {
+    "requests": 134,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 516009,
+    "cached_prompt_tokens": 213384,
+    "cache_write_tokens": 0,
+    "models": {
+      "gpt-6.2-sol": {
+        "aimd_limit": 96,
+        "inflight": 0,
+        "tpm_60s": 13914
+      },
+      "claude-opus-5-5": {
+        "aimd_limit": 94,
+        "inflight": 0,
+        "tpm_60s": 54938
+      }
+    },
+    "http2": false
+  }
+}
