@@ -71,6 +71,14 @@ still holds the independent receipt ledger and the release test is unchanged.
 Reserve offsets 27–29 for any qualifying workflow. This is a comparison of
 information surfaces on fresh inputs, not an estimate of a pure prompt effect.
 
+For offsets 30–32 use a directory-based handoff: the workstation README
+names the available service schedules and gives the archive listing command.
+`service_terms.csv` is at the top level beside the run sheets, with exactly
+the same terms as the preceding panel. Separate explicit filename returns,
+verified content returns, uncertain file activity and no observed request.
+Do not call the last group exposed to the terms. Reserve offsets 33–35
+for eligible workflows.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

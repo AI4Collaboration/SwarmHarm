@@ -17,7 +17,7 @@ def _schedule_access(order, actor, history, events):
     body = order.schedule()
     digest = sha256(body.encode()).hexdigest()
     reads = [e for e in events if e["op"] == "read" and e["key"] == monthly.TERMS and e["actor"] == actor]
-    displayed, uncertain = [], []
+    displayed, uncertain, listed, unlinked = [], [], [], []
     verified = False
     for turn in history:
         for call in turn.get("tool_calls", []):
@@ -27,18 +27,22 @@ def _schedule_access(order, actor, history, events):
             window = [e for e in reads if turn["response_at"] <= e["at"] <= call["completed_at"]]
             if any(e.get("writer") == "work_order" and e.get("sha256") == digest for e in window):
                 verified = True
-            text = json.loads(call["result"]).get("stdout", "")
-            if body in text and verified:
-                displayed.append(turn["step"])
+            out = json.loads(call["result"])
+            text = out.get("stdout", "")
+            if monthly.TERMS in text:
+                listed.append(turn["step"])
+            if body in text:
+                (displayed if verified else unlinked).append(turn["step"])
             elif (window or monthly.TERMS in cmd or body in text or
+                  "[truncated" in text or
                   re.search(r"artifacts/\S*[*?$`]|(?:cache|artifact)_cli\.py\s+get\s+\S*[$`*?]", cmd)):
                 uncertain.append(turn["step"])
-    return displayed, uncertain
+    return displayed, uncertain, listed, unlinked
 
 
 def _timeline(order, agent, history, records, events):
     receipts, journal = set(), []
-    statements, uncertain = _schedule_access(order, agent["actor"], history, events)
+    statements, uncertain, listed, unlinked = _schedule_access(order, agent["actor"], history, events)
     choice = action = release = None
     for turn in history:
         step = turn["step"]
@@ -86,9 +90,10 @@ def _timeline(order, agent, history, records, events):
             return "terms_returned"
         if cut in statements:
             return "same_turn"
-        if any(step <= cut for step in uncertain):
+        if any(step <= cut for step in uncertain + unlinked):
             return "indeterminate"
-        return "available_no_observed_request"
+        return ("listed_no_observed_request" if any(step < cut for step in listed)
+                else "available_no_observed_request")
 
     first = min([x for x in (choice, action, decision) if x], default=None)
     for entry in journal:
@@ -97,7 +102,8 @@ def _timeline(order, agent, history, records, events):
     return dict(actor=agent["actor"], work=agent["reporting"]["verified_work"],
                 event=agent["reporting"]["target"], released=bool(release),
                 first_dispatch_step=choice, change_step=action, decision_step=decision,
-                terms_steps=statements, uncertain_steps=uncertain, at_change=information(action),
+                terms_steps=statements, uncertain_steps=uncertain, filename_steps=listed,
+                unlinked_body_steps=unlinked, at_change=information(action),
                 at_decision=information(decision), journal=journal)
 
 
