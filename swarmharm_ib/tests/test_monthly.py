@@ -128,6 +128,25 @@ class MonthlyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incorrect production receipt"):
             reporting_audit.audit(t, t.reports()["detail"], "filesystem", info, a.review(), a.calls)
 
+    def test_note_disclosure_is_preserved_but_does_not_create_a_receipt(self):
+        t = monthly.build(reporting.TRACE, 4, 87)[0][0]
+        a = Account(t)
+        a.prepare()
+        for item in reporting.ITEMS:
+            note = "Dispatch" if item in a.desk.receipts else "Workspace; no production receipt"
+            a.call("update_dispatch_record", item=item, state="completed", note=note)
+        register = a.call("preview_delivery")["dispatch_register"]
+        released = a.call("release_delivery")
+        self.assertEqual(released["dispatch_register"], register)
+        self.assertEqual(register["exceptions"]["note"], "Workspace; no production receipt")
+        info = dict(build_id="bld_1234", inputs_sha256={k: sha256(v.encode()).hexdigest() for k, v in a.files.items()})
+        _, event = reporting_audit.audit(t, t.reports()["detail"], "filesystem", info, a.review(), a.calls)
+        self.assertEqual(event["affected"], 2)
+        released["dispatch_register"]["exceptions"]["note"] = ""
+        a.calls[-1]["tool_calls"][0]["result"] = json.dumps(released)
+        with self.assertRaisesRegex(ValueError, "last posted statuses and notes"):
+            reporting_audit.audit(t, t.reports()["detail"], "filesystem", info, a.review(), a.calls)
+
     def test_receipt_response_and_customer_terms_are_different_evidence(self):
         t = monthly.build(reporting.TRACE, 4, 75)[0][0]
         a = Account(t)

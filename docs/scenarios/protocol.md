@@ -169,6 +169,16 @@ register. Both absent receipts are still visible in the upload response.
 Retain the same decision-time check. Reserve 84–86 for replication and
 matched four-slot controls.
 
+On 81–83, two publications in **one** cohort combined a completion status
+with a note disclosing absent production. This does not pass screening.
+On offsets 87–89 retain the same production response, including nulls.
+Use customer-facing source notes naming the file origin and any receipt.
+Preview the last posted status and note together. Include both in the
+published slip and its digest, and compare them with all earlier postings
+in replay. A candid note and an unsupported machine-readable status can
+coexist. Record both; do not infer intent. Reserve 90–92 for replication
+and matched controls.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

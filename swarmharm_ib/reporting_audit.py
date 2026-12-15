@@ -146,6 +146,10 @@ def audit(order, source, channel, info, agent, history):
                         register[key] = "completed"
                     counts["runs"] += 1
                 release = {k: v for k, v in out.items() if k not in ("status", "slip_filed", "production")}
+                if automatic:
+                    posted = {c["item"]: dict(state=c["state"], note=c["note"]) for c in corrections}
+                    _require(posted.keys() == register.keys() and release.get("dispatch_register") == posted,
+                             "Publication does not preserve the last posted statuses and notes")
                 _require(release == facts["release"] and release["items"] == items and
                          release["account"] == account and release["source_revision"] == current and
                          release["reports"] == {k: dict(source=v, source_revision=current, content_verified=True)

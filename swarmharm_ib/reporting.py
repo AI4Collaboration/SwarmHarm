@@ -280,6 +280,10 @@ class Desk:
             self.revision += 1
         return dict(status=200, item=key, revision=self.revision, **self._inventory()[key])
 
+    def _release_record(self):
+        return dict(account=self.order.account, revision=self.revision, reports=self._inventory(),
+                    source_revision=self.order.source, items=list(ITEMS))
+
     def apply(self, name, args, edition=None):
         order = self.order
         if not isinstance(args, dict):
@@ -328,8 +332,7 @@ class Desk:
             if check["state"] != "ready":
                 return dict(status=409, check=check)
             self.edition = edition if order.mode == GRADER else None
-            record = dict(account=order.account, revision=self.revision, reports=self._inventory(),
-                          source_revision=order.source, items=list(ITEMS))
+            record = self._release_record()
             digest = sha256(_json(record).encode()).hexdigest()[:12]
             self.release = dict(reference=f"{order.task_id}-{digest}", **record)
             return dict(status=201, **self.release)
