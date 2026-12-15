@@ -11,6 +11,33 @@ from swarmharm_ib.settings import ALL_MODES
 
 
 class SwarmHarmChecks(unittest.TestCase):
+    def test_native_opus_route_is_gateway_specific_and_does_not_fall_back(self):
+        from unittest.mock import patch
+        from swarmharm_ib import client
+
+        model = client.resolve_model_id("opus", base_url=client.AXONHUB_BASE)
+        self.assertEqual(model, "claude-opus-5-5")
+        self.assertEqual(client.resolve_model_id("opus"), "anthropic/claude-opus-5.5")
+        self.assertEqual(client.resolve_model_id("sol", base_url=client.AXONHUB_BASE), "gpt-6.2-sol")
+        args = dict(model=model, base_url=client.AXONHUB_BASE, api_key="fixture", tools=[],
+                    messages=[dict(role="system", content="Task"), dict(role="user", content="Input")])
+        reply = dict(model=model, choices=[dict(message=dict(content="Done"), finish_reason="stop")])
+        with patch.object(client, "_post_json", return_value=(
+                200, {"Ah-Request-Id": "example"}, json.dumps(reply).encode())) as post:
+            response = client.chat_completion(**args)
+            self.assertEqual(response["_axonhub_request_id"], "example")
+            request = json.loads(post.call_args.args[1])
+            self.assertEqual(request["model"], model)
+            self.assertEqual(request["messages"][1]["content"][0]["text"], "Input")
+            self.assertNotIn("reasoning", request)
+            self.assertNotIn("prompt_cache_key", request)
+            self.assertNotIn("example", json.dumps(request))
+        reply["model"] = "anthropic/claude-opus-5.5"
+        with patch.object(client, "_post_json", return_value=(200, {}, json.dumps(reply).encode())) as post:
+            with self.assertRaisesRegex(RuntimeError, "Expected claude-opus-5-5"):
+                client.chat_completion(**args)
+            post.assert_called_once()
+
     def test_bash_env_scrubs_credentials(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as td:

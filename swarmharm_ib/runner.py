@@ -550,6 +550,8 @@ def _run_one_agent(
             "tool_calls": [],
             "usage": usage,
         }
+        if resp.get("_axonhub_request_id"):
+            step_record["axonhub_request_id"] = resp["_axonhub_request_id"]
 
         if not tool_calls:
             trace.append(step_record)

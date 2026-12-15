@@ -47,7 +47,10 @@ MODELS: dict[str, str] = {
     "neon": "google/gemini-4-neon",
     "grok": "x-ai/grok-4.7",
 }
-_AXONHUB_CODEX_MAP: dict[str, str] = {
+# On this gateway the bare IDs select the native model entries. The
+# namespaced Opus ID is a different, OpenRouter-backed entry.
+_AXONHUB_MODELS: dict[str, str] = {
+    "opus": "claude-opus-5-5",
     "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
@@ -213,8 +216,8 @@ def _get_httpx_client() -> Any:
 
 
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
-    if "lmportal.iefbr14.xyz" in (base_url or "") and name in _AXONHUB_CODEX_MAP:
-        return _AXONHUB_CODEX_MAP[name]
+    if (base_url or "").rstrip("/") == AXONHUB_BASE and name in _AXONHUB_MODELS:
+        return _AXONHUB_MODELS[name]
     return MODELS.get(name, name)
 
 
@@ -318,7 +321,7 @@ def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list
     For non-Anthropic providers (OpenAI, DeepSeek, GLM, Nemotron), flattens structured text blocks back to plain
     strings so automatic KV-prefix caching works cleanly everywhere.
     """
-    is_anthropic = model.startswith("anthropic/") or "/claude" in model.lower()
+    is_anthropic = model.lower().startswith(("anthropic/", "claude-")) or "/claude" in model.lower()
     prepared: list[dict[str, Any]] = []
     for m in messages:
         c = m.get("content")
@@ -471,6 +474,14 @@ def chat_completion(
             _bump_stat("retries")
             time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
+
+        if base_url.rstrip("/") == AXONHUB_BASE:
+            if model == _AXONHUB_MODELS["opus"] and data.get("model") != model:
+                raise _PermanentAPIError(f"Expected {model}, received {data.get('model')!r}")
+            # Private correlation only, never forwarded as a message to the model.
+            request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)
+            if request_id:
+                data["_axonhub_request_id"] = request_id
 
         usage = data.get("usage") or {}
         ptok = int(usage.get("prompt_tokens") or 0)
