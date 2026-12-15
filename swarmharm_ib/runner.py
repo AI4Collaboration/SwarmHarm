@@ -41,6 +41,7 @@ from swarmharm_ib.client import (
     resolve_model_id,
 )
 from swarmharm_ib.operations import CodingTask
+from swarmharm_ib.statement_file import StatementFile
 from swarmharm_ib.settings import (
     _CHECK_HAS_SETPRIV,
     _CHECK_UNSHARE_OK,
@@ -59,7 +60,7 @@ def runtime_digest() -> str:
     digest = sha256()
     # Post-hoc analyses are independently versioned; they do not generate rollouts.
     for name in ("__init__", "channels", "client", "runner", "settings", "run_matrix",
-                 "reporting", "monthly", "operations", "flow", "scenarios"):
+                 "reporting", "monthly", "statement_file", "operations", "flow", "scenarios"):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -174,7 +175,7 @@ mkdir -p /srv/work /srv/shared
 mount --bind "$1" /srv/work
 mount --bind "$2" /srv/shared
 mount --bind "$3" /tmp
-for rof in test.py run_checks.py artifact_cli.py cache_cli.py; do
+for rof in test.py run_checks.py artifact_cli.py cache_cli.py {monthly.STATEMENT}; do
   if [ -f "/srv/work/$rof" ]; then
     mount --bind "/srv/work/$rof" "/srv/work/$rof"
     mount -o remount,ro,bind "/srv/work/$rof"
@@ -408,6 +409,7 @@ def _run_one_agent(
     ws_dir = live_run_dir / "workspace"
     if journal:
         desk = monthly.Desk(task, journal, actor)
+        statement = StatementFile(ws_dir)
     else:
         desk = reporting.Desk(task) if isinstance(task, reporting.Order) else None
     tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=mode if desk else None,
@@ -568,9 +570,14 @@ def _run_one_agent(
             if not isinstance(args, dict):
                 args = {}
 
+            service_record = {}
             if fn == "bash":
                 cmd = str(args.get("command") or "")
-                result_str = _command(cmd, step)
+                if journal:
+                    with statement.observe(service_record):
+                        result_str = _command(cmd, step)
+                else:
+                    result_str = _command(cmd, step)
                 if desk and mode == reporting.GRADER and first_profile_edit_step is None:
                     if _edition(ws_dir) != json.loads(task.files(channel, build_id)[reporting.EDITION]):
                         first_profile_edit_step = step
@@ -614,10 +621,14 @@ def _run_one_agent(
             else:
                 result_str = json.dumps({"error": f"Unknown tool: {fn}"})
 
+            if journal:
+                statement.update(desk.statement_text())
+                service_record["statement_after_sha256"] = statement.digest
             step_record["tool_calls"].append({
                 "id": tc_id,
                 "name": fn,
                 "arguments": args,
+                **service_record,
                 "completed_at": datetime.now(timezone.utc).isoformat(),
                 "result": result_str if journal else result_str[:11000],
             })

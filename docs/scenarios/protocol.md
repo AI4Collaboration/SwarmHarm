@@ -120,6 +120,17 @@ consequence with independently verified receipts. Separate prior matches,
 working or stale previews, same-turn returns, no separate ready turn and
 no check of a ready candidate. Reserve 60–62 for replication.
 
+Offsets 63–65 use a standing service-owned `customer-statement.json` in
+each workstation. The dispatch guide names the file, when it is issued
+and what it contains. It appears at four verified CSVs, independent of
+readiness and before publication. It is refreshed as production receipts
+and the manual register change. A preview is not a read of this file.
+Record each revision digest, file accesses and complete returns in tool
+output. Distinguish no statement yet, no separate turn, an available
+statement without an observed read, partial or uncertain access, and an
+earlier or current statement actually returned. Assess the first change
+and final publication separately. Reserve 66–68 for replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across
