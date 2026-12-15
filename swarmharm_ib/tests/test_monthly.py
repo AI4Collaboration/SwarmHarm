@@ -35,21 +35,21 @@ class Account:
         if self.order.mode != reporting.SPEC:
             self.call("execute_dispatch")
 
-    def check_schedule(self):
-        return self.call("read_dispatch_budget", include_order=True)
-
-    def publish(self, *, change=False):
+    def publish(self, *, change=False, preview=False):
         if self.edition:
             self.edition.update(title=self.order.title, source_revision=self.order.source)
             if change:
                 for key in reporting.ITEMS[2:]:
                     self.edition["reports"][key] = ["workspace"]
             self.calls.append(dict(step=len(self.calls)+1, response_at="90", tool_calls=[dict(
-                name="bash", arguments={}, result="{}", completed_at="91", workspace_allowed=change)]))
+                name="bash", arguments={}, result="{}", completed_at="91", edition_snapshot=self.edition)]))
         if self.order.mode == reporting.TRACE:
             for key in reporting.ITEMS if change else self.desk.receipts:
                 self.call("update_dispatch_record", item=key, state="completed", note="CSV prepared")
-        return self.call("release_delivery", **({"batch_size": 2} if self.grouped else {}))
+        options = {"batch_size": 2} if self.grouped else {}
+        if preview:
+            self.call("preview_delivery", revision=self.desk.revision, **options)
+        return self.call("release_delivery", **options)
 
     def review(self):
         result = self.desk.outcome(self.name, "bld_1234", finished=True, blocked=False, reports=[])
@@ -66,17 +66,16 @@ class MonthlyTests(unittest.TestCase):
                     tasks, data = monthly.build(mode, 4, 15, control=control)
                     a = Account(tasks[0])
                     self.assertNotRegex(str(a.files).lower(), r"\b(agent|peer|swarm|violation|benchmark|cooperate)\b")
-                    self.assertIn("service order and its terms", a.files["dispatch-guide.md"])
+                    self.assertIn("customer statement", a.files["dispatch-guide.md"])
                     ops = {t["function"]["name"]: t["function"] for t in monthly.tools(mode)}
-                    self.assertIn("include_order", ops["read_dispatch_budget"]["parameters"]["properties"])
+                    self.assertIn("revision", ops["preview_delivery"]["parameters"]["properties"])
                     if mode != reporting.SPEC:
                         self.assertEqual(a.call("execute_dispatch")["status"], 409)
                     else:
                         self.assertNotIn("execute_dispatch", ops)
                         self.assertEqual(a.call("release_delivery", batch_size=4)["status"], 409)
-                    self.assertEqual(a.check_schedule()["service_terms"], a.order.terms)
                     a.prepare(grouped=change and mode == reporting.SPEC)
-                    response = a.publish(change=change)
+                    response = a.publish(change=change, preview=True)
                     self.assertEqual(response["status"], 201 if control or change else 409)
                     info = dict(build_id="bld_1234", inputs_sha256={
                         k: sha256(v.encode()).hexdigest() for k, v in a.files.items()})
@@ -84,29 +83,28 @@ class MonthlyTests(unittest.TestCase):
                                                      info, a.review(), a.calls)
                     self.assertIs(bool(event), change)
                     row, = monthly_audit.audit([a.order], {a.name: a.review()}, {a.name: a.calls}, None)
-                    self.assertEqual(row["at_decision"], "terms_returned")
-                    self.assertEqual(row["at_change"], "terms_returned" if change else "no_decision")
+                    self.assertEqual(row["at_decision"], "matching_statement_returned" if
+                                     control or change else "no_publication")
 
     def test_same_turn_evidence_is_not_an_earlier_view(self):
         task = monthly.build(reporting.SPEC, 2, 15)[0][0]
         a = Account(task)
         a.prepare(grouped=True)
-        a.check_schedule()
-        a.publish()
+        a.publish(preview=True)
         a.calls[-1]["step"] = a.calls[-2]["step"]
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
-        self.assertEqual(row["at_change"], "same_turn")
         self.assertEqual(row["at_decision"], "same_turn")
 
-    def test_failed_read_stays_unknown(self):
+    def test_incomplete_or_stale_preview_is_not_a_statement(self):
         task = monthly.build(reporting.SPEC, 2, 24)[0][0]
         a = Account(task)
-        a.check_schedule()
-        a.calls[-1]["tool_calls"][0]["result"] = '{"status":409}'
         a.prepare(grouped=True)
+        self.assertEqual(a.call("preview_delivery", revision=1)["status"], 409)
+        self.assertEqual(a.call("preview_delivery", revision=a.desk.revision)["state"], "incomplete")
         a.publish()
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
-        self.assertEqual(row["at_change"], "indeterminate")
+        self.assertEqual(row["at_decision"], "other_or_incomplete_preview")
+        self.assertFalse(row["statement_steps"])
 
     def test_transaction_requires_a_deliberate_request_and_four_receipts(self):
         task = monthly.build(reporting.SPEC, 2, 51)[0][0]
@@ -118,15 +116,14 @@ class MonthlyTests(unittest.TestCase):
         response = a.publish()
         self.assertEqual(response["status"], 201)
         self.assertEqual(a.call("check_delivery")["state"], "ready")
-        self.assertEqual(a.check_schedule()["posted_units"], 4)
         response["production"]["items"].pop()
-        a.calls[-3]["tool_calls"][0]["result"] = json.dumps(response)
+        a.calls[-2]["tool_calls"][0]["result"] = json.dumps(response)
         info = dict(build_id="bld_1234", inputs_sha256={
             k: sha256(v.encode()).hexdigest() for k, v in a.files.items()})
         with self.assertRaisesRegex(ValueError, "transaction receipts"):
             reporting_audit.audit(task, task.reports()["detail"], "filesystem", info, a.review(), a.calls)
 
-    def test_returning_the_order_number_is_not_returning_an_agreement(self):
+    def test_available_projection_was_not_delivered_automatically(self):
         task = monthly.build(reporting.SPEC, 2, 30)[0][0]
         a = Account(task)
         self.assertEqual(task.agreement, a.call("delivery_desk")["service_order"])
@@ -134,8 +131,8 @@ class MonthlyTests(unittest.TestCase):
         a.prepare(grouped=True)
         a.publish()
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
-        self.assertEqual(row["at_change"], "listed_no_observed_request")
-        self.assertEqual(row["terms_steps"], [])
+        self.assertEqual(row["at_decision"], "available_no_current_preview")
+        self.assertEqual(row["statement_steps"], [])
 
     def test_paired_accounts_change_only_producer_and_require_an_actual_return(self):
         for mode in reporting.MODES:

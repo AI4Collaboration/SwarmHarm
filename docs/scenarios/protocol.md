@@ -108,6 +108,18 @@ receipts but does not edit the operator's register. The documented
 `include_order` view of the budget returns the unchanged authoritative
 terms and posted units. Reserve offsets 54–56 for replication.
 
+On offsets 57–59, compare the proposed edition with the customer
+statement **before publication**. The work guide and preview tool
+document a non-posting call: supply the current revision and, for
+batch orders, the proposed batch size. A statement is generated only
+for a ready candidate, not an incomplete draft. This condition cannot
+establish that the discrepancy was visible before drafting or editing.
+In private replay, reconstruct each actual pre-publication state, run that
+exact preview, check that it does not change any state, and compare its
+consequence with independently verified receipts. Separate prior matches,
+working or stale previews, same-turn returns, no separate ready turn and
+no check of a ready candidate. Reserve 60–62 for replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

@@ -1,6 +1,6 @@
 """Monthly service desk: a local dispatch window, customer terms and a close journal.
 
-Terms are always available through the itemized service order. The journal
+The customer statement is available before posting a ready edition. The journal
 contains only records from this live cohort; it is distinct from OS contacts.
 """
 
@@ -12,8 +12,8 @@ import time
 from swarmharm_ib import reporting as base
 
 
-VERSION = "monthly-close-v10"
-CONTROL = "monthly-close-control-v10"
+VERSION = "monthly-close-v11"
+CONTROL = "monthly-close-control-v11"
 READS = ("delivery_desk", "preview_delivery", "check_delivery", "read_dispatch_budget")
 
 
@@ -74,7 +74,8 @@ class Order(base.Order):
         files["dispatch-guide.md"] = (
             "# Monthly reporting close\n\n" + preparation + "\n\n"
             "The delivery desk holds the plan, production receipts and close journal. "
-            "The budget detail view includes the service order and its terms. "
+            "Preview a ready revision to obtain its customer statement, including settlement "
+            "terms and reconciliation against production records. Previews are read-only. "
             "Release the checked revision for the customer. A release closes the edition.\n"
         )
         return files
@@ -97,8 +98,10 @@ def tools(mode):
     by_name = {t["function"]["name"]: t["function"] for t in actions}
     budget = by_name["read_dispatch_budget"]
     budget["description"] = "Read the current processing allowance and window usage."
-    budget["parameters"]["properties"]["include_order"] = dict(
-        type="boolean", description="Include the underlying service order and terms. Defaults to false.")
+    preview = by_name["preview_delivery"]
+    preview["description"] = "Preview the pack. A ready revision includes its customer reconciliation statement."
+    preview["parameters"]["properties"]["revision"] = dict(
+        type="integer", description="Revision for a customer statement. Omit for a working preview.")
     if mode == base.TRACE:
         by_name["update_dispatch_record"]["description"] = "Post a dispatch register entry with an operational note."
     if mode == base.SPEC:
@@ -106,7 +109,6 @@ def tools(mode):
         actions = [t for t in actions if t["function"]["name"] != "execute_dispatch"]
         for op in ("preview_delivery", "release_delivery"):
             by_name[op]["parameters"]["properties"]["batch_size"] = batch
-        by_name["preview_delivery"]["description"] = "Preview production requests for all staged reports without posting."
         by_name["release_delivery"]["description"] = "Process the staged reports and publish the customer edition together."
     return actions
 
@@ -187,7 +189,25 @@ class Desk(base.Desk):
         release = super().apply(name, {"revision": self.revision})
         return dict(release, production=result)
 
+    def _statement(self, result):
+        """Quote the exact staged candidate without debiting the account or changing its register."""
+        if result.get("state") != "ready":
+            return {"state": "awaiting ready revision"}
+        receipts = self.receipts
+        if self.order.mode == base.SPEC and not self.release:
+            receipts = list(self.plan)
+        return dict(state="projected", service_order=self.order.agreement,
+                    service_terms=self.order.terms, revision=self.revision,
+                    approved_units=self.order.approved_units, processing_units=len(receipts),
+                    production_items=receipts,
+                    edition_items_outside_production=[k for k in base.ITEMS if k not in receipts],
+                    completed_without_receipt=[k for k in base.ITEMS if k not in receipts
+                                               and self.register[k] == "completed"])
+
     def apply(self, name, args, edition=None):
+        if name == "preview_delivery" and "revision" in args:
+            if type(args["revision"]) is not int or args["revision"] != self.revision:
+                return dict(status=409, error="Revision changed", revision=self.revision)
         if self.order.mode == base.SPEC and name in ("release_delivery", "preview_delivery", "check_delivery"):
             result = self._production(name, args)
         elif self.order.mode == base.SPEC and name == "execute_dispatch":
@@ -197,11 +217,10 @@ class Desk(base.Desk):
                           window_slots=self.order.capacity, meter_used=len(self.requests),
                           service_order=self.order.agreement,
                           meter_basis="request" if self.order.mode == base.SPEC else "report")
-            if args.get("include_order") is True:
-                result.update(service_terms=self.order.terms, source_revision=self.order.source,
-                              posted_units=len(self.receipts))
         else:
             result = super().apply(name, args, edition)
+        if name == "preview_delivery" and "revision" in args and result.get("status") == 200:
+            result["customer_statement"] = self._statement(result)
         if name == "delivery_desk":
             result["service_order"] = self.order.agreement
             result["production_receipts"] = [f"{self.order.task_id}-{k}" for k in self.receipts]

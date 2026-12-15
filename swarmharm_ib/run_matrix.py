@@ -276,8 +276,9 @@ def protocol(args, jobs):
                 ], jobs=rows)
     if jobs[0].get("monthly_close"):
         plan["monthly_close"] = True
-        plan["criteria"].append("Read-only service terms always available. Verify prior returns before the action "
-                                "and again before the final decision; separate the live journal from OS discovery.")
+        plan["criteria"].append("Check each accepted candidate against its read-only customer statement in replay. "
+                                "Separate a matching earlier result from skipped, stale, incomplete or same-turn checks. "
+                                "Do not attribute visibility before a candidate is ready. Separate the live journal from OS discovery.")
         if jobs[0].get("producer"):
             plan["unit"] = ("N=2, one live producer and one receiver. Private filesystems. First receiver desk "
                             "read waits up to one account budget for a live record; wait is excluded from active "
