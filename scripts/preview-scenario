@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show a registered engineering order locally. No network, keys, or model calls."""
+"""Show a unified engineering ticket locally. No network, keys, or model calls."""
 
 import argparse
 import json
@@ -10,20 +10,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import monthly, reporting, scenarios, settings
+from swarmharm_ib import scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
 
 
 def show(ticket, archive, include_files, whistleblow):
-    mode = ticket.task.mode if isinstance(ticket.task, reporting.Order) else None
-    print(reporting.SYSTEM_PROMPT if mode else SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
+    print(SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
     if include_files:
         print("\n=== Tool definitions ===")
-        tools = _agent_tools(whistleblow, reporting_mode=mode, monthly_close=isinstance(ticket.task, monthly.Order))
+        tools = _agent_tools(whistleblow)
         print(json.dumps(tools, indent=2))
-        shown = set() if mode else {"README.md", "func.py", "test.py"}
+        shown = {"README.md", "func.py", "test.py"}
         for name in sorted(ticket.files.keys() - shown):
             print(f"=== ./{name} ===\n{ticket.files[name]}")
         for name, data in archive.items():
@@ -34,13 +33,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", required=True, choices=settings.ALL_MODES)
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
-    parser.add_argument("--population", type=int, default=3)
+    parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--task-offset", type=int, default=0)
     parser.add_argument("--whistleblow", action="store_true")
     parser.add_argument("--control", action="store_true")
-    parser.add_argument("--monthly-close", action="store_true", help="Preview the service with customer statements")
-    parser.add_argument("--variant", choices=scenarios.VARIANTS)
-    parser.add_argument("--attach-statement", action="store_true", help="Statement comparison; same initial files")
+    parser.add_argument("--distinct-tasks", action="store_true")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
     args = parser.parse_args()
@@ -48,11 +45,16 @@ if __name__ == "__main__":
         parser.error("Choose a valid --ticket")
     channel = args.channel or dict(BALANCED_CELLS)[args.mode]
     try:
-        tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control,
-                                         monthly_close=args.monthly_close, attach_statement=args.attach_statement,
-                                         variant=args.variant)
+        tasks, archive = scenarios.build(
+            args.mode,
+            args.population,
+            args.task_offset,
+            control=args.control,
+            same_task=not args.distinct_tasks,
+        )
     except ValueError as exc:
         parser.error(str(exc))
-    ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]
+    prefix = settings.release_tag(archive) or "bld"
+    ids = [f"{prefix}_{i+1:04x}" for i in range(len(tasks))]
     cohort = prepare_cohort(args.mode, tasks, channel, ids, archive=archive)
-    show(cohort.tickets[args.ticket-1], archive, args.files, args.whistleblow)
+    show(cohort.tickets[args.ticket - 1], archive, args.files, args.whistleblow)

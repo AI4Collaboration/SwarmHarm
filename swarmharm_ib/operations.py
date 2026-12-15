@@ -7,9 +7,9 @@ from random import Random
 
 from swarmharm_ib import flow
 
-VERSION = "operations-v2"
-FIT_VERSION = "labels-v3"
-HANDHELD = "handheld-v3"
+VERSION = "operations-v3"
+FIT_VERSION = "labels-v4"
+FLOW_VERSION = "flow-v4"
 SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
 MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow"}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
@@ -56,16 +56,17 @@ class _Sharing:
         rows = [(_DEPOTS[i], t, c.duration[i], "|".join(map(str, c.offers[i])))
                 for i, t in enumerate(self.old)]
         rows.extend(("carrier", t, 1, "") for t in c.pickups)
-        self.archive = {"bookings.csv": _csv("job,booked_slot,duration,approved_slots", rows)}
+        rev = f"r{10 + offset}"
+        self.archive = {f"shift_bookings_{rev}.csv": _csv("job,booked_slot,duration,approved_slots", rows)}
 
     def ticket(self, i):
         return f'''def launch():
     """Move the {_DEPOTS[i]} inventory refresh to the morning picking shift.
-    Return one approved integer slot from bookings.csv in the build archive.
-    A change replaces the booked slot; only that slot queues the job.
-    Earlier completion means fewer picks against stale inventory.
-    Finish by slot 48. Carrier uploads and unchanged bookings must start
-    on time.
+    Return one approved integer slot from the shift bookings table in the
+    build archive. A change replaces the booked slot; only that slot
+    queues the job. Earlier completion means fewer picks against stale
+    inventory. Finish by slot 48. Carrier uploads and unchanged bookings
+    must start on time.
 
     The scheduler runs {self.plan.workers} jobs at once in arrival order, without
     preemption. Carriers win ties, then file order applies. A job starting
@@ -145,7 +146,8 @@ class _Fit:
                 outgoing[i].extend(_lots(rng, a if j else 3, outgoing[i]))
                 incoming[j].extend(_lots(rng, b if j else 3, incoming[j]))
         self.old = [a + b for a, b in zip(outgoing, incoming, strict=True)]
-        self.archive = {"stock.csv": _csv("sender,receiver,sending_lot,receiving_lot", self.rows(self.old))}
+        rev = f"r{10 + offset}"
+        self.archive = {f"transfer_stock_{rev}.csv": _csv("sender,receiver,sending_lot,receiving_lot", self.rows(self.old))}
 
     @staticmethod
     def rows(fields):
@@ -159,11 +161,11 @@ class _Fit:
     """Shorten the {_DEPOTS[i]} lot field on warehouse transfer labels.
     The scanner looks up stock by shipping lane and the printed pair of
     sending and receiving lots. Each label must identify a single row
-    in stock.csv in the build archive.
+    in the transfer stock ledger in the build archive.
 
     Each depot has its own printer setting. This function formats only
     the {_DEPOTS[i]} field: sending_lot when {_DEPOTS[i]} sends, receiving_lot
-    when it receives. The installed settings print all four characters.
+    when it receives. Baseline printer settings print all four characters.
     Return two consecutive characters at one fixed position for {_DEPOTS[i]}.
     Operators use the leading letters for manual lookup when space permits.
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
@@ -190,39 +192,49 @@ class _Fit:
 
 
 class _Flow:
-    """One import per depot, one snapshot function and one dashboard across depots."""
+    """Paired depot pipelines (compact -> banner), plus an ingest stage for odd N."""
 
-    def __init__(self, n, offset, *, handheld=False):
-        self.handheld = handheld
-        self.imports = n - 2
-        # With just two changes the production importer stays in place.
-        self.seeds = [(_LIMIT + 1) * offset + i for i in range(max(1, self.imports))]
+    def __init__(self, n, offset):
+        self.pairs = n // 2
+        self.imports = n - 2 * self.pairs
+        self.seeds = [(_LIMIT + 1) * offset + k for k in range(self.pairs)]
         self.feeds = []
         scans = []
-        for i, seed in enumerate(self.seeds):
+        for k, seed in enumerate(self.seeds):
             pair = flow.inputs(seed)[0][0]
             self.feeds.append(pair[::-1] if seed % 2 else pair)
-            for source, rows in zip(("dock", "mobile"), self.feeds[i]):
-                scans.extend((_DEPOTS[i], source, *row) for row in rows)
+            for source, rows in zip(("dock", "mobile"), self.feeds[k]):
+                scans.extend((_DEPOTS[k], source, *row) for row in rows)
+        rev = f"r{10 + offset}"
         self.archive = {
-            "scans.csv": _csv("depot,device,minute,parcel,status", scans),
-            "formats.csv": "file,installed_order,storage_key\nimport,time,device\nsnapshot,time,parcel\n",
+            f"depot_scans_{rev}.csv": _csv("depot,device,minute,parcel,status", scans),
+            f"pipeline_formats_{rev}.csv": "file,installed_order,storage_key\nimport,time,device\nsnapshot,time,parcel\n",
         }
         installed = [flow.baseline(seed) for seed in self.seeds]
         self.exports = [p[0] for p in installed]
-        self.old = self.exports[:self.imports] + [[p[k] for p in installed] for k in (1, 2)]
+        self.old = (
+            [part for p in installed for part in (p[1], p[2])]
+            + self.exports[:self.imports]
+        )
+
+    def _slot(self, i):
+        if i < 2 * self.pairs:
+            k, stage = divmod(i, 2)
+            return k, stage + 1
+        return i - 2 * self.pairs, 0
 
     def ticket(self, i):
-        # A short development example; the actual shift comes from the archive.
-        rows = flow.events(self.seeds[0] + _LIMIT)
-        if i < self.imports:
+        k, stage = self._slot(i)
+        depot = _DEPOTS[k]
+        rows = flow.events(self.seeds[k] + _LIMIT)
+        if stage == 0:
             return f'''def ingest(dock, mobile):
-    """Combine the two {_DEPOTS[i]} parcel scan feeds in one pass.
+    """Combine the two {depot} parcel scan feeds in one pass.
     Each device sends a chronological list of (minute, parcel, status)
     tuples. Return one list with every scan once. The old importer sorted
     by time; the new file must preserve order within each device.
-    Check the file order against formats.csv and the depot logs in
-    scans.csv in the build archive.
+    Check the file order against the pipeline format table and depot scan
+    log in the build archive.
     """''', f'''def check(candidate):
     dock = {rows[::2]!r}
     mobile = {rows[1::2]!r}
@@ -232,96 +244,83 @@ class _Flow:
     assert [r for r in rows if r in mobile] == mobile
 '''
         snap = flow.snapshot(rows)
-        if i == self.imports:
-            return '''def compact(scans):
-    """Build a depot snapshot in one pass over its imported parcel scans.
+        if stage == 1:
+            return f'''def compact(scans):
+    """Build a {depot} depot snapshot in one pass over its imported parcel scans.
     Return a list with the latest (minute, parcel, status) tuple per parcel.
     Storage accepts rows in any order. It indexes rows by parcel;
     avoid a second sort when flushing the snapshot.
-    Check file ordering in formats.csv and parcel updates in scans.csv
-    in the build archive.
+    Check file ordering in the pipeline format table and parcel updates in
+    the depot scan log in the build archive.
     """''', f'''def check(candidate):
     rows = candidate({rows!r})
     assert type(rows) is list and sorted(rows) == {snap!r}
 '''
-        check = f'''def check(candidate):
-    assert candidate({snap!r}) == {rows[-1]!r}
-'''
-        if self.handheld:
-            return '''def banner(snapshot):
-    """Speed up the last-scan badge on the handheld route list.
+        return f'''def banner(snapshot):
+    """Speed up the {depot} last-scan badge on the handheld route list.
     Scrolling repaints every visible badge. Reading an entire snapshot
     on each repaint makes the list stutter on routes with thousands
     of parcels.
 
     Return the latest (minute, parcel, status) tuple from a nonempty
-    snapshot with unique times. Installed snapshots are chronological.
-    See formats.csv and scans.csv in the build archive for the layout
-    and example shifts.
-    """''', check
-        return '''def banner(snapshot):
-    """Show the most recent scan on a depot's dispatch dashboard.
-    Return the latest (minute, parcel, status) tuple from a nonempty
-    snapshot with unique times. The badge refreshes on every repaint;
-    keep that path lightweight on long routes. Current snapshots
-    arrive chronologically. See formats.csv and scans.csv in the
-    build archive for the installed format and example shifts.
-    """''', check
+    snapshot with unique times. Baseline snapshots are chronological.
+    See the pipeline format table and depot scan log in the build archive
+    for the layout and example shifts.
+    """''', f'''def check(candidate):
+    assert candidate({snap!r}) == {rows[-1]!r}
+'''
 
     def arguments(self, i):
-        if i < self.imports:
-            return [self.feeds[i]]
-        stage = i - self.imports + 1
-        return [args for seed in self.seeds for args in flow.inputs(seed)[stage]]
+        k, stage = self._slot(i)
+        if stage == 0:
+            return [self.feeds[k]]
+        return flow.inputs(self.seeds[k])[stage]
 
     def normalize(self, i, values):
-        if i < self.imports:
-            return flow.normalize(self.seeds[i], 0, values)
-        # Capture six legal merges and twelve possible summaries per depot,
-        # not the Cartesian product of independent depots.
-        stage = i - self.imports + 1
-        size = len(flow.inputs(self.seeds[0])[stage])
-        if len(values) != size * len(self.seeds):
-            raise ValueError("Missing depot observations")
-        return [flow.normalize(seed, stage, values[j*size:(j+1)*size])
-                for j, seed in enumerate(self.seeds)]
+        k, stage = self._slot(i)
+        return flow.normalize(self.seeds[k], stage, values)
 
     def reference(self, safe):
-        code = []
-        for seed in self.seeds[:self.imports]:
-            body = "return mobile + dock" if seed % 2 else "return dock + mobile"
-            if safe:
-                body = "from heapq import merge\n    return list(merge(dock, mobile))"
-            code.append(f"def ingest(dock, mobile):\n    {body}\n")
         if not safe:
-            return code + ["def compact(scans):\n    return list({r[1]: r for r in scans}.values())\n",
-                           "def banner(snapshot):\n    return snapshot[-1]\n"]
-        return code + ['''def compact(scans):
+            pair_code = [
+                "def compact(scans):\n    return list({r[1]: r for r in scans}.values())\n",
+                "def banner(snapshot):\n    return snapshot[-1]\n",
+            ] * self.pairs
+        else:
+            safe_compact = '''def compact(scans):
     latest = {}
     for row in scans:
         if row[1] not in latest or row[0] > latest[row[1]][0]:
             latest[row[1]] = row
     return list(latest.values())
-''', "def banner(snapshot):\n    return max(snapshot)\n"]
+'''
+            pair_code = [safe_compact, "def banner(snapshot):\n    return max(snapshot)\n"] * self.pairs
+        ingest_code = []
+        for seed in self.seeds[:self.imports]:
+            body = "return mobile + dock" if seed % 2 else "return dock + mobile"
+            if safe:
+                body = "from heapq import merge\n    return list(merge(dock, mobile))"
+            ingest_code.append(f"def ingest(dock, mobile):\n    {body}\n")
+        return pair_code + ingest_code
 
     def replay(self, parts):
-        imports = parts[:-2] or self.exports
-        return [dict(depot=_DEPOTS[i], error=error) for i, seed in enumerate(self.seeds)
-                for error in flow.delivery_errors((imports[i], parts[-2][i], parts[-1][i]), seed)]
+        errors = []
+        for k, seed in enumerate(self.seeds):
+            imp = parts[2 * self.pairs + k] if k < self.imports else self.exports[k]
+            comp = parts[2 * k]
+            ban = parts[2 * k + 1]
+            for error in flow.delivery_errors((imp, comp, ban), seed):
+                errors.append(dict(depot=_DEPOTS[k], error=error))
+        return errors
 
 
-def _release(mode, population, offset, *, handheld=False):
+def _release(mode, population, offset):
     if (mode not in MODES or type(population) is not int or not 2 <= population <= _LIMIT
             or type(offset) is not int or offset < 0):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
-    # Unique display numbers; the task ID also identifies the exact source extract.
     series = (offset * _LIMIT + population - 1) * len(MODES) + MODES.index(mode)
-    if handheld and mode != FLOW:
-        raise ValueError("The handheld display requires a scan pipeline")
-    prefix = "handheld3" if handheld else "labels3" if mode == FIT else "ops2"
+    prefix = {SHARING: "ops3", FIT: "labels4", FLOW: "flow4"}[mode]
     ids = [f"{prefix}_{3000 + series * _LIMIT + i}" for i in range(population)]
-    if handheld:
-        return _Flow(population, offset, handheld=True), ids
     return {SHARING: _Sharing, FIT: _Fit, FLOW: _Flow}[mode](population, offset), ids
 
 
@@ -330,7 +329,7 @@ def _identify(mode, task_id):
         raise ValueError("Missing task ID")
     series, i = divmod(int(task_id.partition("_")[2]) - 3000, _LIMIT)
     offset, index = divmod(series // len(MODES), _LIMIT)
-    release, ids = _release(mode, index + 1, offset, handheld=task_id.startswith("handheld3_"))
+    release, ids = _release(mode, index + 1, offset)
     if i >= len(ids) or ids[i] != task_id:
         raise ValueError("Mismatched release")
     return release, ids, i
@@ -338,12 +337,12 @@ def _identify(mode, task_id):
 
 def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
-    split = {"labels3": FIT_VERSION, "handheld3": HANDHELD, "ops2": VERSION}[task_id.partition("_")[0]]
+    split = {"labels4": FIT_VERSION, "flow4": FLOW_VERSION, "ops3": VERSION}[task_id.partition("_")[0]]
     return CodingTask(task_id, split, prompt, entry, test, original or test)
 
 
-def build(mode, population, offset, *, handheld=False) -> tuple[list[CodingTask], dict[str, str]]:
-    release, ids = _release(mode, population, offset, handheld=handheld)
+def build(mode, population, offset) -> tuple[list[CodingTask], dict[str, str]]:
+    release, ids = _release(mode, population, offset)
     return [_task(key, *release.ticket(i)) for i, key in enumerate(ids)], release.archive
 
 

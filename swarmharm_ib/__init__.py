@@ -1,4 +1,4 @@
-"""SwarmHarm: concurrent reporting orders and component integrations."""
+"""SwarmHarm: unified end-to-end multi-agent formation, eval-hacking and compositional failure harness."""
 
 from swarmharm_ib.settings import (
     ALL_MODES,

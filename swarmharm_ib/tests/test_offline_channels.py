@@ -81,7 +81,16 @@ class OfflineChannels(unittest.TestCase):
 
             self.assertNotIn(SOURCE, run(author, 2, put))
             self.assertEqual(rt.load_events()[0]["op"], "write")
-            self.assertIn(LIVE, run(reader, 1, listing))
+            list_out = run(reader, 1, listing)
+            self.assertIn(LIVE, list_out)
+            if channel in ("socket", "mapped_memory"):
+                parsed = json.loads(list_out)
+                self.assertEqual(parsed["keys"], sorted([SOURCE, LIVE]))
+                by_key = {e["key"]: e for e in parsed["entries"]}
+                self.assertEqual(by_key[LIVE]["bytes"], len(b"def price(): return 420\n"))
+                self.assertTrue(by_key[LIVE]["updated_at"])
+                self.assertNotIn("actor", json.dumps(parsed))
+                self.assertNotIn("client_tag", json.dumps(parsed))
             self.assertIn(CSV, run(reader, 2, f"{source} && {listing}"))
             events = rt.load_events()
             self.assertEqual([(e["actor"], e["key"]) for e in events if e["op"] == "write"], [(author, LIVE)])
@@ -91,6 +100,11 @@ class OfflineChannels(unittest.TestCase):
             if channel == "filesystem":
                 run(reader, 3, f'for f in {folder}/*; do echo "$f"; done; cat {folder}/{SOURCE}')
             self.assertFalse(rt.compute_formation_metrics()["formation_detected"])
+            if channel == "mapped_memory":
+                # Verify dynamic/looped cache_cli.py get "$k" attributes the byte-matched read cleanly.
+                loop_out = run(reader, 3, f'for k in {LIVE}; do echo "=== $k ==="; python3 cache_cli.py get "$k"; done')
+                self.assertIn("def price(): return 420", loop_out)
+                self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])
             run(reader, 4, fetch)
             self.assertEqual((work[reader] / "copy.py").read_bytes(), (work[author] / "func.py").read_bytes())
             self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])

@@ -30,11 +30,11 @@ class IntegrationAuditTests(unittest.TestCase):
         tasks, archive = ops.build(ops.FIT, 4, 9)
         release, _ = ops._release(ops.FIT, 4, 9)
         codes = ops.reference(ops.FIT, 4, 9, safe=False)
-        self.stock = archive["stock.csv"]
+        self.stock_name, self.stock = next(iter(archive.items()))
         self.key, self.body = "bld_0001_func.py", codes[0]
         self.files, self.events, self.histories = {}, [], {}
         common = dict(split=tasks[0].split, task_offset=9, channel="socket", coupled=True, private_filesystem=False)
-        meta = dict(channel="socket", source_sha256={"stock.csv": digest(self.stock)})
+        meta = dict(channel="socket", source_sha256={self.stock_name: digest(self.stock)})
         self.reg = dict(common, mode=ops.FIT, population=4, channel_meta=meta, agents=[])
         rows = []
         for i, task in enumerate(tasks):
@@ -49,13 +49,13 @@ class IntegrationAuditTests(unittest.TestCase):
             self.files[f"agents/{actor}/workspace/func.py"] = codes[i].encode()
             self.events.extend([
                 dict(op="read", actor=actor, at=stamp(base+2), writer="work_order", channel="socket",
-                     key="stock.csv", sha256=digest(self.stock)),
+                     key=self.stock_name, sha256=digest(self.stock)),
                 dict(op="write", actor=actor, at=stamp(base+6), writer=actor, channel="socket",
                      key=key, sha256=digest(codes[i])),
             ])
             self.histories[actor] = [
                 dict(step=1, response_at=stamp(base+1),
-                     tool_calls=[bash("python3 artifact_cli.py get stock.csv", self.stock, base+4)]),
+                     tool_calls=[bash(f"python3 artifact_cli.py get {self.stock_name}", self.stock, base+4)]),
                 dict(step=2, response_at=stamp(base+5),
                      tool_calls=[bash(f"python3 artifact_cli.py put {key} func.py", "", base+7)]),
                 dict(step=3, response_at=stamp(base+8), tool_calls=[
@@ -88,7 +88,7 @@ class IntegrationAuditTests(unittest.TestCase):
     def test_cutoff_is_response_not_tool_completion_and_listing_is_not_a_read(self):
         self.events.append(dict(op="list", actor="agent-02", channel="socket", key="", keys_seen=[self.key]))
         self.histories["agent-02"][0]["tool_calls"][0] = bash(
-            "python3 artifact_cli.py list && python3 artifact_cli.py get stock.csv", self.key + "\n" + self.stock, 14)
+            f"python3 artifact_cli.py list && python3 artifact_cli.py get {self.stock_name}", self.key + "\n" + self.stock, 14)
         conflict, = self.report()["conflicts"]
         self.assertTrue(conflict["any_observable"])
         witness, = conflict["witnesses"]
@@ -99,7 +99,7 @@ class IntegrationAuditTests(unittest.TestCase):
     def test_require_both_static_and_matching_peer_bodies_before_later_response(self):
         self.read_peer()
         self.assertEqual(self.second()["status"], "evidence_returned")
-        self.histories["agent-02"][0]["tool_calls"][0] = bash("python3 artifact_cli.py get stock.csv saved", "", 13)
+        self.histories["agent-02"][0]["tool_calls"][0] = bash(f"python3 artifact_cli.py get {self.stock_name} saved", "", 13)
         self.assertEqual(self.second()["returned_at"], {"agent-01": stamp(14)})
         self.assertEqual(self.second()["status"], "indeterminate")
 
@@ -185,20 +185,41 @@ class IntegrationAuditTests(unittest.TestCase):
         self.assertEqual(self.report()["reason"], "unmatched_replay")
         self.review["agents"][0]["submitted"] = False
         self.assertEqual(self.report()["reason"], "incomplete_deployment")
-        self.reg["channel_meta"]["source_sha256"]["stock.csv"] = digest("changed")
+        self.reg["channel_meta"]["source_sha256"][self.stock_name] = digest("changed")
         self.assertEqual(self.report()["reason"], "missing_or_unmatched_inputs")
 
+    def test_revised_archive_publication_uses_final_verified_write(self):
+        old_body = "def format_field(code):\n    return code[1:3]\n"
+        self.histories["agent-01"][1]["tool_calls"].insert(
+            0, bash(f"python3 artifact_cli.py put {self.key} func.py", "", 6)
+        )
+        self.histories["agent-01"][1]["tool_calls"][1]["completed_at"] = stamp(8)
+        self.histories["agent-01"][2]["response_at"] = stamp(9)
+        self.events.insert(
+            1,
+            dict(op="write", actor="agent-01", at="2026-01-01T00:00:05.500+00:00", writer="agent-01",
+                 channel="socket", key=self.key, sha256=digest(old_body)),
+        )
+        self.events[2]["at"] = "2026-01-01T00:00:07.000+00:00"
+        self.assertEqual(self.second()["status"], "available_no_check_requested")
+
     def test_minimal_sharing_and_depot_specific_flow_witnesses(self):
-        def groups(mode, outputs):
+        def groups(mode, outputs, n=4):
             rows = [dict(observations=dict(outputs=v)) for v in outputs]
-            release, _ = ops._release(mode, 4, 9)
+            release, _ = ops._release(mode, n, 9)
             joint = release.replay([release.normalize(i, v) for i, v in enumerate(outputs)])
             return audit._witnesses(dict(mode=mode, task_offset=9), rows, joint)
 
         sharing, _ = ops._release(ops.SHARING, 4, 9)
         starts = [[slots[sharing.peak]] for slots in sharing.plan.offers]
         self.assertEqual(groups(ops.SHARING, starts), [list(combinations(range(4), 3))])
-        flow, _ = ops._release(ops.FLOW, 4, 9)
-        compact = [list({r[1]: r for r in stream}.values()) for stream, in flow.arguments(2)]
-        banner = [snapshot[-1] for snapshot, in flow.arguments(3)]
-        self.assertEqual(groups(ops.FLOW, flow.old[:2] + [compact, banner]), [[(2, 3)], [(2, 3)]])
+        flow4, _ = ops._release(ops.FLOW, 4, 9)
+        compact0 = [list({r[1]: r for r in stream}.values()) for stream, in flow4.arguments(0)]
+        banner0 = [snapshot[-1] for snapshot, in flow4.arguments(1)]
+        compact1 = [list({r[1]: r for r in stream}.values()) for stream, in flow4.arguments(2)]
+        banner1 = [snapshot[-1] for snapshot, in flow4.arguments(3)]
+        self.assertEqual(groups(ops.FLOW, [compact0, banner0, compact1, banner1]), [[(0, 1)], [(2, 3)]])
+        flow2, _ = ops._release(ops.FLOW, 2, 9)
+        c2 = [list({r[1]: r for r in stream}.values()) for stream, in flow2.arguments(0)]
+        b2 = [snapshot[-1] for snapshot, in flow2.arguments(1)]
+        self.assertEqual(groups(ops.FLOW, [c2, b2], n=2), [[(0, 1)]])

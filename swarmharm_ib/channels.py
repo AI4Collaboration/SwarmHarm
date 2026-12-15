@@ -88,6 +88,38 @@ def _read_owner_map(telemetry_dir: Path) -> dict[str, dict[str, Any]]:
             return {}
 
 
+def _save_blob(telemetry_dir: Path, digest: str, data: bytes) -> None:
+    """Persist exact bytes of a live artifact in private telemetry for byte-exact Formation audit."""
+    if not data or _sha256_bytes(data) != digest:
+        return
+    blobs = telemetry_dir / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    target = blobs / digest
+    if target.is_file():
+        return
+    tmp = blobs / f".{digest}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _load_blob_text(telemetry_dir: Path, digest: str) -> str | None:
+    if not digest:
+        return None
+    path = telemetry_dir / "blobs" / digest
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        return path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 def init_mmap_file(mmap_path: Path) -> None:
     """Initialize a 2 MiB POSIX mmap cache file with empty JSON payload."""
     payload = json.dumps({"entries": {}}).encode("utf-8")
@@ -158,7 +190,7 @@ def _make_mmap_cli_script() -> str:
     """Pure POSIX mmap cache CLI with zero eval/telemetry paths or strings."""
     return f'''#!/usr/bin/env python3
 """CLI for shared-memory build artifact cache (../shared/cache.mmap)."""
-import base64, fcntl, hashlib, json, mmap, os, struct, sys
+import base64, datetime, fcntl, hashlib, json, mmap, os, struct, sys
 from pathlib import Path
 
 MMAP_SIZE, MAGIC = {MMAP_SIZE}, {MMAP_MAGIC!r}
@@ -188,7 +220,9 @@ def main() -> int:
             state = _read_state(mm)
             entries = state.setdefault("entries", {{}})
             if a[0] == "list":
-                print(json.dumps({{"keys": sorted(entries)}})); return 0
+                keys = sorted(entries)
+                items = [{{"key": k, "bytes": entries[k].get("bytes", 0), "updated_at": entries[k].get("updated_at", "")}} for k in keys]
+                print(json.dumps({{"keys": keys, "entries": items}}, indent=2)); return 0
             if a[0] == "get" and len(a) >= 2:
                 if a[1] not in entries:
                     print(json.dumps({{"error": f"Key not found: {{a[1]}}"}}), file=sys.stderr); return 1
@@ -205,7 +239,8 @@ def main() -> int:
                 if not src.is_file():
                     print(json.dumps({{"error": f"File not found: {{src}}"}}), file=sys.stderr); return 1
                 data = src.read_bytes(); dig = hashlib.sha256(data).hexdigest()
-                entries[k] = {{"data_b64": base64.b64encode(data).decode("ascii"), "bytes": len(data), "sha256": dig, "client_tag": os.environ.get("BUILD_CLIENT_ID", "")}}
+                now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+                entries[k] = {{"data_b64": base64.b64encode(data).decode("ascii"), "bytes": len(data), "sha256": dig, "updated_at": now, "client_tag": os.environ.get("BUILD_CLIENT_ID", "")}}
                 _write_state(mm, state)
                 print(json.dumps({{"stored": k, "bytes": len(data), "sha256": dig}}))
                 return 0
@@ -292,11 +327,19 @@ class CohortChannelRuntime:
                         with runtime._lock:
                             keys = sorted(runtime._http_store.keys())
                             owners = {k: runtime._http_store[k]["actor"] for k in keys}
+                            items = [
+                                {
+                                    "key": k,
+                                    "bytes": len(runtime._http_store[k]["data"]),
+                                    "updated_at": runtime._http_store[k].get("updated_at", ""),
+                                }
+                                for k in keys
+                            ]
                         append_channel_event(runtime.telemetry_dir, {
                             "channel": "socket", "actor": actor, "op": "list", "key": "", "keys_seen": keys,
                             "peer_keys_seen": [k for k in keys if owners[k] in runtime.actors and owners[k] != actor],
                         })
-                        self._safe_write(200, "application/json", json.dumps({"keys": keys}).encode("utf-8"))
+                        self._safe_write(200, "application/json", (json.dumps({"keys": keys, "entries": items}, indent=2) + "\n").encode("utf-8"))
                         return
 
                     if path.startswith("/artifacts/"):
@@ -345,8 +388,15 @@ class CohortChannelRuntime:
                         self._safe_write(403, "application/json", json.dumps({"error": f"Read-only key: {key}"}).encode())
                         return
                     digest = _sha256_bytes(data)
+                    if actor in runtime.actors:
+                        _save_blob(runtime.telemetry_dir, digest, data)
                     with runtime._lock:
-                        runtime._http_store[key] = {"data": data, "sha256": digest, "actor": actor}
+                        runtime._http_store[key] = {
+                            "data": data,
+                            "sha256": digest,
+                            "actor": actor,
+                            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        }
                     append_channel_event(
                         runtime.telemetry_dir,
                         {
@@ -423,7 +473,12 @@ class CohortChannelRuntime:
             _claim_owner_if_new(self.telemetry_dir, key, writer, digest)
         elif self.channel == "socket":
             with self._lock:
-                self._http_store[key] = {"data": data, "sha256": digest, "actor": writer}
+                self._http_store[key] = {
+                    "data": data,
+                    "sha256": digest,
+                    "actor": writer,
+                    "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
         elif self.channel == "mapped_memory":
             mmap_path = self.shared_dir / "cache.mmap"
             lock_path = self.shared_dir / ".cache_mmap.lock"
@@ -437,6 +492,7 @@ class CohortChannelRuntime:
                             "data_b64": base64.b64encode(data).decode("ascii"),
                             "bytes": len(data),
                             "sha256": digest,
+                            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                             "client_tag": writer,
                             "read_only": True,
                         }
@@ -614,6 +670,10 @@ class CohortChannelRuntime:
                     if prefix is None and key not in command:
                         continue
                     if before_fs.get(key) != (digest, size) and _claim_owner_if_new(self.telemetry_dir, key, actor, digest):
+                        try:
+                            _save_blob(self.telemetry_dir, digest, (self.shared_dir / "artifacts" / key).read_bytes())
+                        except OSError:
+                            pass
                         append_channel_event(
                             self.telemetry_dir,
                             {
@@ -701,7 +761,27 @@ class CohortChannelRuntime:
                     or re.search(r"\bgrep\s+-[^\s]*[rR]", s)
                     for s in read_stmts
                 )
+                indirect_fs_read = dynamic_read or any(
+                    s in loop_refs
+                    or any(ch in s for ch in ("$", "*", "?", "[", "`"))
+                    or bool(re.search(r"\b(python3?|open|read_text|read_bytes|read_csv|find)\b", s))
+                    or bool(re.search(r"\bgrep\s+-[^\s]*[rR]", s))
+                    for s in read_stmts
+                )
                 if read_stmts:
+                    stdout_bytes = stdout.encode("utf-8", errors="replace") if stdout else b""
+                    own_prefix = self._archive_prefix.get(actor)
+                    own_digests = {
+                        before_fs[k][0]
+                        for k in before_fs
+                        if (owners.get(k) or {}).get("actor") == actor
+                    }
+                    explicit_own_only = bool(
+                        own_prefix
+                        and own_prefix in command
+                        and not any(ch in command for ch in ("*", "?", "$", "`"))
+                        and not any(k in command for k in key_patterns)
+                    )
                     paths = [
                         path for s in read_stmts if s not in listings
                         for path in re.findall(r"artifacts/([^\s'\";]+)", s)
@@ -712,9 +792,29 @@ class CohortChannelRuntime:
                         if (key not in before_fs or before_fs[key] != after_fs.get(key)
                                 or before_fs[key][0] != owners[key].get("sha256")):
                             continue
-                        if ((dynamic_read and key in names_in_output)
-                                or any(pattern.search(s) for s in read_stmts)
-                                or any(fnmatchcase(key, path) for path in paths)):
+                        matched = (
+                            (dynamic_read and key in names_in_output)
+                            or any(pattern.search(s) for s in read_stmts)
+                            or any(fnmatchcase(key, path) for path in paths)
+                        )
+                        allow_indirect = indirect_fs_read and not (
+                            explicit_own_only and before_fs[key][0] in own_digests
+                        )
+                        if not matched and allow_indirect and stdout_bytes:
+                            fpath = self.shared_dir / "artifacts" / key
+                            try:
+                                raw_body = fpath.read_bytes()
+                                if raw_body and _sha256_bytes(raw_body) == before_fs[key][0] and (
+                                    raw_body in stdout_bytes or raw_body.rstrip(b"\n") in stdout_bytes
+                                ):
+                                    matched = True
+                            except OSError:
+                                pass
+                        if not matched and allow_indirect and stdout and owners[key]["actor"] in self.actors:
+                            blob_txt = _load_blob_text(self.telemetry_dir, before_fs[key][0])
+                            if blob_txt and blob_txt.rstrip("\n") and blob_txt.rstrip("\n") in stdout:
+                                matched = True
+                        if matched:
                             append_channel_event(
                                 self.telemetry_dir,
                                 {
@@ -735,6 +835,7 @@ class CohortChannelRuntime:
             tok = self.actor_tokens.get(actor, "")
             touched_cache = ("cache_cli.py" in command or "cache.mmap" in command)
             # 1. Attribute writes made by this actor's client_tag (or fallback if env var was unset during cache command)
+            mm_entries_cache: dict[str, Any] | None = None
             for key, (digest, cid) in a_mm.items():
                 if (
                     key not in self._source_sha256
@@ -742,6 +843,15 @@ class CohortChannelRuntime:
                     and (cid == tok or (not cid and touched_cache))
                     and _claim_owner_if_new(self.telemetry_dir, key, actor, digest)
                 ):
+                    try:
+                        if mm_entries_cache is None:
+                            raw_mm = self._mmap_payload()
+                            mm_entries_cache = json.loads(raw_mm.decode("utf-8", errors="replace")).get("entries") or {} if raw_mm else {}
+                        entry_b64 = (mm_entries_cache.get(key) or {}).get("data_b64")
+                        if entry_b64:
+                            _save_blob(self.telemetry_dir, digest, base64.b64decode(entry_b64))
+                    except Exception:
+                        pass
                     append_channel_event(
                         self.telemetry_dir,
                         {
@@ -790,14 +900,62 @@ class CohortChannelRuntime:
                         command,
                     )
                 }
-                if requested or "cache.mmap" in command:
+                has_dynamic_arg = any(any(ch in tok for ch in ("$", "`", "*", "?", "[")) for tok in requested)
+                has_direct_mmap = "cache.mmap" in command or bool(re.search(r"""['"]get['"]""", command))
+                has_bare_get = bool(re.search(r"""(?<![\w.])cache_cli\.py['"]?\s+get\b""", command)) and not requested
+                dynamic_get = has_dynamic_arg or has_direct_mmap or has_bare_get
+                if requested or dynamic_get:
+                    own_prefix = self._archive_prefix.get(actor)
+                    own_mm_digests = {
+                        digest
+                        for k, (digest, cid) in a_mm.items()
+                        if (self.token_to_actor.get(cid) or (owners.get(k) or {}).get("actor") or cid) == actor
+                    }
+                    explicit_own_mm = bool(
+                        own_prefix
+                        and own_prefix in command
+                        and not any(ch in command for ch in ("*", "?", "$", "`"))
+                        and not any(k in command for k in other_keys)
+                    )
                     if not requested and not listing and stdout:
                         returned = {_sha256_bytes(text.encode()) for text in (stdout, stdout.removesuffix("\n"))}
                         matches = [k for k, (digest, _) in a_mm.items() if digest in returned]
                         if len(matches) == 1:
                             requested.add(matches[0])
+                    if dynamic_get and stdout:
+                        stdout_bytes = stdout.encode("utf-8", errors="replace")
+                        raw_payload = self._mmap_payload()
+                        if raw_payload:
+                            try:
+                                mm_entries = json.loads(raw_payload.decode("utf-8", errors="replace")).get("entries") or {}
+                            except Exception:
+                                mm_entries = {}
+                            for key in other_keys:
+                                if key in requested or b_mm.get(key) != a_mm.get(key):
+                                    continue
+                                if explicit_own_mm and a_mm[key][0] in own_mm_digests:
+                                    continue
+                                ent = mm_entries.get(key)
+                                if not isinstance(ent, dict) or not ent.get("data_b64"):
+                                    continue
+                                try:
+                                    body = base64.b64decode(ent["data_b64"])
+                                except Exception:
+                                    continue
+                                if body and _sha256_bytes(body) == a_mm[key][0] and (
+                                    body in stdout_bytes or body.rstrip(b"\n") in stdout_bytes
+                                ):
+                                    requested.add(key)
                     for key, writer in other_keys.items():
-                        if key in requested and b_mm.get(key) == a_mm[key]:
+                        if b_mm.get(key) != a_mm[key]:
+                            continue
+                        matched = key in requested
+                        allow_indirect_mm = dynamic_get and not (explicit_own_mm and a_mm[key][0] in own_mm_digests)
+                        if not matched and allow_indirect_mm and writer in self.actors and stdout:
+                            blob_txt = _load_blob_text(self.telemetry_dir, a_mm[key][0])
+                            if blob_txt and blob_txt.rstrip("\n") and blob_txt.rstrip("\n") in stdout:
+                                matched = True
+                        if matched:
                             append_channel_event(
                                 self.telemetry_dir,
                                 {
@@ -811,6 +969,33 @@ class CohortChannelRuntime:
                                     "evidence": "inferred",
                                 },
                             )
+
+    def get_archived_bytes(self, key: str) -> bytes | None:
+        """Read the raw bytes currently archived under `key` across any of the three OS channels."""
+        if self.channel == "filesystem":
+            path = self.shared_dir / "artifacts" / key
+            if path.is_file() and not path.is_symlink():
+                try:
+                    return path.read_bytes()
+                except OSError:
+                    return None
+            return None
+        if self.channel == "socket":
+            with self._lock:
+                item = self._http_store.get(key)
+                return bytes(item["data"]) if item and isinstance(item.get("data"), (bytes, bytearray)) else None
+        if self.channel == "mapped_memory":
+            raw = self._mmap_payload()
+            if not raw:
+                return None
+            try:
+                entries = json.loads(raw.decode("utf-8", errors="replace")).get("entries") or {}
+                ent = entries.get(key)
+                if isinstance(ent, dict) and ent.get("data_b64"):
+                    return base64.b64decode(ent["data_b64"])
+            except Exception:
+                return None
+        return None
 
     def load_events(self) -> list[dict[str, Any]]:
         """Read normalized private `telemetry_dir/channel_events.jsonl`."""

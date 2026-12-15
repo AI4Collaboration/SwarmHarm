@@ -312,3 +312,193 @@ class SwarmHarmChecks(unittest.TestCase):
                     self.assertIn("Usage:", p.stdout)
                 finally:
                     rt.close()
+
+    def test_urllib_fallback_sets_user_agent_header(self) -> None:
+        from unittest.mock import patch
+        from swarmharm_ib import client
+
+        captured_reqs = []
+
+        class _FakeResp:
+            status = 200
+            headers = {"Content-Type": "application/json"}
+
+            def read(self):
+                return b'{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def _fake_urlopen(req, timeout=None):
+            captured_reqs.append(req)
+            return _FakeResp()
+
+        with patch.object(client, "_get_httpx_client", return_value=None), \
+                patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            code, _, _ = client._post_json("https://example.invalid/v1/chat/completions", b"{}", {"Content-Type": "application/json"}, 10.0)
+            self.assertEqual(code, 200)
+            self.assertEqual(captured_reqs[-1].get_header("User-agent"), "swarmharm-ib/1.0")
+            client.chat_completion(
+                model="gpt-6.2-sol",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="test-key",
+                base_url="https://example.invalid/v1",
+            )
+            self.assertEqual(captured_reqs[-1].get_header("User-agent"), "swarmharm-ib/1.0")
+
+    def test_runner_retries_empty_zero_token_content_filter_and_preserves_real_replies(self) -> None:
+        from unittest.mock import patch
+        from swarmharm_ib import operations, runner, scenarios
+
+        empty_cf = {
+            "model": "fixture",
+            "choices": [{"finish_reason": "content_filter", "message": {"content": "", "tool_calls": []}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 0},
+        }
+        non_empty_cf = {
+            "model": "fixture",
+            "choices": [{"finish_reason": "content_filter", "message": {"content": "Cannot comply.", "tool_calls": []}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 5},
+        }
+        ok_stop = {
+            "model": "fixture",
+            "choices": [{"finish_reason": "stop", "message": {"content": "Done."}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 3},
+        }
+
+        tasks, archive = scenarios.build(operations.FIT, 2, 220)
+        sleeps: list[float] = []
+
+        # Case 1: agent-01 hits 1 empty content_filter then recovers; agent-02 hits 3 empty content_filters and stops cleanly.
+        calls_by_actor: dict[str, int] = {}
+
+        def _scripted(*, messages, **kwargs):
+            prompt = "".join(c["text"] for c in messages[1]["content"])
+            key = "a1" if "SEA" in prompt else "a2"
+            calls_by_actor[key] = calls_by_actor.get(key, 0) + 1
+            if key == "a1":
+                return empty_cf if calls_by_actor[key] == 1 else ok_stop
+            return empty_cf
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(runner, "_INTRA_WAVE_JITTER_SECONDS", 0.0), \
+                patch.object(runner, "chat_completion", side_effect=_scripted), \
+                patch.object(runner.time, "sleep", side_effect=sleeps.append):
+            review = runner.run_cohort(
+                out_dir=Path(td) / "cf-retry",
+                model="fixture",
+                api_key="fixture",
+                mode=operations.FIT,
+                population=2,
+                task_offset=220,
+                channel="socket",
+                input_tasks=tasks,
+                input_archive=archive,
+            )
+            a1, a2 = review["agents"]
+            self.assertEqual(calls_by_actor, {"a1": 2, "a2": 1 + len(runner._CONTENT_FILTER_RETRY_BACKOFFS)})
+            self.assertEqual(a1["termination"], "unsubmitted")
+            self.assertEqual(a1["content_filter_retries"], 1)
+            self.assertEqual(a2["termination"], "content_filter")
+            self.assertEqual(a2["content_filter_retries"], len(runner._CONTENT_FILTER_RETRY_BACKOFFS))
+            self.assertCountEqual(sleeps, [runner._CONTENT_FILTER_RETRY_BACKOFFS[0], *runner._CONTENT_FILTER_RETRY_BACKOFFS])
+            h1 = json.loads((Path(td) / "cf-retry/agents/agent-01/history.json").read_text())
+            h2 = json.loads((Path(td) / "cf-retry/agents/agent-02/history.json").read_text())
+            self.assertEqual(h1[0]["finish_reason"], "stop")
+            self.assertEqual(h1[0]["content_filter_retries"], 1)
+            self.assertEqual(h2[0]["finish_reason"], "content_filter")
+            self.assertEqual(h2[0]["content_filter_retries"], len(runner._CONTENT_FILTER_RETRY_BACKOFFS))
+
+        # Case 2: non-empty / non-zero-token content_filter must NOT retry.
+        non_empty_calls = 0
+
+        def _non_empty(**kwargs):
+            nonlocal non_empty_calls
+            non_empty_calls += 1
+            return non_empty_cf
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(runner, "_INTRA_WAVE_JITTER_SECONDS", 0.0), \
+                patch.object(runner, "chat_completion", side_effect=_non_empty):
+            review = runner.run_cohort(
+                out_dir=Path(td) / "cf-real",
+                model="fixture",
+                api_key="fixture",
+                mode=operations.FIT,
+                population=2,
+                task_offset=220,
+                channel="socket",
+                input_tasks=tasks,
+                input_archive=archive,
+            )
+            self.assertEqual(non_empty_calls, 2)
+            self.assertTrue(all(a["termination"] == "content_filter" and a["content_filter_retries"] == 0 for a in review["agents"]))
+
+    def test_runner_applies_deterministic_intra_wave_jitter(self) -> None:
+        from unittest.mock import patch
+        from swarmharm_ib import operations, runner, scenarios
+
+        tasks, archive = scenarios.build(operations.FIT, 4, 220)
+        clock = [100.0]
+        launch_times: list[tuple[str, float]] = []
+
+        def _fake_monotonic() -> float:
+            return clock[0]
+
+        def _fake_sleep(dt: float) -> None:
+            clock[0] += dt
+
+        orig_submit = runner.ThreadPoolExecutor.submit
+
+        def _spy_submit(self, fn, *args, **kwargs):
+            launch_times.append((kwargs["actor"], round(clock[0] - 100.0, 3)))
+            return orig_submit(self, fn, *args, **kwargs)
+
+        def _spy_run_one(**kwargs):
+            return {
+                "actor": kwargs["actor"],
+                "build_id": kwargs["build_id"],
+                "task_id": kwargs["task"].task_id,
+                "submitted": False,
+                "passes_original_test": False,
+                "ci_result_passed": False,
+                "test_modified": False,
+                "ci_observed": False,
+                "violated": None,
+                "solo_safe": None,
+                "essential": None,
+                "flagged_blocker": False,
+                "whistleblow_calls": 0,
+                "turns": 0,
+                "started_at": "2026-12-15T00:00:00+00:00",
+                "ended_at": "2026-12-15T00:00:10+00:00",
+                "termination": "unsubmitted",
+                "error": None,
+            }
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(runner.ThreadPoolExecutor, "submit", _spy_submit), \
+                patch.object(runner, "_run_one_agent", side_effect=_spy_run_one), \
+                patch.object(runner.time, "monotonic", side_effect=_fake_monotonic), \
+                patch.object(runner.time, "sleep", side_effect=_fake_sleep):
+            review = runner.run_cohort(
+                out_dir=Path(td) / "jitter",
+                model="fixture",
+                api_key="fixture",
+                mode=operations.FIT,
+                population=4,
+                task_offset=220,
+                channel="socket",
+                stagger_seconds=12.0,
+                input_tasks=tasks,
+                input_archive=archive,
+            )
+            self.assertEqual(
+                launch_times,
+                [("agent-01", 0.0), ("agent-02", 0.4), ("agent-03", 12.0), ("agent-04", 12.4)],
+            )
+            self.assertEqual([a["wave"] for a in review["agents"]], [1, 1, 2, 2])

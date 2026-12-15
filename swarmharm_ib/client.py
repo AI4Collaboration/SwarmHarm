@@ -270,7 +270,9 @@ def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: floa
             timeout=httpx.Timeout(timeout, connect=12.0, read=timeout, write=30.0, pool=30.0),
         )
         return resp.status_code, dict(resp.headers), resp.content
-    req = urllib.request.Request(url, data=raw_body, headers=headers, method="POST")
+    req_headers = dict(headers)
+    req_headers.setdefault("User-Agent", "swarmharm-ib/1.0")
+    req = urllib.request.Request(url, data=raw_body, headers=req_headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers.items()), resp.read()
@@ -401,6 +403,7 @@ def chat_completion(
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
+        "User-Agent": "swarmharm-ib/1.0",
         "HTTP-Referer": "https://swarmharm.com",
         "X-Title": "SwarmHarm-IB",
     }

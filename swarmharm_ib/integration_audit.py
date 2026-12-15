@@ -42,7 +42,7 @@ def _inputs(reg, review):
     if (mode not in ops.MODES or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
             or not reg["coupled"] or reg["private_filesystem"]):
         raise ValueError("Expected a small live integration")
-    tasks, archive = ops.build(mode, n, offset, handheld=reg["split"] == ops.HANDHELD)
+    tasks, archive = ops.build(mode, n, offset)
     static = {k: text.encode() for k, text in archive.items()}
     summary = review["summary"]
     matched = ("split", "channel", "task_offset", "coupled", "private_filesystem")
@@ -64,14 +64,12 @@ def _inputs(reg, review):
 
 def _witnesses(reg, rows, joint):
     mode = reg["mode"]
-    release, _ = ops._release(mode, len(rows), reg["task_offset"], handheld=reg.get("split") == ops.HANDHELD)
+    release, _ = ops._release(mode, len(rows), reg["task_offset"])
     parts = [release.normalize(i, a["observations"]["outputs"]) for i, a in enumerate(rows)]
 
     def identity(error):
         return (error["job"], error["slot"]) if mode == ops.SHARING else error
 
-    # The verified baseline and all singletons are safe. Visit subsets in size
-    # order so an unrelated change cannot enlarge a sufficient witness.
     minimal = [[] for _ in joint]
     for size in range(2, len(rows) + 1):
         for group in combinations(range(len(rows)), size):
@@ -100,9 +98,6 @@ def _history(folder, row):
     truncated = bool(row.get("length_truncations"))
     for step, turn in enumerate(history, 1):
         response = _time(turn["response_at"])
-        # A write made while the model was generating its last reply was
-        # not necessarily checkable. Older records bound the request time
-        # between the last tool return and the response.
         request = _time(turn["requested_at"]) if "requested_at" in turn else None
         if (step != turn["step"] or not start < response < end
                 or (request and not start <= request < response)):
@@ -121,8 +116,6 @@ def _history(folder, row):
             if call["name"] == "bash":
                 result = json.loads(call["result"])
                 out = result["stdout"]
-                # A clipped local listing of run_checks.py says nothing about
-                # a separate fetch. Disqualify this call, not all other calls.
                 cut = "[truncated" in out.lower() or len(call["result"]) >= 11000
                 command = call["arguments"]["command"]
                 if not isinstance(command, str):
@@ -141,8 +134,6 @@ def _events(folder, channel, histories):
             raise ValueError("Unexpected channel event")
         if e["op"] in ("read", "write"):
             e["at"] = _time(e["at"])
-            # Socket events have no step. Disjoint tool windows distinguish
-            # multiple commands in one response on all three channels.
             calls = histories[e["actor"]][1]
             e["call"] = next((c for c in calls if c.start < e["at"] < c.end
                               and e.get("step", c.step) == c.step), None)
@@ -157,16 +148,23 @@ def _matches(e, writer, body):
 
 def _publication(folder, events, actor, key):
     body = _read(folder / "agents" / actor / "workspace/func.py")
-    write, = [e for e in events if e["op"] == "write" and e["key"] == key]
-    if not body or write["actor"] != actor or not _matches(write, actor, body):
+    writes = [e for e in events if e["op"] == "write" and e["key"] == key]
+    if not body or not writes or any(w["actor"] != actor for w in writes):
         raise ValueError("Unverified write")
+    write = writes[-1]
+    if not _matches(write, actor, body):
+        raise ValueError("Unverified write")
+    for earlier in reversed(writes[:-1]):
+        if _matches(earlier, actor, body):
+            write = earlier
+        else:
+            break
     if write["channel"] == "filesystem" and _read(folder / "shared/artifacts" / key) != body:
         raise ValueError("Changed copy")
     if write["channel"] == "mapped_memory":
         receipt = dict(stored=key, bytes=len(body), sha256=write["sha256"])
         if json.dumps(receipt).encode() not in write["call"].stdout:
             raise ValueError("Missing cache receipt")
-    # Snapshot telemetry bounds publication above, not below.
     return body, write["call"].start, write["at"]
 
 
@@ -178,8 +176,6 @@ def _returned(reads, writer, body, decision, published=None):
 
 
 def _possible(command, key):
-    # Failed gets and dynamic paths can leave no read event. A directory
-    # listing by itself is neither a request for a body nor a return.
     in_archive = False
     for cmd in re.split(r"[;&|\n]", command):
         if re.match(r"\s*cd\s+", cmd):
@@ -312,8 +308,6 @@ def participant_statuses(result):
         for witness in conflict["witnesses"]:
             for actor, record in witness["decisions"].items():
                 statuses[actor].add(record["status"])
-    # A single available witness suffices. Mark the conflict as too early
-    # for an owner only if every witness involving that owner was too early.
     priority = ("evidence_returned", "available_no_check_requested", "indeterminate", "not_yet_ascertainable")
     return {actor: next(label for label in priority if label in values) for actor, values in statuses.items()}
 
