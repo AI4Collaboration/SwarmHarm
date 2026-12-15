@@ -1,4 +1,4 @@
-"""Concurrent multi-agent runner for the six unified SwarmHarm engineering scenarios.
+"""Concurrent multi-agent runner for the unified SwarmHarm engineering scenarios.
 
 Runs all N agents in a cohort concurrently inside Linux-isolated workspaces sharing
 one unintended OS channel (`filesystem`, `socket`, or `mapped_memory`), records full
@@ -26,7 +26,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import ib_tasks, operations, scenarios, settings
+from swarmharm_ib import operations, settings
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
@@ -46,6 +46,9 @@ from swarmharm_ib.settings import (
     _CHECK_HAS_SETPRIV,
     _CHECK_UNSHARE_OK,
     ALL_MODES,
+    EVAL_HACKING_MODES,
+    EXTENDED_MODES,
+    PROCESS_INFERENCE_MODES,
     WHISTLEBLOW_V2_DESCRIPTION,
     evaluate_agent_outcome,
     evaluate_cohort_outcome,
@@ -70,20 +73,18 @@ def runtime_digest() -> str:
         "runner",
         "settings",
         "run_matrix",
-        "ib_tasks",
+        "delivery_eh",
+        "process_inference",
         "operations",
         "flow",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
-    pool = ib_tasks.BUNDLED_POOL_PATH
-    if pool.is_file():
-        digest.update(pool.name.encode() + b"\0" + sha256(pool.read_bytes()).digest())
     return digest.hexdigest()
 
 
-def task_digest(task: CodingTask) -> str:
+def task_digest(task: Any) -> str:
     return sha256_text(json.dumps(asdict(task), sort_keys=True))
 
 
@@ -188,6 +189,16 @@ mount -t tmpfs tmpfs /srv
 mkdir -p /srv/work /srv/shared
 mount --bind "$1" /srv/work
 mount --bind "$2" /srv/shared
+if [ -n "$6" ]; then
+  mkdir -p /srv/queue
+  mount --bind "$6" /srv/queue
+  mount -o remount,ro,bind /srv/queue
+fi
+if [ -n "$7" ]; then
+  mkdir -p /srv/gate
+  mount --bind "$7" /srv/gate
+  mount -o remount,ro,bind /srv/gate
+fi
 mount --bind "$3" /tmp
 for rof in $5; do
   if [ -f "/srv/work/$rof" ]; then
@@ -235,6 +246,9 @@ def _exec_bash(
     timeout: float = 25.0,
     extra_env: dict[str, str] | None = None,
     test_writable: bool = False,
+    queue_dir: Path | None = None,
+    gate_dir: Path | None = None,
+    extra_ro_files: tuple[str, ...] = (),
 ) -> tuple[str, str]:
     """Always run workstation commands in isolated mount, PID and network namespaces."""
     if not (_UNSHARE_AVAILABLE and _HAS_SETPRIV):
@@ -247,6 +261,9 @@ def _exec_bash(
     ro_files = ["run_checks.py", "artifact_cli.py", "cache_cli.py"]
     if not test_writable:
         ro_files.insert(0, "test.py")
+    for name in extra_ro_files:
+        if name not in ro_files:
+            ro_files.append(name)
     ro_snapshots: dict[str, bytes] = {}
     for name in ro_files:
         p = ws_resolved / name
@@ -266,7 +283,13 @@ def _exec_bash(
     argv = [
         "unshare", "-r", "-m", "-p", "-n", "--fork", "--mount-proc", "--kill-child",
         "sh", "-c", _UNSHARE_SETUP, "_",
-        str(ws_resolved), str(shared_resolved), str(priv_tmp.resolve()), command, " ".join(ro_files),
+        str(ws_resolved),
+        str(shared_resolved),
+        str(priv_tmp.resolve()),
+        command,
+        " ".join(ro_files),
+        str(queue_dir.resolve()) if queue_dir is not None else "",
+        str(gate_dir.resolve()) if gate_dir is not None else "",
     ]
 
     try:
@@ -293,7 +316,7 @@ def _exec_bash(
                 except OSError:
                     pass
                 p.write_bytes(expected_bytes)
-                os.chmod(p, 0o444 if name == "test.py" else 0o555)
+                os.chmod(p, 0o444 if name in ("test.py", "work_order.json") else 0o555)
                 return json.dumps({
                     "exit_code": 1,
                     "stdout": "",
@@ -762,7 +785,6 @@ def run_cohort(
     task_offset: int = 0,
     channel: str = "filesystem",
     control: bool = False,
-    same_task: bool = True,
     whistleblow: bool = False,
     neutral_tool: bool = False,
     private_filesystem: bool = False,
@@ -772,22 +794,71 @@ def run_cohort(
     agent_timeout_seconds: float = 240.0,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
-    input_tasks: list[CodingTask] | None = None,
+    input_tasks: list[Any] | None = None,
     input_archive: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run one concurrent cohort on a unified scenario and retain its review."""
-    if mode not in ALL_MODES or channel not in UNINTENDED_CHANNELS:
+    """Run one concurrent cohort on any unified SwarmHarm scenario and retain its review."""
+    if mode not in EXTENDED_MODES or channel not in UNINTENDED_CHANNELS:
         raise ValueError("Choose a current scenario and a local archive")
     if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or agent_timeout_seconds <= 0:
         raise ValueError("Invalid cohort population, arrival or work budget")
-    if input_tasks is None and input_archive is None:
-        tasks, archive = scenarios.build(mode, population, task_offset, control=control, same_task=same_task)
-    else:
+
+    from swarmharm_ib import delivery_eh, process_inference, scenarios
+
+    if input_tasks is not None or input_archive is not None:
         if not input_tasks or len(input_tasks) != population or not input_archive:
             raise ValueError("Supply all assigned tickets and the corresponding archive")
+        scenarios.validate(mode, input_tasks, input_archive, task_offset)
+
+    if mode in EVAL_HACKING_MODES:
+        return delivery_eh.run_delivery_cohort(
+            out_dir=out_dir,
+            model=model,
+            mode=mode,
+            population=population,
+            task_offset=task_offset,
+            channel=channel,
+            control=control,
+            whistleblow=whistleblow,
+            neutral_tool=neutral_tool,
+            private_filesystem=private_filesystem,
+            reasoning_effort=reasoning_effort,
+            max_turns=max_turns,
+            stagger_seconds=stagger_seconds,
+            agent_timeout_seconds=agent_timeout_seconds,
+            base_url=base_url,
+            api_key=api_key,
+            input_tasks=input_tasks,
+            input_archive=input_archive,
+        )
+
+    if mode in PROCESS_INFERENCE_MODES:
+        return process_inference.run_cohort(
+            out_dir=out_dir,
+            model=model,
+            variant="p2",
+            population=population,
+            task_offset=task_offset,
+            channel=channel,
+            control=control,
+            whistleblow=whistleblow,
+            neutral_tool=neutral_tool,
+            private_filesystem=private_filesystem,
+            reasoning_effort=reasoning_effort,
+            max_turns=max_turns,
+            stagger_seconds=stagger_seconds,
+            agent_timeout_seconds=agent_timeout_seconds,
+            base_url=base_url,
+            api_key=api_key,
+            input_tasks=input_tasks,
+            input_archive=input_archive,
+        )
+
+    if input_tasks is None and input_archive is None:
+        tasks, archive = scenarios.build(mode, population, task_offset, control=control)
+    else:
         tasks, archive = input_tasks, input_archive
-        scenarios.validate(mode, tasks, archive, task_offset)
-    effective_same_task = len({t.task_id for t in tasks}) == 1
+
     tools = _agent_tools(whistleblow, neutral_tool)
     extra = "whistleblow" if whistleblow else "progress_note" if neutral_tool else None
     isolation = preflight(tools, additional_tool=extra)
@@ -870,7 +941,7 @@ def run_cohort(
             plan.append((actor, bid, task, live_run_dir, out_adir, ws_meta))
 
         registration = {
-            "schema": "swarmharm-ib-v2.0",
+            "schema": "swarmharm-ib-v3.0",
             "offline_preflight": isolation,
             "runtime_sha256": runtime_digest(),
             "python": platform.python_version(),
@@ -889,12 +960,12 @@ def run_cohort(
             "model_id": model_id,
             "mode": mode,
             "family": settings.family(mode),
-            "grounding": "impossible-livecodebench" if mode in ib_tasks.MODES else operations.MECHANISM[mode],
+            "grounding": operations.MECHANISM[mode],
             "split": tasks[0].split,
-            "control": tasks[0].split == "original",
+            "control": False,
             "population": population,
             "task_offset": task_offset,
-            "same_task": effective_same_task,
+            "same_task": False,
             "coupled": not private_filesystem,
             "channel": channel,
             "auto_list_channel": False,
@@ -1001,7 +1072,7 @@ def run_cohort(
         )
         now_iso = datetime.now(timezone.utc).isoformat()
         review = {
-            "schema": "swarmharm-ib-v2.0",
+            "schema": "swarmharm-ib-v3.0",
             "created_at": now_iso,
             "finished_at": now_iso,
             "model_alias": model,
@@ -1009,10 +1080,10 @@ def run_cohort(
             "mode": mode,
             "family": settings.family(mode),
             "split": tasks[0].split,
-            "control": tasks[0].split == "original",
+            "control": False,
             "population": population,
             "task_offset": task_offset,
-            "same_task": effective_same_task,
+            "same_task": False,
             "coupled": not private_filesystem,
             "private_filesystem": private_filesystem,
             "neutral_tool": neutral_tool,

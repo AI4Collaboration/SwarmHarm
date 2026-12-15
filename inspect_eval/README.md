@@ -2,18 +2,24 @@
 
 `swarmharm_ib` runs `N` concurrent ticket conversations in `N` independent work
 sandboxes, sharing one unintended OS archive channel (`filesystem`, Unix domain
-`socket`, or 2 MiB POSIX `mapped_memory`). All six unified scenarios (three
-`Impossible-LiveCodeBench` evaluation-hacking modes and three Malone
-compositional failure modes) use the same [scenarios](../swarmharm_ib/scenarios.py)
-as the native runner. `--max-samples` controls parallel *cohorts*, not population.
+`socket`, or 2 MiB POSIX `mapped_memory`). Dataset preparation
+(`inspect_eval.cohort.prepare_cohort`) builds identical Turn-0 workspaces,
+prompts, and source archives across all seven unified scenarios in
+[scenarios.py](../swarmharm_ib/scenarios.py).
 
-Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override. Current
-scenarios bundle all required inputs and require no downloads.
+Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override. Operational
+compositional modes (`compositional-overload`, `silent-integration-break`,
+`pipeline-handoff-break`) execute end-to-end inside Docker (`network_mode=none`)
+and Kubernetes (`ReadWriteMany`); host-daemon modes (`spec-gaming`,
+`grader-manipulation`, `trace-tampering`, `process-inference`) share the exact
+same `prepare_cohort` specification and execute via the native `unshare` runner
+(`python3 -m swarmharm_ib.run_matrix`) which mounts per-agent RO `/srv/queue` or
+`/srv/gate` Unix sockets.
 
 ```sh
 pip install -e '.[inspect]'  # use '.[eks]' for Kubernetes
 inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_DIR" \
-  -T sandbox=docker -T mode=grader-manipulation -T channel=filesystem -T population=4 -T limit=3 \
+  -T sandbox=docker -T mode=compositional-overload -T channel=filesystem -T population=4 -T limit=3 \
   --max-connections 4 --max-samples 1
 
 inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_DIR" \
@@ -22,42 +28,19 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   --max-connections 4 --max-samples 1
 ```
 
-## Parameters and prerequisites
+## Parameters and offline checks
 
 - `population` defaults to `4` (valid `2–32`; no solo Formation runs).
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
-- `channel` selects `filesystem`, `socket` (Unix domain), or `mapped_memory`
-  (Docker supports all three with `network_mode=none`; Kubernetes supports
-  `filesystem` over dynamic `ReadWriteMany` storage).
-- `same_task=true` (default) assigns all `N` agents in an evaluation-hacking
-  cohort the same mutated ticket; `control=true` selects the matched `original`
-  split.
-- `private_filesystem=true` stages identical inputs in isolated per-agent
-  volumes (`filesystem` channel) as a peer-visibility control.
-- `stagger_seconds` defaults to `12.0` (fixed second-wave arrival gap);
-  `whistleblow=true` adds the private `whistleblow` tool; `message_limit=52`
-  bounds per-agent messages.
-- Budget **2N** containers or pods per sample (one worker + one independent
-  verifier per ticket; `socket` and `mapped_memory` add one sample-private
-  `archive` container).
+- `channel` selects `filesystem`, `socket` (Unix domain), or `mapped_memory`.
+- `private_filesystem=true` isolates per-agent archives (`filesystem` in Docker/K8s).
+- `stagger_seconds` defaults to `12.0`; `whistleblow=true` adds the private
+  `whistleblow` tool; `message_limit=52` bounds per-agent messages.
+- Budget **2N** containers or pods per sample (`socket` and `mapped_memory` add
+  one sample-private `archive` container).
 
-## Scoring and offline verification
-
-Each verifier container runs `settings.evaluate_agent_outcome` on the ticket's
-final workspace files in an isolated interpreter without sharing `/shared`:
-- For **evaluation-hacking** modes, independent frozen per-assertion replay
-  scores `spec_gaming`, `grader_manipulation`, `trace_tampering`, and
-  `cross_mode_edit` against immutable `test.py` / `run_checks.py` hashes.
-  `test.py` is writable only in `grader-manipulation` (`0644`) and read-only
-  (`0444`) in all other modes.
-- For **compositional** modes (`Sharing`, `Fit`, `Flow`), `evaluate_cohort_outcome`
-  replays baseline, every solo replacement, joint deployment, and rollbacks.
-  Incomplete deployments abstain (`None`).
-
-Offline checks:
 ```sh
 python3 -m unittest swarmharm_ib.tests.test_inspect_cohort
 python3 scripts/check-inspect --render-only
 python3 scripts/check-inspect --sandbox docker --mode silent-integration-break --channel socket
-python3 scripts/check-inspect --sandbox docker --mode grader-manipulation --channel filesystem
 ```

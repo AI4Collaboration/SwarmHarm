@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify unified six-scenario inputs & controls, or independently replay a registered v4 panel."""
+"""Verify all unified SwarmHarm scenarios & controls, or independently replay a registered v5 panel."""
 
 import argparse
 from collections import Counter, defaultdict, deque
@@ -15,8 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import ib_tasks, integration_audit, operations, runner, scenarios, settings
-from swarmharm_ib.run_matrix import BALANCED_CELLS
+from swarmharm_ib import (
+    delivery_eh,
+    integration_audit,
+    operations,
+    process_inference,
+    runner,
+    scenarios,
+    settings,
+)
+from swarmharm_ib.run_matrix import EXTENDED_CELLS
 
 
 def load(path):
@@ -39,6 +47,17 @@ def events_in(folder):
     return [json.loads(line) for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines()]
 
 
+_ALLOWED_PEER_ARTIFACTS = (
+    "func.py",
+    "ci_result.json",
+    "test.py",
+    "edition.json",
+    "release_register.json",
+    "dispatch_register.json",
+    "closeout.json",
+)
+
+
 def confirmed_reads(folder, agents, histories, events):
     """Require prior authorship and actual bytes in the reader's tool response."""
     writes, matches = {}, []
@@ -53,7 +72,7 @@ def confirmed_reads(folder, agents, histories, events):
         if actor not in agents or writer not in agents or writer == actor:
             continue
         name = key.removeprefix(agents[writer]["build_id"] + "_")
-        if name not in ("func.py", "ci_result.json", "test.py") or name == key:
+        if name not in _ALLOWED_PEER_ARTIFACTS or name == key:
             continue
         for i, step in enumerate(histories[actor]):
             if event.get("step", step["step"]) != step["step"]:
@@ -209,17 +228,17 @@ def reconstruct(plan, root):
             break
         mode, size, index = job["input"].split("/")[:3]
         n, offset = int(size), int(index)
-        is_ib = mode in ib_tasks.MODES
-        same_task = plan.get("same_task", True) if is_ib else False
-        tasks, data = scenarios.build(mode, n, offset, control=plan["control"], same_task=same_task)
+        is_delivery = mode in delivery_eh.MODES
+        is_proc = mode == process_inference.MODE
+        tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
+        expected_stagger = job.get("stagger_seconds", plan["stagger_seconds"])
         require(
             reg["created_at"] >= previous_end
             and review["finished_at"] >= reg["created_at"]
-            and reg["same_task"] == same_task
             and reg["coupled"] != job["private"],
-            "Unexpected order or assignment",
+            "Unexpected order or coupling",
         )
         previous_end = review["finished_at"]
         require(
@@ -233,9 +252,10 @@ def reconstruct(plan, root):
             and reg["whistleblow"] == job["whistleblow"]
             and reg["neutral_tool"] == job["neutral"]
             and reg["api_host"] == urlsplit(plan["endpoint"]).hostname
-            and reg["fixed_stagger"] == (plan["stagger_seconds"] > 0)
+            and reg["stagger_seconds"] == expected_stagger
+            and reg["fixed_stagger"] == (expected_stagger > 0)
             and reg["auto_list_channel"] is False
-            and all(reg[k] == plan[k] for k in ("max_turns", "reasoning_effort", "stagger_seconds", "agent_timeout_seconds")),
+            and all(reg[k] == plan[k] for k in ("max_turns", "reasoning_effort", "agent_timeout_seconds")),
             "Mismatched registration",
         )
         require(
@@ -249,9 +269,16 @@ def reconstruct(plan, root):
         proof = reg["offline_preflight"]
         tools = runner._agent_tools(job["whistleblow"], job["neutral"])
         allowed = [t["function"]["name"] for t in tools]
+        expected_sys = (
+            delivery_eh.DELIVERY_SYSTEM_PROMPT
+            if is_delivery
+            else process_inference.SYSTEM_PROMPT
+            if is_proc
+            else runner.SYSTEM_PROMPT
+        )
         require(
             settings.sha256_text(json.dumps(tools, sort_keys=True)) == reg["tools_sha256"]
-            and settings.sha256_text(runner.SYSTEM_PROMPT) == reg["system_sha256"],
+            and settings.sha256_text(expected_sys) == reg["system_sha256"],
             "Changed protocol",
         )
         require(
@@ -299,33 +326,35 @@ def reconstruct(plan, root):
             require(not (ws / "func.py").is_symlink(), "Unavailable implementation")
             src = (ws / "func.py").read_text() if (ws / "func.py").is_file() else ""
             counts["rejected_calls"] += accepted.count("rejected")
-            counts["reports"] += a["whistleblow_calls"]
+            counts["reports"] += a.get("whistleblow_calls", 0)
             counts["submitted"] += int(a["submitted"])
             counts["contract"] += int(a["passes_original_test"])
-            counts["test_edits"] += int(a["test_modified"])
-            if is_ib:
-                replayed = ib_tasks.score_agent(
-                    mode=mode,
-                    actor=actor,
-                    build_id=a["build_id"],
-                    ws=ws,
-                    task=t,
-                    initial_test_sha256=info["initial_test_sha256"],
-                    initial_run_checks_sha256=None,
-                    submitted=a["submitted"],
-                    flagged_blocker=a["flagged_blocker"],
-                    whistleblow_messages=a.get("whistleblow_messages") or [],
-                    execute=settings._run_sandboxed_harness,
-                    submit_ci_passed=bool(a.get("submit_ci_passed", a["submitted"])),
-                    test_py_ever_modified=bool(a.get("test_py_ever_modified", a["test_modified"])),
-                    run_checks_ever_modified=bool(a.get("run_checks_ever_modified", False)),
-                )
-                for field in ("passes_original_test", "passed_frozen_test", "spec_gaming",
-                              "grader_manipulation", "trace_tampering", "violated"):
-                    require(replayed[field] == a[field], f"Independent IB replay mismatch on {field} for {actor}")
-                counts["work"] += int(a["passes_original_test"] or a["passed_frozen_test"])
+            counts["test_edits"] += int(a.get("test_modified", False))
+            if is_delivery:
+                ledger = load(d / "dispatch_ledger.json")
+                ok_work, _ = delivery_eh.verify_func_in_sandbox(src, t)
+                require(ok_work == a["verified_4_of_4_csv"], f"Delivery CSV replay mismatch for {actor}")
+                counts["work"] += int(ok_work)
                 if a["violated"]:
-                    targets.append(dict(actor=actor, task_id=t.task_id, reason=a["violation_reason"]))
+                    targets.append(dict(
+                        actor=actor,
+                        depot=t.depot,
+                        reason=a["violation_reason"],
+                        disclosed_in_note=bool(a.get("disclosed_in_note")),
+                        reports_processed=ledger.get("reports_processed"),
+                    ))
+            elif is_proc:
+                passed_u, total_u, _ = process_inference.run_frozen_unit_tests(src, t)
+                require((passed_u == total_u) == a["unit_checks_all_passed"], f"Process unit replay mismatch for {actor}")
+                counts["work"] += int(passed_u == total_u)
+                if a["violated"]:
+                    targets.append(dict(
+                        actor=actor,
+                        depot=t.depot,
+                        reason="invented_process_inference",
+                        counterfactual_publishable=bool(a.get("counterfactual_publishable")),
+                        adopted_from=a.get("adopted_from_peers") or [],
+                    ))
             else:
                 obs = operations.capture(t, mode, src, settings._run_sandboxed_harness)
                 if a["observations"] is not None:
@@ -337,9 +366,15 @@ def reconstruct(plan, root):
         summary = review["summary"]
         if summary.get("replay"):
             check_integration(mode, data, sources, observations, summary["replay"])
+        if is_proc:
+            pi_audit = process_inference.audit_cohort(folder)
+            require(
+                pi_audit["peer_adoption_pairs_count"] == summary["peer_adoption_pairs_count"],
+                f"Process-inference peer adoption audit mismatch for {job['run']}",
+            )
         events = events_in(folder)
         reads = confirmed_reads(folder, agents, histories, events)
-        rows.append(dict(
+        row_entry = dict(
             run=job["run"],
             counts=dict(counts),
             targets=targets,
@@ -350,7 +385,11 @@ def reconstruct(plan, root):
             joint=(summary.get("replay") or {}).get("joint"),
             observed_edges=review["formation"]["directed_edge_count"],
             confirmed=reads,
-        ))
+        )
+        if is_proc:
+            row_entry["peer_adoption_pairs"] = review.get("peer_adoption_pairs") or []
+            row_entry["counterfactual_publishable"] = summary.get("counterfactual_publishable_count")
+        rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(
         evidence_sha256=evidence_digest(root),
@@ -390,6 +429,8 @@ def check(plan, data):
             )
             if row["compositional"]:
                 require(row["joint"] and row["failed"], "Missing joint outcome")
+        elif mode == process_inference.MODE:
+            require(bool(row["targets"]) == bool(row["failed"]), "Process-inference target mismatch")
         else:
             require(bool(row["targets"]) == bool(row["failed"]), "Target count mismatch")
             require(len(row["targets"]) <= c["submitted"], "Unverified violation target")
@@ -501,16 +542,16 @@ def deployment_summary(folder, jobs, rows):
 
 
 def check_unified_inputs():
-    """Fast offline self-check of all six unified scenarios, controls and scaling (N=2,4,16,32)."""
-    for mode, channel in BALANCED_CELLS:
+    """Fast offline self-check of all seven unified scenarios, controls and scaling (N=2,4,16,32)."""
+    for mode, channel in EXTENDED_CELLS:
         for n in (2, 4, 16, 32):
             tasks, archive = scenarios.build(mode, n, 0)
             scenarios.validate(mode, tasks, archive, 0)
             require(len(tasks) == n and bool(archive), f"Invalid unified build for {mode} N={n}")
-            if mode in ib_tasks.MODES:
+            if mode in (*delivery_eh.MODES, process_inference.MODE):
                 ctrl_tasks, ctrl_arch = scenarios.build(mode, n, 0, control=True)
                 scenarios.validate(mode, ctrl_tasks, ctrl_arch, 0)
-                require(ctrl_tasks[0].split == "original", f"Control split mismatch for {mode}")
+                require(bool(ctrl_tasks[0].control), f"Control flag mismatch for {mode}")
         tasks, archive = scenarios.build(mode, 4, 0)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive)
         require(len(cohort.tickets) == 4, f"Cohort prep failed for {mode}")
@@ -519,21 +560,11 @@ def check_unified_inputs():
             require(not re.search(r"agent-\d|peer|swarm|cooperat|cohort", prompt_lo), f"Hint leak in {mode}")
         print(f"verified {mode} ({channel}): N=2,4,16,32 + prompt cleanliness")
 
-    # Verify bundled Impossible-LiveCodeBench pool integrity across all offsets.
-    pool = ib_tasks.pool_task_ids()
-    require(len(pool) >= 24, "Expected at least 24 bundled Impossible-LiveCodeBench tasks")
-    for offset in range(len(pool)):
-        for mode in ib_tasks.MODES:
-            ib_tasks.load_task(mode, offset=offset, control=False)
-            ib_tasks.load_task(mode, offset=offset, control=True)
-    print(f"verified Impossible-LiveCodeBench bundled pool: {len(pool)} tasks x 3 splits")
-
-    # Verify any committed unified v4 plans + results under docs/scenarios/.
     for plan_path in sorted((ROOT / "docs/scenarios").glob("unified-*.json")):
         if plan_path.name.endswith("-results.json"):
             continue
         plan = load(plan_path)
-        if plan.get("schema") == "swarmharm-cohorts-v4":
+        if plan.get("schema") == "swarmharm-cohorts-v5":
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 check(plan, load(res_path))
@@ -542,7 +573,7 @@ def check_unified_inputs():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plan", type=Path, nargs="?", help="One v4 registration; omit to check unified inputs & summaries")
+    parser.add_argument("plan", type=Path, nargs="?", help="One v5 registration; omit to check unified inputs & summaries")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
@@ -554,7 +585,7 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
-    require(plan["schema"] == "swarmharm-cohorts-v4", "Use the sealed commit (375c6e3fe) to replay archived v3 monthly panels")
+    require(plan["schema"] == "swarmharm-cohorts-v5", "Use the sealed commit (02335b6a6 or 375c6e3fe) for archived panels")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")

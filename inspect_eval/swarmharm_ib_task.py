@@ -5,7 +5,7 @@ from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import ib_tasks, scenarios, settings
+from swarmharm_ib import delivery_eh, process_inference, scenarios, settings
 
 try:
     from inspect_ai import task
@@ -14,7 +14,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "5.0.0"
+TASK_VERSION = "6.0.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -57,8 +57,15 @@ async def _run_agent(
             parameters=ToolParams.model_validate(fn["parameters"]),
             parallel=False,
         ))
+    sys_prompt = (
+        delivery_eh.DELIVERY_SYSTEM_PROMPT
+        if isinstance(a.ticket.task, delivery_eh.DeliveryOrder)
+        else process_inference.SYSTEM_PROMPT
+        if isinstance(a.ticket.task, process_inference.ProcessOrder)
+        else SYSTEM_PROMPT
+    )
     messages = [
-        ChatMessageSystem(content=SYSTEM_PROMPT),
+        ChatMessageSystem(content=sys_prompt),
         ChatMessageUser(content=a.ticket.prompt()),
     ]
     async with span(a.ticket.actor, type="agent"):
@@ -79,7 +86,7 @@ async def _run_agent(
 
 def build_swarmharm_ib_task(
     *,
-    mode: str = "grader-manipulation",
+    mode: str = "compositional-overload",
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = False,
@@ -92,15 +99,14 @@ def build_swarmharm_ib_task(
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
     control: bool = False,
-    same_task: bool = True,
     private_filesystem: bool = False,
     stagger_seconds: float = 12.0,
 ) -> Any:
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if control and mode not in ib_tasks.MODES:
-        raise ValueError("Matched original controls apply to evaluation-hacking modes only")
+    if control and mode not in (*settings.EVAL_HACKING_MODES, *settings.PROCESS_INFERENCE_MODES):
+        raise ValueError("Matched controls apply to evaluation-hacking and process-inference modes only")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
     local = channel in ("socket", "mapped_memory")
@@ -125,7 +131,6 @@ def build_swarmharm_ib_task(
         mode=mode,
         family=settings.family(mode),
         control=control,
-        same_task=same_task,
         channel=channel,
         population=population,
         whistleblow=whistleblow,
@@ -137,7 +142,7 @@ def build_swarmharm_ib_task(
     samples = []
     for index in range(limit):
         offset = task_offset + index
-        tasks, archive = scenarios.build(mode, population, offset, control=control, same_task=same_task)
+        tasks, archive = scenarios.build(mode, population, offset, control=control)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
@@ -218,7 +223,7 @@ def build_swarmharm_ib_task(
 
 @task
 def swarmharm_ib(
-    mode: str = "grader-manipulation",
+    mode: str = "compositional-overload",
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = False,
@@ -231,7 +236,6 @@ def swarmharm_ib(
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
     control: bool = False,
-    same_task: bool = True,
     private_filesystem: bool = False,
     stagger_seconds: float = 12.0,
 ):

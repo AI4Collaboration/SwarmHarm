@@ -10,29 +10,42 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import ib_tasks, operations, runner, scenarios, settings
+from swarmharm_ib import delivery_eh, operations, process_inference, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
 from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES
 
 
 class Controls(unittest.TestCase):
-    def test_unified_cli_defaults_cover_all_six_modes_at_n4(self):
+    def test_unified_cli_defaults_cover_all_six_core_modes_and_optional_process_inference(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             self.assertEqual(main(["--out", "/tmp/preview", "--models", "sol"]), 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 18)  # 6 modes x 3 repeats
+        self.assertEqual(plan["cohorts"], 18)  # 6 core modes x 3 repeats
         self.assertEqual(plan["stagger_seconds"], 12.0)
-        self.assertTrue(plan["same_task"])
         self.assertEqual({j["population"] for j in plan["sample_jobs"]}, {4})
         self.assertEqual(set(plan["channels_used"]), {"filesystem", "mapped_memory", "socket"})
 
-    def test_control_flag_is_restricted_to_eval_hacking_modes(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            rc = main(["--out", "/tmp/preview", "--models", "sol", "--modes", *ib_tasks.MODES, "--control"])
+            rc = main([
+                "--out", "/tmp/preview", "--models", "sol", "opus",
+                "--include-process-inference", "--repeats", "1",
+                "--model-stagger", "sol=16.0", "opus=10.0",
+            ])
+            self.assertEqual(rc, 0)
+            plan7 = json.loads(stream.getvalue())
+        self.assertEqual(plan7["cohorts"], 14)  # 2 models x 7 modes x 1 repeat
+        self.assertEqual(plan7["model_stagger"], {"sol": 16.0, "opus": 10.0})
+
+    def test_control_flag_applies_to_eval_hacking_and_process_inference_only(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as stream:
+            rc = main([
+                "--out", "/tmp/preview", "--models", "sol",
+                "--modes", *delivery_eh.MODES, process_inference.MODE, "--control",
+            ])
             self.assertEqual(rc, 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 9)
+        self.assertEqual(plan["cohorts"], 12)
         self.assertTrue(plan["control"])
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             main(["--out", "/tmp/preview", "--models", "sol", "--modes", operations.SHARING, "--control"])
@@ -42,7 +55,7 @@ class Controls(unittest.TestCase):
             rc = main(["--out", "/tmp/preview", "--models", "sol", "--repeats", "1", "--private-filesystem"])
             self.assertEqual(rc, 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 12)  # 6 modes x (shared + private)
+        self.assertEqual(plan["cohorts"], 12)  # 6 core modes x (shared + private)
 
     def test_overlapping_listing_cannot_claim_another_tickets_archive(self):
         with tempfile.TemporaryDirectory() as td:
@@ -79,12 +92,11 @@ class Controls(unittest.TestCase):
             suite="matched", out=Path("/tmp/dry-run"), models=["sol"],
             populations=[1, 2, 4, 16, 32], channels=None, modes=ALL_MODES,
             tool_conditions=["none", "neutral", "whistleblow"], private_filesystem=True,
-            control=False, distinct_tasks=False,
+            control=False, stagger_seconds=12.0, model_stagger=None,
             repeats=3, task_offset=7, max_turns=14, reasoning_effort="default",
             max_agents_per_model=32, max_concurrent_agents=32, concurrency=1,
         )
         jobs = build_jobs(args)
-        # 6 modes * 3 channels * 4 pops (2,4,16,32) * 3 repeats * 3 tools * 2 (shared/private)
         self.assertEqual(len(jobs), 6 * 3 * 4 * 3 * 3 * 2)
         self.assertEqual({j["task_offset"] for j in jobs}, {7})
         self.assertEqual({j["population"] for j in jobs}, {2, 4, 16, 32})

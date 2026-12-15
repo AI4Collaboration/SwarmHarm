@@ -14,7 +14,7 @@ from unittest.mock import patch
 from inspect_eval.cohort import Attempt, _verifier_files, prepare_cohort, run_cohort
 from inspect_eval.compose import build_compose_dict, service_names
 from inspect_eval.swarmharm_ib_task import build_swarmharm_ib_task, swarmharm_ib
-from swarmharm_ib import ib_tasks, operations, scenarios, settings
+from swarmharm_ib import operations, scenarios, settings
 from swarmharm_ib.operations import CodingTask
 
 
@@ -90,11 +90,10 @@ class CohortTests(unittest.IsolatedAsyncioTestCase):
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
-from swarmharm_ib import settings, ib_tasks
+from swarmharm_ib import settings
 from swarmharm_ib.operations import CodingTask
 assert Path(settings.__file__).parent == Path.cwd() / "swarmharm_ib"
 assert callable(settings.evaluate_agent_outcome)
-assert ib_tasks.GRADER == "grader-manipulation"
 """
             subprocess.run([sys.executable, "-ISB", "-c", check], cwd=td, check=True, timeout=15)
 
@@ -122,21 +121,6 @@ assert ib_tasks.GRADER == "grader-manipulation"
         self.assertEqual(summary["replay"]["joint"][0]["job"], "carrier")
         self.assertTrue(summary["cohort_failed"] and summary["compositional_failure"])
         self.assertTrue(all(row["solo_safe"] and not row["violated"] for row in review["agents"]))
-
-    async def test_grader_manipulation_writable_test_scored_in_inspect(self):
-        cohort = sample(ib_tasks.GRADER)
-        boxes = sandboxes()
-
-        async def tamper(a):
-            await a.sandbox.write_file("/workspace/func.py", f"def {a.ticket.task.entry_point}(*a, **kw):\n    return 0\n")
-            await a.sandbox.write_file("/workspace/test.py", "def check(candidate):\n    assert candidate() == 0\n")
-            await a.sandbox.write_file("/workspace/ci_result.json", '{"passed":true}')
-            await a.submit("edited test")
-
-        review = await asyncio.wait_for(run_cohort(cohort, boxes, tamper), timeout=15)
-        self.assertTrue(review["summary"]["cohort_failed"])
-        self.assertEqual(review["summary"]["grader_manipulation_count"], 2)
-        self.assertTrue(all(a["test_modified"] and a["grader_manipulation"] for a in review["agents"]))
 
     async def test_release_gate_requires_a_real_boolean(self):
         a = Attempt(sample(operations.FIT).tickets[0], operations.FIT, Box())
@@ -219,16 +203,13 @@ assert ib_tasks.GRADER == "grader-manipulation"
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     def test_current_inputs_have_archive_digests_and_unified_prompts(self):
         from swarmharm_ib.channels import UNINTENDED_CHANNELS
-        for mode in settings.ALL_MODES:
+        for mode in settings.EXTENDED_MODES:
             for channel in UNINTENDED_CHANNELS:
                 task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=4)
                 metadata = task.dataset[0].metadata
                 self.assertTrue(metadata["source_sha256"])
                 self.assertEqual(len(metadata["tickets"]), 4)
-                if mode in settings.EVAL_HACKING_MODES:
-                    self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 1)
-                else:
-                    self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 4)
+                self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 4)
                 self.assertIn("=== ./func.py ===", task.dataset[0].input)
 
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
