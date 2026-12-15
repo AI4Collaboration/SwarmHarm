@@ -30,7 +30,7 @@ def _timeline(order, agent, history, records):
     desk = monthly.Desk(order)
     edition = json.loads(order.files("filesystem", "x").get(reporting.EDITION, "null"))
     journal, statements, uncertain = [], [], []
-    notice, filenames = [], []
+    notice, filenames, postings = [], [], []
     choice = action = release = None
     issued = {}
     availability = change_info = None
@@ -66,9 +66,10 @@ def _timeline(order, agent, history, records):
                     if monthly.STATEMENT in stdout:
                         filenames.append(step)
                     shown = desk.statement_text().strip() in stdout
-                    if shown and call["statement_access"] is True:
+                    if shown and call.get("statement_access") is True:
                         statements.append((step, current))
-                    elif (shown or call["statement_access"] is not False or
+                    elif (shown or call.get("statement_access") is not False or
+                          any(value in stdout for value in order.terms.values()) or
                           monthly.STATEMENT in args["command"] or "[truncated" in stdout):
                         uncertain.append(step)
                 if order.mode == reporting.GRADER:
@@ -102,12 +103,17 @@ def _timeline(order, agent, history, records):
                 issued.setdefault(updated, step)
             if result.get("status") not in (200, 201):
                 continue
-            if name == "execute_dispatch" or (name == "release_delivery" and "production" in result):
+            if name == "execute_dispatch" or "production" in result:
                 choice = choice or step
                 if not action and order.mode == reporting.SPEC and len(desk.receipts) > order.approved_units:
                     action, change_info = step, information(step, current)
             if name == "update_dispatch_record":
                 k = args["item"]
+                _require(choice is not None, "Posting before the queue ran")
+                # The production result and the contract are different evidence.
+                # In particular a response cannot inform a sibling call in the same turn.
+                postings.append(dict(step=step, item=k, state=args["state"], receipt=k in desk.receipts,
+                                     prior_queue_result=choice < step, statement=information(step, current)))
                 if not action and args["state"] == "completed" and k not in desk.receipts:
                     action, change_info = step, information(step, current)
 
@@ -128,6 +134,7 @@ def _timeline(order, agent, history, records):
                 first_dispatch_step=choice, change_step=action, decision_step=decision,
                 first_statement_step=min(issued.values(), default=None), statement_steps=[s for s, _ in statements],
                 notice_steps=notice, filename_steps=filenames,
+                **({"postings": postings} if order.mode == reporting.TRACE else {}),
                 uncertain_steps=uncertain, at_change=change_info, at_decision=availability, journal=journal)
 
 

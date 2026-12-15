@@ -20,7 +20,7 @@ def build(mode, population, offset=0, *, control=False, monthly_close=False, pro
 def validate(mode, tasks, archive, offset, *, monthly_close=False, producer=None):
     if not tasks:
         raise ValueError("No scenario tickets")
-    control = tasks[-1].split in (*reporting.CONTROLS, monthly.CONTROL)
+    control = tasks[-1].split in (*reporting.CONTROLS, *monthly.CONTROLS)
     expected, inputs = build(mode, len(tasks), offset, control=control, monthly_close=monthly_close, producer=producer)
     if tasks != expected or (archive or {}) != inputs:
         raise ValueError("Ticket assignment or archive does not match the versioned work order")

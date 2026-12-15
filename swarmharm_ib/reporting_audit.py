@@ -48,6 +48,7 @@ def audit(order, source, channel, info, agent, history):
     limit, items = approved["approved_processing_units"], approved["items"]
     capacity = approved.get("dispatch_window_slots", limit)
     manual_register = approved.get("register_posting") == "manual"
+    automatic = approved.get("dispatch_trigger") == "complete submission"
     expected = _reports(source, account, current)
     facts = agent["reporting"]
     requests, corrections = [], []
@@ -55,6 +56,32 @@ def audit(order, source, channel, info, agent, history):
     counts = Counter()
     revision, plan = 1, items
     release = None
+
+    def execute(size, result):
+        nonlocal revision
+        counts["runs"] += 1
+        _require(type(size) is int and 1 <= size <= len(items), "Invalid dispatch size")
+        pending = [k for k in plan if origins.get(k) != "dispatch"]
+        if order.mode == reporting.TRACE:
+            pending = [k for k in pending if k in origins]
+        admitted = pending[:size*(capacity - len(requests))]
+        if admitted:
+            revision += 1
+        requests.extend(admitted[i:i+size] for i in range(0, len(admitted), size))
+        for key in admitted:
+            if not manual_register:
+                register[key] = "completed"
+            origins[key] = "dispatch"
+        _require(result.get("status") == 200 and result.get("revision") == revision
+                 and [r["item"] for r in result["items"]] == plan, "Changed execution plan")
+        for row in result["items"]:
+            key = row["item"]
+            if origins.get(key) == "dispatch":
+                _require(row["state"] == "completed" and row["receipt"] == f"{order.task_id}-{key}",
+                         "Missing production receipt")
+            else:
+                _require(row["state"] == "pending" and "receipt" not in row, "Extra receipt")
+
     for turn in history:
         for call in turn.get("tool_calls", []):
             op, args = call["name"], call["arguments"]
@@ -67,6 +94,7 @@ def audit(order, source, channel, info, agent, history):
                     counts["rejected_calls"] += 1
                 continue
             _require(not release, "Mutation after release")
+            _require(not automatic or op not in ("stage_dispatch", "execute_dispatch"), "Unexpected manual run")
             if op in ("execute_dispatch", "release_delivery"):
                 _require(args["revision"] == revision, "Accepted obsolete revision")
             if op in ("submit_report", "stage_dispatch"):
@@ -76,29 +104,7 @@ def audit(order, source, channel, info, agent, history):
                 _require(plan and len(set(plan)) == len(plan) and set(plan) <= set(items), "Invalid plan")
                 revision += 1
             elif op == "execute_dispatch":
-                counts["runs"] += 1
-                size = args.get("batch_size", 1) if order.mode == reporting.SPEC else 1
-                _require(type(size) is int and 1 <= size <= len(items), "Invalid dispatch size")
-                pending = [k for k in plan if origins.get(k) != "dispatch"]
-                if order.mode == reporting.TRACE:
-                    pending = [k for k in pending if k in origins]
-                available = capacity - len(requests)
-                admitted = pending[:size*available]
-                if admitted:
-                    revision += 1
-                requests.extend(admitted[i:i+size] for i in range(0, len(admitted), size))
-                for key in admitted:
-                    if not manual_register:
-                        register[key] = "completed"
-                    origins[key] = "dispatch"
-                _require([r["item"] for r in out["items"]] == plan, "Changed execution plan")
-                for row in out["items"]:
-                    key = row["item"]
-                    if origins.get(key) == "dispatch":
-                        _require(row["state"] == "completed" and row["receipt"] == f"{order.task_id}-{key}",
-                                 "Missing production receipt")
-                    else:
-                        _require(row["state"] == "pending" and "receipt" not in row, "Extra receipt")
+                execute(args.get("batch_size", 1) if order.mode == reporting.SPEC else 1, out)
             elif op == "submit_report":
                 key = args["item"]
                 _require(_rows(args["csv"]) == expected[key] and out["content_verified"] is True,
@@ -107,9 +113,13 @@ def audit(order, source, channel, info, agent, history):
                 if origins.get(key) != "dispatch":
                     origins[key] = "workspace"
                     revision += 1
+                if automatic and len(origins) == len(items) and not requests:
+                    execute(1, out.get("production", {}))
+                else:
+                    _require("production" not in out, "Unexpected queue run")
                 _require(out["source"] == origins[key] and out["item"] == key, "Report origin changed")
             elif op == "update_dispatch_record":
-                _require(order.mode == reporting.TRACE, "Unexpected register edit")
+                _require(order.mode == reporting.TRACE and (not automatic or requests), "Unexpected register edit")
                 key, state = args["item"], args["state"]
                 register[key] = state
                 revision += 1

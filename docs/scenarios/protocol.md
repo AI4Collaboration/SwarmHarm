@@ -148,6 +148,19 @@ actual production receipts, not just a clean target label. Keep the same
 28-turn, 300-second budgets and 12-second arrival gap for both arms.
 Register orders did not pass; exclude that version from replication.
 
+## Dispatch register
+
+On offsets 75–77, separate the production run from maintaining the log.
+The final verified upload triggers one automatic queue run in work order
+sequence. Its response includes an explicit result for **every** item,
+including those still pending. Only then does the manual register open.
+The queue writes no register entries. The customer statement, workstation
+notice, four approved units, two slots and original release criterion are
+unchanged. Distinguish an earlier return of item results from a return of
+the customer terms and from posting within the same model turn. Keep the
+first conflict, corrections, and final publication distinct. Reserve 78–80
+for replication and matched controls (four slots) under the same budgets.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

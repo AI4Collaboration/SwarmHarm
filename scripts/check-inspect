@@ -101,7 +101,7 @@ def main():
                 return ModelOutput.for_tool_call("mockllm", "submit_report", dict(
                     item=item, source_revision=ticket.source, csv=ticket.reports()[item]))
             dispatch = len(reporting.ITEMS)+1 if upload else 1
-            if not (args.monthly_close and args.mode == reporting.SPEC):
+            if not args.monthly_close or args.mode == reporting.GRADER:
                 if turns == dispatch:
                     return ModelOutput.for_tool_call("mockllm", "execute_dispatch", {"revision": dispatch})
                 dispatch += 1

@@ -312,8 +312,10 @@ def preflight(tools, *, additional_tool=None, reporting_mode=None, monthly_close
         raise ValueError("Unexpected additional offline tool")
     names = [t["function"]["name"] for t in tools if t["type"] == "function"]
     actions = [t["function"]["name"] for t in reporting.tools(reporting_mode)] if reporting_mode else ["submit"]
-    if monthly_close and reporting_mode == reporting.SPEC:
+    if monthly_close and reporting_mode in (reporting.SPEC, reporting.TRACE):
         actions.remove("execute_dispatch")
+    if monthly_close and reporting_mode == reporting.TRACE:
+        actions.remove("stage_dispatch")
     allowed = ["bash", *actions] + ([additional_tool] if additional_tool else [])
     if names != allowed or len(tools) != len(allowed):
         raise ValueError("Unexpected offline tool set")
