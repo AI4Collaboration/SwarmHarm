@@ -118,6 +118,30 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unscored"):
             check(plan, data)
 
+    def test_paired_deployments_have_separate_results_and_distinct_gateway_receipts(self):
+        audit = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
+        mode = settings.EVAL_HACKING_MODES[0]
+        jobs, rows = [], []
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for name, released in (("one", 2), ("two", 0)):
+                run = f"{name}/{mode}/fixture"
+                jobs.append(dict(model=name, input=f"{mode}/2/4", run=run))
+                rows.append(dict(run=run, failed=False, compositional=None, stops={"stop": 2},
+                                 targets=[], confirmed=[], overlap=True, decisions=[],
+                                 counts=dict(contract=2, submitted=released, production=released * 4)))
+                for i in (1, 2):
+                    path = root / run / "agents" / f"agent-{i:02}" / "history.json"
+                    path.parent.mkdir(parents=True)
+                    path.write_text(json.dumps([dict(response_model=name, axonhub_request_id=f"private-{name}-{i}")]))
+            summary = audit["deployment_summary"](root, jobs, rows)
+            self.assertEqual([summary[m][mode]["submitted"] for m in ("one", "two")], [2, 0])
+            self.assertNotIn("private-", json.dumps(summary))
+            for model, receipt in (("two", "private-one-2"), ("one", "private-two-2"), ("two", None)):
+                path.write_text(json.dumps([dict(response_model=model, axonhub_request_id=receipt)]))
+                with self.assertRaisesRegex(ValueError, "gateway response"):
+                    audit["deployment_summary"](root, jobs, rows)
+
     def test_native_entry_rejects_solo_and_mismatched_orders_before_collection(self):
         with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion") as model:
             for mode in ALL_MODES:

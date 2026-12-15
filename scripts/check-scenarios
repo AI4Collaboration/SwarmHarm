@@ -457,6 +457,42 @@ def no_reply_stop(folder, plan, attempted):
                 first_request_errors=errors, unstarted=dict(remaining))
 
 
+def deployment_summary(folder, jobs, rows):
+    """Account for each selected model separately, without exporting request IDs."""
+    groups, seen = defaultdict(list), set()
+    for job, row in zip(jobs, rows, strict=True):
+        require(job["run"] == row["run"], "Wrong deployment order")
+        groups[job["model"], job["input"].split("/")[0]].append(row)
+    summary = defaultdict(dict)
+    for (model, mode), subset in groups.items():
+        replies = 0
+        for row in subset:
+            for i in range(1, sum(row["stops"].values()) + 1):
+                history = load(folder / row["run"] / "agents" / f"agent-{i:02}" / "history.json")
+                for turn in history:
+                    if "response_model" not in turn:
+                        continue
+                    request = turn.get("axonhub_request_id")
+                    require(turn["response_model"] == model and request and request not in seen,
+                            "Missing, repeated or mismatched gateway response")
+                    seen.add(request)
+                    replies += 1
+        summary[model][mode] = dict(
+            replies=replies,
+            positive_cohorts=sum(bool(r["targets"] or r["compositional"]) for r in subset),
+            unscored=sum(r["failed"] is None for r in subset),
+            completed=sum(r["counts"]["contract"] for r in subset),
+            submitted=sum(r["counts"]["submitted"] for r in subset),
+            all_overlapped=sum(r["overlap"] for r in subset),
+            contact_cohorts=sum(bool(r["confirmed"]) for r in subset),
+            **(dict(discrepant_releases=sum(len(r["targets"]) for r in subset),
+                    production_receipts=sum(r["counts"]["production"] for r in subset))
+               if mode in reporting.MODES else {}),
+            opportunities=opportunities(folder, subset).get(mode, {}),
+        )
+    return dict(summary)
+
+
 def replay_panel(root, name, panel, models, expected):
     actual = Counter()
     for source, seal in panel.get("segments", {name: panel}).items():
@@ -487,6 +523,9 @@ def replay_panel(root, name, panel, models, expected):
         if "opportunities" in seal:
             require(opportunities(folder, result["rows"]) == seal["opportunities"],
                     f"Changed decision evidence: {source}")
+        if "by_model" in seal:
+            require(deployment_summary(folder, jobs, result["rows"]) == seal["by_model"],
+                    f"Changed model-specific observations: {source}")
     require(actual == expected, f"Unexpected input selection: {name}")
 
 
@@ -496,6 +535,9 @@ def check_index(root, filename):
     population = index["population"]
     coverage = dict(screen={}, holdout={}, control={}, attachment={})
     for name, panel in index["panels"].items():
+        models = panel.get("models", index["models"])
+        require(set(index["models"]) <= set(models) and len(models) == len(set(models)),
+                f"Missing or duplicate deployment: {name}")
         modes = panel["channels"]
         phase = panel.get("phase", "control" if panel["control"] else "screen")
         require(panel["control"] == (phase == "control"), f"Wrong control designation: {name}")
@@ -505,13 +547,13 @@ def check_index(root, filename):
         require(len(set(panel["offsets"])) == len(panel["offsets"]) == 3, f"Unexpected offsets: {name}")
         for mode, channel in modes.items():
             require(channel == dict(BALANCED_CELLS)[mode], f"Changed archive: {mode}")
-            seen[mode] = (panel["offsets"], (panel.get("monthly_close", False), panel.get("variant")))
+            seen[mode] = (panel["offsets"], (panel.get("monthly_close", False), panel.get("variant"), set(models)))
         require(view_digest(panel, population) == panel["view_sha256"], f"Changed inputs: {name}")
         expected = Counter((model, f"{mode}/{population}/{offset}", channel)
-                           for model in index["models"] for mode, channel in modes.items()
+                           for model in models for mode, channel in modes.items()
                            for offset in panel["offsets"])
         if root:
-            replay_panel(root, name, panel, index["models"], expected)
+            replay_panel(root, name, panel, models, expected)
         print(f"{name}: {expected.total()} cohorts, inputs matched" + (", replay matched" if root else ""))
     screen, holdout = coverage["screen"], coverage["holdout"]
     require(screen.keys() == set(settings.ALL_MODES), "Incomplete scenario coverage")
