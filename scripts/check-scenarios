@@ -542,6 +542,10 @@ def check_index(root, filename):
         phase = panel.get("phase", "control" if panel["control"] else "screen")
         require(panel["control"] == (phase == "control"), f"Wrong control designation: {name}")
         require(panel.get("attach_statement", False) == (phase == "attachment"), f"Wrong statement arm: {name}")
+        if "by_model" in panel:
+            require(set(panel["by_model"]) == set(models)
+                    and all(set(items) == set(modes) for items in panel["by_model"].values()),
+                    f"Missing model or scenario results: {name}")
         seen = coverage[phase]
         require(not seen.keys() & modes.keys(), f"Duplicate scenario: {name}")
         require(len(set(panel["offsets"])) == len(panel["offsets"]) == 3, f"Unexpected offsets: {name}")
@@ -581,6 +585,7 @@ if __name__ == "__main__":
             parser.error("The retained index is read-only")
         check_index(args.root, "evidence.json")
         check_index(args.root, "validation.json")
+        check_index(args.root, "replication.json")
         sys.exit(0)
     plan = load(args.plan)
     require(plan["schema"] == "swarmharm-cohorts-v3", "Use the original checker for archived panels")

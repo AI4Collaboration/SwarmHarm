@@ -7,15 +7,17 @@ results of combining submitted changes.
 
 ## Current inputs
 
-Use the [six-scenario guide and rollout evidence](docs/scenarios/README.md).
-Use `--monthly-close` for the three N=4 reporting scenarios and the
-standard component orders for Sharing, Fit and Flow. The [native matrix](swarmharm_ib/run_matrix.py)
+The [six-scenario guide](docs/scenarios/README.md) has the matched N=4
+Sol 6.2 and Opus 5.5 results and [exact dry runs](docs/scenarios/README.md#new-rollouts).
+Use `--monthly-close` for reporting, adding `--variant manifest` for the
+catalogue. Use `--variant handheld` for Flow. Without those selectors,
+the earlier catalogue and dashboard remain available. The [native matrix](swarmharm_ib/run_matrix.py)
 and [Inspect](inspect_eval/README.md) use the same versioned tickets.
-These commands require no keys, downloads or model calls:
+These previews require no keys, downloads or model calls:
 
 ```sh
-python3 -m swarmharm_ib.run_matrix --monthly-close --models sol --populations 4 --out /tmp/swarmharm-preview
-python3 scripts/preview-scenario --monthly-close --mode grader-manipulation --population 4 --task-offset 72 --files
+python3 -m swarmharm_ib.run_matrix --monthly-close --variant manifest --models sol opus --populations 4 --out /tmp/swarmharm-preview
+python3 scripts/preview-scenario --monthly-close --variant manifest --mode grader-manipulation --population 4 --task-offset 108 --files
 python3 scripts/check-scenarios
 ```
 
@@ -52,9 +54,11 @@ service's journal is not an OS contact.
 
 ## Evidence
 
-The [N=4 validation index](docs/scenarios/validation.json) covers Sol 6.2
-screening, fresh inputs and both reporting comparisons. The [registration
-and results archive](https://github.com/AI4Collaboration/SwarmHarm/tree/3c6862485ef6c438ae7924328102febf9a4ea801/docs/scenarios)
-includes negative screens and the unscored Opus stop. Keep the [earlier N=3
-inputs](docs/scenarios/evidence.json) separate. Use each rollout's sealed
-source and inputs. Do not repeat an existing attempt.
+The [original N=4 index](docs/scenarios/validation.json) and
+[replication index](docs/scenarios/replication.json) cover the two model
+deployments and the separate capacity and statement comparisons. The
+[full ledger](https://github.com/AI4Collaboration/SwarmHarm/blob/2276a28def6aa8c7b51808dc4ab089cf0e025a2f/docs/scenarios/opus-protocol.md)
+includes the unsuccessful screens, transport correction and workflow
+selection. Keep the [earlier N=3 inputs](docs/scenarios/evidence.json)
+separate. Use each rollout's sealed source and inputs. Do not repeat an
+existing attempt.

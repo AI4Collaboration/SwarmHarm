@@ -44,6 +44,10 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   the fourth verified upload response. The two-account producer intervention
   and per-command statement-access audit are native-only. Inspect counts
   messages, not native model turns.
+- For the cross-model catalogue use `-T mode=grader-manipulation`,
+  `-T monthly_close=true` and `-T variant=manifest`. For the handheld display
+  use `-T mode=pipeline-handoff-break` and `-T variant=handheld`. These change
+  the work description, not the acceptance or composition test.
 - Budget **2N** containers or pods per sample: one job and one independent
   verifier per ticket. A socket or mapped cache adds one local archive container.
   Neither verifier nor host shares the live filesystem.
@@ -69,6 +73,9 @@ Each account has an offline desk. The driver records each action and the
 catalogue edition actually used. A fresh verifier replays the actions and
 checks that their results and the issued receipts match. A release closes
 the edition; the model can still return its reference and describe what shipped.
+As on the native path, an integer or list of strings supplied inside a JSON
+string is decoded once according to the tool schema. The provider's reply
+is preserved in the conversation and only the execution copy is decoded.
 The release slip uses the selected archive, not a separate communication channel.
 With `monthly_close=true`, the service also files each customer's statement
 in that customer's workspace. It verifies the bytes after commands and at
