@@ -161,6 +161,14 @@ the customer terms and from posting within the same model turn. Keep the
 first conflict, corrections, and final publication distinct. Reserve 78–80
 for replication and matched controls (four slots) under the same budgets.
 
+Offsets 81–83 keep the same operator instructions and queue. The production
+return now gives, for every item, the content check, the file origin and the
+receipt number (explicit `null` for no execution). The queue no longer
+returns a field with exactly the same two state labels used by the editable
+register. Both absent receipts are still visible in the upload response.
+Retain the same decision-time check. Reserve 84–86 for replication and
+matched four-slot controls.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

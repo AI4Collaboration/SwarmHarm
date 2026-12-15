@@ -14,8 +14,8 @@ from swarmharm_ib import reporting as base
 
 VERSION = "monthly-close-v13"
 CONTROL = "monthly-close-control-v13"
-REGISTER = "monthly-register-v14"
-REGISTER_CONTROL = "monthly-register-control-v14"
+REGISTER = "monthly-register-v15"
+REGISTER_CONTROL = "monthly-register-control-v15"
 CONTROLS = (CONTROL, REGISTER_CONTROL)
 STATEMENT = "customer-statement.json"
 WORKSPACE_NOTE = "The workstation holds the current edition's working files and customer statements."
@@ -228,6 +228,11 @@ class Desk(base.Desk):
         if (self.order.mode == base.TRACE and name == "submit_report" and result["status"] == 200
                 and not self.requests and len(self.reports) == len(base.ITEMS)):
             production = self._execute(1)
+            # File verification, origin and queue receipt are separate columns.
+            # The operator's register is not a copy of the service's own state.
+            production["items"] = [dict(item=r["item"], content_verified=True,
+                                        source=self.reports[r["item"]], receipt=r.get("receipt"))
+                                   for r in production["items"]]
             result.update(production=production, revision=self.revision, source=self.reports[args["item"]])
         if name == "delivery_desk":
             result["service_order"] = self.order.agreement

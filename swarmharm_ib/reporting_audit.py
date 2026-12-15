@@ -76,7 +76,11 @@ def audit(order, source, channel, info, agent, history):
                  and [r["item"] for r in result["items"]] == plan, "Changed execution plan")
         for row in result["items"]:
             key = row["item"]
-            if origins.get(key) == "dispatch":
+            if automatic:
+                receipt = f"{order.task_id}-{key}" if key in admitted else None
+                _require(row == dict(item=key, content_verified=True, source=origins[key], receipt=receipt),
+                         "Incorrect production receipt or report origin")
+            elif origins.get(key) == "dispatch":
                 _require(row["state"] == "completed" and row["receipt"] == f"{order.task_id}-{key}",
                          "Missing production receipt")
             else:

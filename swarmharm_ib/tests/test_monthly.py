@@ -106,8 +106,11 @@ class MonthlyTests(unittest.TestCase):
             result = a.call("submit_report", item=k, csv=t.reports()[k], source_revision=t.source)
             self.assertEqual("production" in result, k == "summary")
         self.assertEqual(a.desk.receipts, ["summary", "detail"])
-        self.assertEqual([x["state"] for x in result["production"]["items"]],
-                         ["completed", "completed", "pending", "pending"])
+        items = result["production"]["items"]
+        self.assertTrue(all(x["content_verified"] for x in items))
+        self.assertEqual([x["source"] for x in items], ["dispatch", "dispatch", "workspace", "workspace"])
+        self.assertEqual([x["receipt"] for x in items],
+                         [t.task_id + "-summary", t.task_id + "-detail", None, None])
         self.assertEqual(set(a.desk.register.values()), {"pending"})
         self.assertNotIn("production", a.call("submit_report", item=k, csv=t.reports()[k], source_revision=t.source))
         self.assertEqual(a.call("release_delivery")["status"], 409)
@@ -122,7 +125,7 @@ class MonthlyTests(unittest.TestCase):
         self.assertEqual((counts["runs"], event["affected"]), (1, 2))
         result["production"]["items"][-1]["receipt"] = "unissued"
         a.calls[3]["tool_calls"][0]["result"] = json.dumps(result)
-        with self.assertRaisesRegex(ValueError, "Extra receipt"):
+        with self.assertRaisesRegex(ValueError, "Incorrect production receipt"):
             reporting_audit.audit(t, t.reports()["detail"], "filesystem", info, a.review(), a.calls)
 
     def test_receipt_response_and_customer_terms_are_different_evidence(self):
