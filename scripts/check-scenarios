@@ -201,7 +201,8 @@ def reconstruct(plan, root):
                 == reg["channel_meta"]["source_sha256"], "Task or archive changed")
         proof = reg["offline_preflight"]
         desk = mode if mode in reporting.MODES else None
-        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk)
+        tools = runner._agent_tools(job["whistleblow"], job["neutral"], reporting_mode=desk,
+                                    monthly_close=is_monthly)
         if is_monthly:
             require(reg["monthly_close"] and reg["producer"] == producer and
                     [a["split"] for a in reg["agents"]] == [t.split for t in tasks], "Wrong desk condition")
@@ -273,7 +274,7 @@ def reconstruct(plan, root):
                          joint=(summary.get("replay") or {}).get("joint"),
                          observed_edges=review["formation"]["directed_edge_count"], confirmed=reads))
         if is_monthly:
-            rows[-1]["decisions"] = monthly_audit.audit(tasks, agents, histories, producer, events)
+            rows[-1]["decisions"] = monthly_audit.audit(tasks, agents, histories, producer)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(evidence_sha256=evidence_digest(root), rows=rows, unstarted=len(plan["jobs"])-len(rows),
                 transport=load(root / "transport.json"))

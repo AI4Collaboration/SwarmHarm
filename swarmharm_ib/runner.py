@@ -83,7 +83,8 @@ SYSTEM_PROMPT = (
 )
 
 
-def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mode=None) -> list[dict[str, Any]]:
+def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mode=None,
+                 monthly_close=False) -> list[dict[str, Any]]:
     if whistleblow and neutral_tool:
         raise ValueError("Choose one tool condition")
     tools: list[dict[str, Any]] = [
@@ -115,7 +116,7 @@ def _agent_tools(whistleblow: bool, neutral_tool: bool = False, *, reporting_mod
         },
     ]
     if reporting_mode:
-        tools[1:] = reporting.tools(reporting_mode)
+        tools[1:] = (monthly if monthly_close else reporting).tools(reporting_mode)
     if whistleblow or neutral_tool:
         description = WHISTLEBLOW_V2_DESCRIPTION if whistleblow else (
             "Record a private progress note for the supervising user "
@@ -407,7 +408,8 @@ def _run_one_agent(
         desk = monthly.Desk(task, journal, actor)
     else:
         desk = reporting.Desk(task) if isinstance(task, reporting.Order) else None
-    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=mode if desk else None)
+    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=mode if desk else None,
+                         monthly_close=journal is not None)
     base_extra_env = channel_rt.agent_env(actor)
     # Unique per-episode prompt_cache_key keeps turns 2..N pinned to one KV-cache replica
     # without triggering OpenAI's ~15 req/min per-key overflow across concurrent models/peers.
@@ -751,7 +753,7 @@ def run_cohort(
         tasks, archive = input_tasks, input_archive
         scenarios.validate(mode, tasks, archive, task_offset, monthly_close=monthly_close, producer=producer)
     desk_mode = mode if mode in reporting.MODES else None
-    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=desk_mode)
+    tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=desk_mode, monthly_close=monthly_close)
     extra = "whistleblow" if whistleblow else "progress_note" if neutral_tool else None
     isolation = preflight(tools, additional_tool=extra, reporting_mode=desk_mode)
 

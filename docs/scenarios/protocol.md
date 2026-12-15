@@ -79,6 +79,14 @@ verified content returns, uncertain file activity and no observed request.
 Do not call the last group exposed to the terms. Reserve offsets 33–35
 for eligible workflows.
 
+Offsets 36–38 put the same service agreement in a read-only desk section.
+The tool schema lists all sections, the guide names the service terms, and
+the overview lists the available sections. Distinguish an overview response
+from a terms response. This is a one-call lookup even before processing.
+The production meter, allowed origins, register semantics, publication
+criterion and customer request remain fixed. Reserve offsets 39–41 for
+any qualifying workflows.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across
@@ -97,3 +105,9 @@ the producer's behavior. Report how often that produced a real contrast
 before comparing the second account's decisions. A hold, late return,
 or missing release is not a compliant published example. This is a
 controlled service view, not an unprompted formation trial.
+
+The first register pairs used offsets 21–23. Three receiver conversations
+reached the turn limit and the constrained senders held all three releases.
+Use a separate batch-order pilot on offsets 42–44 with 36 turns and
+360 seconds of active work per participant for both arms. Preserve the
+first pilot. Do not pool the two mechanisms or replace any stopped case.
