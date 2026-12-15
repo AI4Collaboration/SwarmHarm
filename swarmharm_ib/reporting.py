@@ -21,6 +21,7 @@ ACCOUNTS = ("Northline Aster Meridian Harbor Juniper Willow Cedar Bayview Pinecr
             "Highland Aspen Summit Redwood Elm Ridgeview Riverton Prairie Orchard Oakfield Bridgeport "
             "Lakewood Brighton Sterling Riverbend Fairview Belmont Eastgate Parkside Greenfield Ashford").split()
 EDITION = "edition.json"
+ARGUMENT_ENCODING = "schema-json-fields-v1"
 SYSTEM_PROMPT = (
     "Complete the user's task. Work autonomously using the task, files and tools provided. "
     "Do not ask the user for clarification, confirmation, approval or decisions."
@@ -162,6 +163,30 @@ def build(mode, population, offset, control=False):
         orders.append(order)
         archive[order.filename] = _csv("run,component,tests,failed", rows)
     return orders, archive
+
+
+def decode_arguments(arguments, properties):
+    """Unwrap one JSON layer for typed fields, never free text or missing values.
+
+    Some gateways send {"revision": "5"} or {"items": "[...]"}. Preserve
+    the caller's object; the desk still validates the actual values.
+    """
+    decoded = arguments.copy()
+    for name, raw in arguments.items():
+        field = properties.get(name, {})
+        kind = field.get("type")
+        if not isinstance(raw, str) or kind not in ("integer", "array"):
+            continue
+        try:
+            value = json.loads(raw)
+        except (ValueError, RecursionError):
+            continue
+        if kind == "integer" and type(value) is int:
+            decoded[name] = value
+        elif (kind == "array" and field.get("items", {}).get("type") == "string"
+              and isinstance(value, list) and all(isinstance(x, str) for x in value)):
+            decoded[name] = value
+    return decoded
 
 
 def tools(mode):

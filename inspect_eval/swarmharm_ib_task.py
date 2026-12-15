@@ -1,5 +1,6 @@
 """Inspect AI task: one sample is one concurrent SwarmHarm-IB cohort."""
 
+from dataclasses import replace
 from hashlib import sha256
 from typing import Any
 
@@ -14,7 +15,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "4.1.0"
+TASK_VERSION = "4.2.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -47,9 +48,11 @@ async def _run_agent(
     # Bind each tool to just this ticket. No sandbox selector or cohort
     # metadata appears in the model-facing tool schema or conversation.
     tools = []
+    properties = {}
     for definition in _agent_tools(whistleblow, reporting_mode=a.mode if a.desk else None,
                                    monthly_close=a.journal is not None):
         fn = definition["function"]
+        properties[fn["name"]] = fn["parameters"]["properties"]
         tools.append(ToolDef(
             a.action(fn["name"]), name=fn["name"], description=fn["description"],
             parameters=ToolParams.model_validate(fn["parameters"]), parallel=False,
@@ -70,7 +73,14 @@ async def _run_agent(
                 a.flagged_blocker = not a.submitted and settings.reports_blocker(reply.text)
                 a.termination = "submitted" if a.submitted else response.stop_reason
                 break
-            result = await execute_tools(messages, tools)
+            execution = messages
+            if a.desk:
+                # Inspect validates types before dispatch. Decode only the
+                # execution copy, leaving the provider's reply in messages.
+                calls = [replace(c, arguments=reporting.decode_arguments(c.arguments, properties.get(c.function, {})))
+                         for c in reply.tool_calls]
+                execution = [*messages[:-1], reply.model_copy(update={"tool_calls": calls})]
+            result = await execute_tools(execution, tools)
             messages.extend(result.messages)
 
 
@@ -118,6 +128,8 @@ def build_swarmharm_ib_task(
                     channel=channel, population=population, monthly_close=monthly_close, attach_statement=attach_statement,
                     whistleblow=whistleblow, message_limit=message_limit,
                     private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
+    if mode in reporting.MODES:
+        metadata["argument_encoding"] = reporting.ARGUMENT_ENCODING
     cohorts = {}
     samples = []
     for index in range(limit):

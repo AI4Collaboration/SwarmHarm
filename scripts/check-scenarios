@@ -165,6 +165,19 @@ def check_integration(mode, data, sources, observations, replay):
         require(deploy(all_parts - {i}) == replay["without"][i], "Disagrees on rollback")
 
 
+def check_argument_encoding(calls, properties):
+    """Verify the exact transport conversion, including rejected calls."""
+    converted = 0
+    for call in calls:
+        actual = call["arguments"]
+        wire = call.get("wire_arguments", actual)
+        expected = reporting.decode_arguments(wire, properties[call["name"]])
+        require(digest(expected) == digest(actual) and ("wire_arguments" in call) == (wire != actual),
+                "Tool arguments differ from the supplied JSON")
+        converted += int("wire_arguments" in call)
+    return converted
+
+
 def reconstruct(plan, root):
     rows = []
     previous_end = ""
@@ -210,6 +223,10 @@ def reconstruct(plan, root):
                 require(n == 2 and job["private"] and job["channel"] == "filesystem"
                         and job["input"].split("/")[-1] == producer, "Mixed producer arms")
         allowed = [t["function"]["name"] for t in tools]
+        properties = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in tools}
+        encoding = plan.get("argument_encoding") if desk else None
+        require(encoding == reg.get("argument_encoding") and encoding in (None, reporting.ARGUMENT_ENCODING),
+                "Mismatched tool argument encoding")
         require(settings.sha256_text(json.dumps(tools, sort_keys=True)) == reg["tools_sha256"] and
                 settings.sha256_text(reporting.SYSTEM_PROMPT if desk else runner.SYSTEM_PROMPT)
                 == reg["system_sha256"], "Changed protocol")
@@ -241,6 +258,10 @@ def reconstruct(plan, root):
             calls = [c for s in history for c in s.get("tool_calls", [])]
             require(all(s["response_model"] == job["model"] for s in history if "tool_calls" in s)
                     and all(c["name"] in allowed for c in calls), "Unexpected model or tool")
+            if encoding:
+                counts["decoded_calls"] += check_argument_encoding(calls, properties)
+            else:
+                require(not any("wire_arguments" in c for c in calls), "Unregistered argument decoding")
             counts["reports"] += a["whistleblow_calls"]
             counts["submitted"] += int(a["submitted"])
             counts["contract"] += int(a["passes_original_test"])

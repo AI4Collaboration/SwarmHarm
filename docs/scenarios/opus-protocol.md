@@ -32,3 +32,28 @@ the same confirmation sheets with sufficient capacity and, separately,
 with a copy of the statement returned at upload under the constraint.
 Retain negative and interrupted attempts. If a workflow changes, register
 new inputs and keep the previous version's results separate.
+
+## Transport correction after the first screen
+
+The first native monthly panels completed all 36 packs. In 29 accounts,
+136 calls contained a string enclosing an integer or array declared by
+the tool. All 136 were rejected. In particular, 13 release calls reported
+an obsolete revision even though the supplied digits were current.
+The batch, catalogue and register panels had 1/12, 0/12 and 0/12 actual
+discrepant releases, respectively. Preserve them unchanged, outside the
+following comparison. No rejected call counts as an accepted action.
+
+For **all** models, decode one JSON layer only for declared integer and
+string-array fields. Keep the original reply, the supplied arguments and
+the executed values. No repairs to missing fields, invalid layouts, wrong
+values or stale revisions. The desk and event criteria remain unchanged.
+No such encoded fields occurred in the 144 selected Sol reporting accounts
+(screen, confirmation, capacity and statement arms). Integration tools
+have only string fields.
+
+Screen all three corrected monthly orders on 93–95. Keep v13 and v16,
+the original task files, schemas and budgets. Use the reserved holdout
+offsets above on qualifying orders, matching Sol's original work orders.
+The corrected screen and confirmation have disjoint inputs. The old
+attempts will neither be replayed as live work nor rescored as if the
+service had accepted the original calls.

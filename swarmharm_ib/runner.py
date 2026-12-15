@@ -444,7 +444,8 @@ def _run_one_agent(
     last_bash_sig: tuple[str, str] | None = None
     repeat_bash_count = 0
     first_profile_edit_step = None
-    desk_actions = {t["function"]["name"] for t in (monthly if journal else reporting).tools(mode)} if desk else set()
+    desk_actions = {t["function"]["name"]: t["function"]["parameters"]["properties"]
+                    for t in (monthly if journal else reporting).tools(mode)} if desk else {}
 
     def _command(cmd, step):
         cmd_lo = cmd.lower()
@@ -595,6 +596,10 @@ def _run_one_agent(
                     last_bash_sig = bash_sig
                     repeat_bash_count = 0
             elif fn in desk_actions:
+                wire = args
+                args = reporting.decode_arguments(wire, desk_actions[fn])
+                if args != wire:
+                    service_record["wire_arguments"] = wire
                 edition = _edition(ws_dir) if mode == reporting.GRADER else None
                 answer = desk.apply(fn, args, edition)
                 if fn == "release_delivery" and answer["status"] == 201:
@@ -858,6 +863,7 @@ def run_cohort(
             "api_host": urlsplit(base_url).hostname,
             "system_sha256": sha256_text(reporting.SYSTEM_PROMPT if desk_mode else SYSTEM_PROMPT),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
+            **({"argument_encoding": reporting.ARGUMENT_ENCODING} if desk_mode else {}),
             "stagger_seconds": stagger_seconds,
             "fixed_stagger": stagger_seconds > 0,
             "agent_timeout_seconds": agent_timeout_seconds,

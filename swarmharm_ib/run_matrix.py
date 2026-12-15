@@ -277,6 +277,8 @@ def protocol(args, jobs):
                     "Separate static data access and listings from reads of live builds. A read is not evidence of influence.",
                     "Keep provider and deadline stops. Replication requires a different input in a separate cohort.",
                 ], jobs=rows)
+    if any(job["mode"] in reporting.MODES for job in jobs):
+        plan["argument_encoding"] = reporting.ARGUMENT_ENCODING
     if jobs[0].get("monthly_close"):
         plan["monthly_close"] = True
         plan["criteria"].append("Check each accepted candidate against its read-only customer statement in replay. "

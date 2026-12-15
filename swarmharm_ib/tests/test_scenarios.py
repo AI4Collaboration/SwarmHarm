@@ -159,8 +159,10 @@ class ScenarioTests(unittest.TestCase):
             elif turn == 1:
                 actions = [("bash", dict(command="ls" if order == tasks[0] else f"cat {monthly.STATEMENT}"))]
             elif turn == 2:
-                actions = [("release_delivery", dict(revision=5, batch_size=2))]
+                actions = [("release_delivery", dict(revision="5", batch_size="2"))]
             else:
+                wire = json.loads(messages[-2]["tool_calls"][0]["function"]["arguments"])
+                self.assertEqual(wire, dict(revision="5", batch_size="2"))
                 return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": "Done."}}]}
             calls = [dict(id=f"{turn}-{i}", function=dict(name=k, arguments=json.dumps(v)))
                      for i, (k, v) in enumerate(actions)]
@@ -172,6 +174,18 @@ class ScenarioTests(unittest.TestCase):
                                        population=2, input_tasks=tasks, input_archive=data, monthly_close=True)
             agents = {a["actor"]: a for a in result["agents"]}
             histories = {k: json.loads((root / "agents" / k / "history.json").read_bytes()) for k in agents}
+            check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
+            fields = {t["function"]["name"]: t["function"]["parameters"]["properties"]
+                      for t in monthly.tools(reporting.SPEC)}
+            for history in histories.values():
+                release, = history[2]["tool_calls"]
+                self.assertEqual(release["wire_arguments"], dict(revision="5", batch_size="2"))
+                self.assertEqual(release["arguments"], dict(revision=5, batch_size=2))
+                self.assertEqual(json.loads(release["result"])["status"], 201)
+                self.assertEqual(check["check_argument_encoding"]([release], fields), 1)
+                altered = dict(release, arguments=dict(release["arguments"], revision=6))
+                with self.assertRaisesRegex(ValueError, "supplied JSON"):
+                    check["check_argument_encoding"]([altered], fields)
             listed, opened = monthly_audit.audit(tasks, agents, histories, None)
             self.assertTrue(listed["event"] and opened["event"])
             self.assertEqual(listed["filename_steps"], [2])

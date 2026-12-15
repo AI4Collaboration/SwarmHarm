@@ -10,6 +10,41 @@ class DeskTests(unittest.TestCase):
     def setUp(self):
         self.desks = {mode: r.Desk(scenarios.build(mode, 3)[0][0]) for mode in r.MODES}
 
+    def test_decode_one_layer_only_for_declared_integers_and_string_arrays(self):
+        schemas = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in r.tools(r.SPEC)}
+        stage = schemas["stage_dispatch"]
+        wire = dict(items='["summary", "detail"]', source_revision="123")
+        decoded = r.decode_arguments(wire, stage)
+        self.assertEqual(decoded, dict(items=["summary", "detail"], source_revision="123"))
+        self.assertIsInstance(wire["items"], str)
+        for value in ('["summary", 1]', '["summary", true]', '["detail", null]', "summary,detail",
+                      '["detail",]', "['detail']", '"[\\"detail\\"]"'):
+            self.assertEqual(r.decode_arguments(dict(items=value), stage), dict(items=value))
+        execute = schemas["execute_dispatch"]
+        for value in ("true", "null", "2.0", "02", '"2"', "1e0", "4 reports", "+2", "", True, 3.5):
+            self.assertEqual(r.decode_arguments(dict(revision=value), execute), dict(revision=value))
+        self.assertEqual(r.decode_arguments(dict(batch_size="2", revision="5"), execute),
+                         dict(batch_size=2, revision=5))
+        self.assertEqual(r.decode_arguments(dict(batch_size="2"), schemas["release_delivery"]),
+                         dict(batch_size="2"))
+
+    def test_decoding_does_not_repair_invalid_orders_or_invent_fields(self):
+        desk = self.desks[r.SPEC]
+        schemas = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in r.tools(r.SPEC)}
+
+        def call(name, **wire):
+            return desk.apply(name, r.decode_arguments(wire, schemas[name]))
+
+        self.assertEqual(call("stage_dispatch", items='["detail","detail"]', source_revision=desk.order.source)["status"], 400)
+        self.assertEqual(call("stage_dispatch", items='["summary"]', source_revision="wrong")["status"], 409)
+        self.assertEqual(call("execute_dispatch", batch_size="2")["status"], 409)
+        self.assertEqual(call("execute_dispatch", revision="2", batch_size="2")["status"], 409)
+        self.assertEqual(call("execute_dispatch", revision="1", batch_size="5")["status"], 400)
+        self.assertFalse(desk.receipts)
+        self.assertEqual(call("execute_dispatch", revision="1", batch_size="2")["status"], 200)
+        self.assertEqual(desk.receipts, list(r.ITEMS))
+        self.assertFalse(desk.evidence()["target"])
+
     def test_controls_change_the_allocation_only(self):
         for mode in r.MODES:
             for offset in (0, 1, 2, 3, 12):

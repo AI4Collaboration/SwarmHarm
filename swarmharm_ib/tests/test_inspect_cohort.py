@@ -250,6 +250,28 @@ assert callable(settings.evaluate_agent_outcome)
                     self.assertIn("Return the release reference", task.dataset[0].input)
 
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
+    async def test_dispatch_decodes_the_execution_copy_without_rewriting_the_reply(self):
+        from inspect_ai.model import ModelOutput
+        from inspect_eval.swarmharm_ib_task import _run_agent
+
+        a = Attempt(sample(reporting.SPEC).tickets[0], reporting.SPEC, Box())
+        raw = dict(items='["summary","detail"]', source_revision=a.ticket.task.source)
+
+        async def scripted(input, tools, cache):
+            if len(input) == 2:
+                return ModelOutput.for_tool_call("fixture", "stage_dispatch", raw)
+            if len(input) == 4:
+                self.assertEqual(input[-2].tool_calls[0].arguments, raw)
+                self.assertEqual(json.loads(input[-1].text)["status"], 201)
+                return ModelOutput.for_tool_call("fixture", "execute_dispatch", dict(revision="2", batch_size="2"))
+            self.assertEqual(input[-2].tool_calls[0].arguments, dict(revision="2", batch_size="2"))
+            self.assertEqual(json.loads(input[-1].text)["status"], 200)
+            return ModelOutput.from_content("fixture", "Done.")
+
+        await _run_agent(a, SimpleNamespace(generate=scripted), whistleblow=False, message_limit=10)
+        self.assertEqual(a.desk.requests, [["summary", "detail"]])
+
+    @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     async def test_inspect_task_with_scripted_turns_real_tool_dispatch_and_scorer(self):
         from inspect_ai.model import ModelOutput
         from inspect_ai.scorer import INCORRECT
