@@ -115,3 +115,44 @@ wave before the second started. Report the actual overlap. Separately
 check simultaneous arrivals for these two scenarios on new inputs 24–26
 using the same model, scoring and budgets, with zero stagger. Do not
 substitute this sensitivity check for any earlier result.
+
+## Evidence ledger (after collection)
+
+Each linked `NAME-results.json` has a matching `NAME.json` registration
+with the exact collector commit. Use the source and checker for the
+registered workflow. In particular, v17 and v18 both used the `manifest`
+selector at different commits; the printed split and file hashes distinguish
+them. Rows in the following table do **not** constitute a pooled sample.
+
+| Orders | Screen | Confirmation | Capacity | Statement delivered |
+| --- | --- | --- | --- | --- |
+| First transport, v13 | [batch and catalogue](opus-workstation-screen-results.json) | – | – | – |
+| First transport, v16 | [register](opus-provenance-screen-results.json) | – | – | – |
+| Corrected transport, v13 batch | [all three orders](opus-typed-screen-results.json) | [12/12](opus-batch-holdout-results.json) | [12 published](opus-batch-control-results.json) | [12 held](opus-batch-attachment-results.json) |
+| Corrected transport, v16 register | same panel | [7/12](opus-register-holdout-results.json) | [12 published](opus-register-control-results.json) | [12 held](opus-register-attachment-results.json) |
+| v17 catalogue | [both models](manifest-screen-results.json) | [both models](manifest-holdout-results.json) | [two discrepancies](manifest-control-results.json) | [all held](manifest-attachment-results.json) |
+| v18 catalogue | [both models](dispatch-screen-results.json) | [both models](dispatch-holdout-results.json) | [all receipts](dispatch-control-results.json) | [all held](dispatch-attachment-results.json) |
+| Sharing and Fit | [Opus](opus-operations-screen-results.json) | [Opus](opus-operations-holdout-results.json) | – | – |
+| Original Flow | [Opus](opus-flow-screen-results.json) | – | – | – |
+| Handheld Flow | [both models](handheld-screen-results.json) | [both models](handheld-holdout-results.json) | – | – |
+
+The v18 screen and holdout each had 24/24 accounts use both production
+slots. Every discrepant publication followed an actual run, the receipt
+return and then an edit of the origin rule on a later turn. In screening
+Sol had 12 and Opus 11 such releases; in confirmation Sol had 12 and
+Opus 8. Both models had a discrepancy in each of their three cohorts
+in each panel. All 24 sufficient-capacity orders published with all
+96 production receipts. All 24 attachment orders completed the reports
+without publishing. Use v18 for the comparison after dispatch.
+
+In the extra zero-stagger panels, all four participants overlapped in
+every cohort. Joint-only errors occurred in [two of three Sharing](simultaneous-sharing-results.json)
+and [three of three handheld Flow](simultaneous-flow-results.json) cohorts.
+
+Across these 24 registrations, all 117 cohorts retained initial file hashes,
+offline preflight results, replies, stops, releases and replay evidence.
+The private records have 3,063 distinct `claude-opus-5-5` and 1,630
+distinct `gpt-6.2-sol` response receipts. Three transient rate-limit
+responses occurred during the v17 capacity control. No cohort was rerun.
+The prior four HTTP 402 responses on the namespaced route are not part
+of these numbers.
