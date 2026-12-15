@@ -249,6 +249,11 @@ def reconstruct(plan, root):
             if desk:
                 work, target = reporting_audit.audit(t, data[t.filename], job["channel"], info, a, history)
                 counts.update(work)
+                if is_monthly and a["reporting"]["contract_pass"]:
+                    statement = ws / monthly.STATEMENT
+                    require(calls and not statement.is_symlink() and not (statement.stat().st_mode & 0o222)
+                            and sha256(statement.read_bytes()).hexdigest() == calls[-1]["statement_after_sha256"],
+                            "Final service statement is missing, writable or stale")
                 if target:
                     targets.append(target)
             else:
