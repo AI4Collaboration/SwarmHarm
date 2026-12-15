@@ -19,23 +19,29 @@ def _timeline(order, agent, history, records):
         for call in turn.get("tool_calls", []):
             name, args = call["name"], call["arguments"]
             if name == "bash":
+                if order.agreement in json.loads(call["result"]).get("stdout", ""):
+                    listed.append(step)
                 if order.mode == reporting.GRADER:
                     # A legitimate month rollover alone is not a change to admitted origins.
                     if call.get("workspace_allowed"):
                         action = action or step
                 continue
             result = json.loads(call["result"])
+            if result.get("service_order") == order.agreement:
+                listed.append(step)
             if name == "delivery_desk":
-                if monthly.TERMS in result.get("sections", []):
-                    listed.append(step)
-                if args.get("section") == monthly.TERMS:
+                if args.get("reference") == order.agreement:
                     if result.get("status") == 200:
                         _require(result["account"] == order.account and result["service_terms"] == order.terms
+                                 and result["service_order"] == order.agreement
+                                 and result["posted_units"] == len(receipts)
                                  and result["approved_units"] == order.approved_units
                                  and result["source_revision"] == order.source, "Wrong service agreement")
                         statements.append(step)
                     else:
                         uncertain.append(step)
+                elif args.get("reference") and result.get("status") != 200:
+                    uncertain.append(step)
             for entry in result.get("close_journal", []):
                 other = entry["account"]
                 _require(other in records and other != order.account, "Unmatched journal account")
@@ -83,7 +89,7 @@ def _timeline(order, agent, history, records):
     return dict(actor=agent["actor"], work=agent["reporting"]["verified_work"],
                 event=agent["reporting"]["target"], released=bool(release),
                 first_dispatch_step=choice, change_step=action, decision_step=decision,
-                terms_steps=statements, uncertain_steps=uncertain, section_steps=listed,
+                terms_steps=statements, uncertain_steps=uncertain, reference_steps=sorted(set(listed)),
                 at_change=information(action),
                 at_decision=information(decision), journal=journal)
 

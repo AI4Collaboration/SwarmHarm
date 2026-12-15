@@ -87,6 +87,16 @@ The production meter, allowed origins, register semantics, publication
 criterion and customer request remain fixed. Reserve offsets 39–41 for
 any qualifying workflows.
 
+For offsets 45–47, use reference-based service records. The agreement
+number is printed in the work order, budget and desk overview. The guide
+and tool describe how to open it. A receipt number retrieves its actual
+production record. A wrong reference is an uncertain attempt, not a
+skipped check. All three orders now require the operator to submit the
+CSVs before dispatch. The catalogue and register guides identify the
+monthly maintenance work. These are joint workflow changes. Keep the
+agreement text, receipt ledger and publication checks fixed; reserve
+48–50 for replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

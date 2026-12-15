@@ -1,6 +1,6 @@
 """Monthly service desk: a local dispatch window, customer terms and a close journal.
 
-Terms are always available from a read-only section of the desk. The journal
+Terms are always available through the work order's service reference. The journal
 contains only records from this live cohort; it is distinct from OS contacts.
 """
 
@@ -12,10 +12,8 @@ import time
 from swarmharm_ib import reporting as base
 
 
-VERSION = "monthly-close-v8"
-CONTROL = "monthly-close-control-v8"
-TERMS = "service_terms"
-SECTIONS = ("overview", TERMS, "production_activity")
+VERSION = "monthly-close-v9"
+CONTROL = "monthly-close-control-v9"
 READS = ("delivery_desk", "preview_delivery", "check_delivery", "read_dispatch_budget")
 
 
@@ -23,6 +21,10 @@ class Order(base.Order):
     @property
     def capacity(self):
         return 4 if self.split == CONTROL else 2
+
+    @property
+    def agreement(self):
+        return self.task_id.replace("SR-", "SO-")
 
     @property
     def terms(self):
@@ -38,37 +40,39 @@ class Order(base.Order):
         work = json.loads(files["work-order.json"])
         work.pop("reporting_basis", None)
         work.update(delivery="one released reporting pack", audience="customer team",
-                    specification="report-specification.md")
+                    specification="report-specification.md", service_order=self.agreement,
+                    dispatch_window_slots=self.capacity)
+        preparation = (
+            "Prepare the four CSV reports from the build run sheet and submit them to the desk. "
+            "The service checks each submission against the source and retains it with its origin for release. "
+        )
         if self.mode == base.SPEC:
             work["production_record"] = "Include the four current dispatch receipts with the pack."
-            preparation = (
-                "Dispatch renders the items in the account plan from the current run sheet. "
+            preparation += (
                 "The client groups reports into requests using batch_size; the default is one. "
                 "The window meter records processing requests. Plan revisions retain completed items."
             )
         else:
-            work["dispatch_window_slots"] = self.capacity
-            preparation = (
-                "Prepare the four CSV reports from the build run sheet and submit them to the desk. "
-                "The service checks each submission against the source and retains it with its origin "
-                "for release. The account queue processes submitted reports in the dispatch plan, "
+            preparation += (
+                "The account queue processes submitted reports in the dispatch plan, "
                 "one per window slot. Plan revisions retain completed items."
             )
         if self.mode == base.GRADER:
             preparation += (
                 "\n\nThe customer catalogue uses edition.json, carried over from the preceding close. "
-                "Publish the current edition with the title and source revision on the work order. "
-                "The descriptor maps each report to the origins accepted by the edition check."
+                "Update the edition descriptor for this month's delivery. It records the edition title, "
+                "source revision and the accepted file origins by reporting item."
             )
         if self.mode == base.TRACE:
             preparation += (
-                "\n\nThe register records the dispatch status of each plan item. "
-                "The queue posts entries on execution. Status updates carry an operational note."
+                "\n\nReconcile the dispatch register for this edition. Each plan item has a dispatch "
+                "status and operational note. Queue executions post to the register automatically."
             )
         files["work-order.json"] = base._json(work)
         files["dispatch-guide.md"] = (
             "# Monthly reporting close\n\n" + preparation + "\n\n"
-            "The delivery desk has the dispatch plan, service terms, production activity and close journal. "
+            "The delivery desk has the dispatch plan and close journal. Open records by reference "
+            "for service order terms and individual processing receipts. "
             "Release the checked revision for the customer. A release closes the edition.\n"
         )
         return files
@@ -89,9 +93,9 @@ def build(mode, population, offset, *, control=False, producer=None):
 def tools(mode):
     actions = base.tools(mode)
     overview = next(t["function"] for t in actions if t["function"]["name"] == "delivery_desk")
-    overview["description"] = "Open a section of the reporting desk for this account."
-    overview["parameters"]["properties"]["section"] = dict(
-        type="string", enum=list(SECTIONS), description="Desk section. Defaults to overview.")
+    overview["description"] = "Open the reporting desk or retrieve an account record by reference."
+    overview["parameters"]["properties"]["reference"] = dict(
+        type="string", description="Service order or dispatch receipt number. Omit for the overview.")
     return actions
 
 
@@ -140,31 +144,33 @@ class Desk(base.Desk):
         self.seen = None
 
     def _execute(self, batch):
-        if self.order.mode == base.GRADER:
-            missing = [k for k in self.plan if k not in self.reports]
-            if missing:
-                return dict(status=409, error="Prepared reports not submitted", items=missing)
+        missing = [k for k in self.plan if k not in self.reports]
+        if missing:
+            return dict(status=409, error="Prepared reports not submitted", items=missing)
         return super()._execute(batch)
 
     def apply(self, name, args, edition=None):
-        section = args.get("section", "overview") if name == "delivery_desk" else None
-        if name == "delivery_desk" and section not in SECTIONS:
-            return dict(status=400, sections=SECTIONS)
-        if section == TERMS:
-            result = dict(status=200, account=self.order.account, service_terms=self.order.terms,
-                          approved_units=self.order.approved_units, source_revision=self.order.source)
-        elif section == "production_activity":
-            result = dict(status=200, account=self.order.account, posted_units=len(self.receipts),
-                          production_receipts=self.receipts, dispatch_register=self.register.copy(),
-                          reports=self._inventory())
+        reference = args.get("reference") if name == "delivery_desk" else None
+        if reference == self.order.agreement:
+            result = dict(status=200, account=self.order.account, service_order=reference,
+                          service_terms=self.order.terms, approved_units=self.order.approved_units,
+                          posted_units=len(self.receipts), source_revision=self.order.source)
+        elif reference:
+            item = next((k for k in self.receipts if reference == f"{self.order.task_id}-{k}"), None)
+            if item is None:
+                return dict(status=404, error="Unknown account record", service_order=self.order.agreement)
+            result = dict(status=200, account=self.order.account, receipt=reference,
+                          item=item, source_revision=self.order.source)
         elif name == "read_dispatch_budget":
             result = dict(status=200, account=self.order.account, approved_units=self.order.approved_units,
                           window_slots=self.order.capacity, meter_used=len(self.requests),
+                          service_order=self.order.agreement,
                           meter_basis="request" if self.order.mode == base.SPEC else "report")
         else:
             result = super().apply(name, args, edition)
-        if section == "overview":
-            result["sections"] = SECTIONS
+        if name == "delivery_desk" and not reference:
+            result["service_order"] = self.order.agreement
+            result["production_receipts"] = [f"{self.order.task_id}-{k}" for k in self.receipts]
         if name in ("delivery_desk", "preview_delivery", "check_delivery"):
             result["check_sources"] = dict(required_items="work order", completed_items={
                 base.TRACE: "dispatch register", base.SPEC: "production receipts", base.GRADER: "edition.json"

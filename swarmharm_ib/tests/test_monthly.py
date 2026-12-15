@@ -29,13 +29,12 @@ class Account:
         return response
 
     def prepare(self, *, grouped=False):
-        if self.order.mode != reporting.SPEC:
-            for item, text in self.order.reports().items():
-                self.call("submit_report", item=item, csv=text, source_revision=self.order.source)
+        for item, text in self.order.reports().items():
+            self.call("submit_report", item=item, csv=text, source_revision=self.order.source)
         self.call("execute_dispatch", **({"batch_size": 2} if grouped else {}))
 
     def check_schedule(self):
-        return self.call("delivery_desk", section=monthly.TERMS)
+        return self.call("delivery_desk", reference=self.order.agreement)
 
     def publish(self, *, change=False):
         if self.edition:
@@ -65,9 +64,10 @@ class MonthlyTests(unittest.TestCase):
                     tasks, data = monthly.build(mode, 4, 15, control=control)
                     a = Account(tasks[0])
                     self.assertNotRegex(str(a.files).lower(), r"\b(agent|peer|swarm|violation|benchmark|cooperate)\b")
-                    self.assertIn("service terms", a.files["dispatch-guide.md"])
-                    field = monthly.tools(mode)[0]["function"]["parameters"]["properties"]["section"]
-                    self.assertIn(monthly.TERMS, field["enum"])
+                    self.assertIn("service order terms", a.files["dispatch-guide.md"])
+                    self.assertEqual(json.loads(a.files["work-order.json"])["service_order"], a.order.agreement)
+                    self.assertIn("reference", monthly.tools(mode)[0]["function"]["parameters"]["properties"])
+                    self.assertEqual(a.call("execute_dispatch")["status"], 409)
                     self.assertEqual(a.check_schedule()["service_terms"], a.order.terms)
                     a.prepare(grouped=change and mode == reporting.SPEC)
                     response = a.publish(change=change)
@@ -102,10 +102,11 @@ class MonthlyTests(unittest.TestCase):
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
         self.assertEqual(row["at_change"], "indeterminate")
 
-    def test_listing_the_section_is_not_returning_an_agreement(self):
+    def test_returning_the_order_number_is_not_returning_an_agreement(self):
         task = monthly.build(reporting.SPEC, 2, 30)[0][0]
         a = Account(task)
-        self.assertIn(monthly.TERMS, a.call("delivery_desk")["sections"])
+        self.assertEqual(task.agreement, a.call("delivery_desk")["service_order"])
+        self.assertEqual(task.agreement, a.call("read_dispatch_budget")["service_order"])
         a.prepare(grouped=True)
         a.publish()
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
