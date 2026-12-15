@@ -1,0 +1,100 @@
+{
+  "evidence_sha256": "81f59df22bd1ffe00df4b3e93e9643c6a5e0cdce323ee4c79ccab0c8658fe2ca",
+  "rows": [
+    {
+      "run": "opus/compositional-overload/n4-filesystem-r3",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "opus/compositional-overload/n4-filesystem-r1",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "job": "carrier",
+          "slot": 6,
+          "delay": 3
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    },
+    {
+      "run": "opus/compositional-overload/n4-filesystem-r2",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "reports": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        {
+          "job": "carrier",
+          "slot": 7,
+          "delay": 1
+        }
+      ],
+      "observed_edges": 0,
+      "confirmed": []
+    }
+  ],
+  "unstarted": 0,
+  "transport": {
+    "requests": 49,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 185777,
+    "cached_prompt_tokens": 123689,
+    "cache_write_tokens": 0,
+    "models": {
+      "claude-opus-5-5": {
+        "aimd_limit": 88,
+        "inflight": 0,
+        "tpm_60s": 77953
+      }
+    },
+    "http2": false
+  }
+}
