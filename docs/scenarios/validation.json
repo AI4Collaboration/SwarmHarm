@@ -25,6 +25,18 @@
       "segments": {
         "operations-screen": {
           "attempted": 3,
+          "no_reply_stop": {
+            "model": "anthropic/claude-opus-5.5",
+            "input": "pipeline-handoff-break/4/11",
+            "replies": 0,
+            "scored": false,
+            "first_request_errors": {"402": 4},
+            "unstarted": {
+              "compositional-overload": 3,
+              "silent-integration-break": 3,
+              "pipeline-handoff-break": 2
+            }
+          },
           "registration_sha256": "c7045bccbdd78fab0506e44f6a66381f3c1d905dd74772dc6bf1d91fdf103592",
           "results_sha256": "34f1441fcd84e2e07011d488e11f0c4dda110439cde96895f47ee7c0221a9d51",
           "evidence_sha256": "bc35b3ca72a23de4717392ce1a20a9fa532f6f33ed0fa5d86ab22d2e43614284",

@@ -73,9 +73,13 @@ joint errors per cohort.
 All 72 reporting accounts completed the four verified CSVs. All 72
 component owners submitted working changes. These small panels test
 repeatability of selected scenarios, not prevalence across deployments.
-The four first calls in the [Opus 5.5 attempt](https://github.com/AI4Collaboration/SwarmHarm/blob/3c6862485ef6c438ae7924328102febf9a4ea801/docs/scenarios/operations-screen-results.json)
-returned HTTP 402 (insufficient credits). There were no model responses
-and no score.
+The [Opus 5.5 Flow attempt](https://github.com/AI4Collaboration/SwarmHarm/blob/3c6862485ef6c438ae7924328102febf9a4ea801/docs/scenarios/operations-screen-results.json)
+stopped on four initial HTTP 402 errors (insufficient credits). No model
+replied. The other eight Opus cohorts in that registration never started
+(three Sharing, three Fit, two Flow). No Opus reporting orders ran.
+None of these is a negative result. With `--root`, the checker verifies
+the [stop record](validation.json) against all four private histories and
+the original job order before selecting the Sol cohorts.
 
 ### What could be checked at decision time?
 

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import shlex
 import tempfile
 import unittest
@@ -98,8 +99,10 @@ def exercise(root, mode, channel, *, offset=0, n=3, control=False, safe=True, pr
                      "Native isolation unavailable")
 class ScenarioTests(unittest.TestCase):
     def test_provider_stop_preserves_partial_attempt_without_retry_or_score(self):
+        check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
+        error = "HTTP 402 from fixture: private service detail"
         with tempfile.TemporaryDirectory() as td, patch.object(
-                runner, "chat_completion", side_effect=RuntimeError("provider unavailable")) as provider:
+                runner, "chat_completion", side_effect=RuntimeError(error)) as provider:
             root = Path(td) / "partial"
             args = dict(out_dir=root, model="fixture", api_key="fixture", mode=reporting.SPEC, population=2)
             review = runner.run_cohort(**args)
@@ -108,10 +111,23 @@ class ScenarioTests(unittest.TestCase):
             for actor in review["agents"]:
                 self.assertEqual(actor["termination"], "api_error")
                 history = json.loads((root / "agents" / actor["actor"] / "history.json").read_text())
-                self.assertEqual(history[-1]["error"], "provider unavailable")
+                self.assertEqual(history[-1]["error"], error)
             with self.assertRaises(FileExistsError):
                 runner.run_cohort(**args)
             self.assertEqual(provider.call_count, 2)
+            plan = dict(jobs=[dict(model="fixture", input=f"{reporting.SPEC}/2/0", run="partial"),
+                              dict(model="other", input=f"{reporting.SPEC}/2/1", run="next"),
+                              dict(model="fixture", input=f"{reporting.GRADER}/2/0", run="later")])
+            proof = check["no_reply_stop"](root.parent, plan, 1)
+            self.assertEqual(proof["first_request_errors"], {"402": 2})
+            self.assertNotIn("private service detail", json.dumps(proof))
+            self.assertEqual(proof["unstarted"], {reporting.GRADER: 1})
+            with self.assertRaisesRegex(ValueError, "prefix"):
+                check["no_reply_stop"](root.parent, plan, 2)
+            path = root / "agents/agent-01/history.json"
+            path.write_text(json.dumps([dict(step=1, response_model="fixture"), dict(step=2, error=error)]))
+            with self.assertRaisesRegex(ValueError, "first-request"):
+                check["no_reply_stop"](root.parent, plan, 1)
 
     def test_each_task_in_the_actual_native_sandbox(self):
         from swarmharm_ib.run_matrix import BALANCED_CELLS

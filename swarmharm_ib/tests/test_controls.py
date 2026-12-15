@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from pathlib import Path
+import runpy
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -96,6 +97,26 @@ class Controls(unittest.TestCase):
         row = summarize_results([partial, review(True)])["rows"][0]
         self.assertEqual((row["runs"], row["scored_cohorts"], row["complete_cohorts"]), (2, 1, 1))
         self.assertEqual((row["cohort_fail_rate"], row["agent_viol_rate"]), (1, 0))
+
+    def test_unscored_and_unstarted_are_not_zero_hit_results(self):
+        check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["check"]
+        mode = settings.EVAL_HACKING_MODES[0]
+        plan = dict(jobs=[dict(model=name, run=name, input=f"{mode}/4/1", private=False)
+                          for name in ("held", "stopped", "unstarted")])
+        row = dict(run="held", counts=dict(submitted=0, contract=4, work=4, items=16),
+                   stops={"unsubmitted": 4}, targets=[], confirmed=[], failed=False, compositional=None, joint=None)
+        stop = dict(row, run="stopped", counts=dict(submitted=0, contract=0, work=0, items=0),
+                    stops={"api_error": 4}, failed=None)
+        data = dict(rows=[row, stop], unstarted=1)
+        counts = check(plan, data)
+        self.assertEqual(counts["held", mode]["hits"], 0)
+        self.assertIsNone(counts["stopped", mode]["hits"])
+        self.assertEqual(counts["stopped", mode]["unscored"], 1)
+        self.assertIsNone(counts["unstarted", mode]["hits"])
+        self.assertEqual(counts["unstarted", mode]["unstarted"], 1)
+        stop["failed"] = False
+        with self.assertRaisesRegex(ValueError, "unscored"):
+            check(plan, data)
 
     def test_native_entry_rejects_solo_and_mismatched_orders_before_collection(self):
         with tempfile.TemporaryDirectory() as td, patch.object(runner, "chat_completion") as model:

@@ -7,6 +7,7 @@ import csv
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -294,7 +295,7 @@ def evidence_digest(root):
 
 def check(plan, data):
     rows = data["rows"]
-    require(len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
+    require(data["unstarted"] >= 0 and len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
     counts = defaultdict(Counter)
     for row, job in zip(rows, plan["jobs"]):
         mode, n, _ = job["input"].split("/")[:3]
@@ -305,6 +306,9 @@ def check(plan, data):
         require(n >= 2 and row["run"] == job["run"] and sum(row["stops"].values()) == n
                 and reported <= c["submitted"] <= reported + interrupted and 0 <= c["work"] <= n,
                 "Mismatched cohort")
+        if interrupted == n and not c["submitted"]:
+            require(row["failed"] is None and row["compositional"] is None and row["joint"] is None,
+                    "An interrupted cohort without a release is unscored")
         if mode in operations.MODES:
             require(not row["targets"] and (row["failed"] is None or c["submitted"] == c["contract"] == n),
                     "Partial deployment cannot be scored")
@@ -342,9 +346,13 @@ def check(plan, data):
             require(not row["observed_edges"] and not row["confirmed"], "Private control has contact")
         total = counts[job["model"], mode]
         total.update(c)
-        total.update(cohorts=1, active=n, hits=int(bool(row["targets"] or row["compositional"])),
+        total.update(cohorts=1, assigned=n, scored=int(row["failed"] is not None),
+                     hits=int(bool(row["targets"] or row["compositional"])),
                      contact=int(bool(row["confirmed"])), unscored=int(row["failed"] is None))
-    return counts
+    for job in plan["jobs"][len(rows):]:
+        counts[job["model"], job["input"].split("/")[0]]["unstarted"] += 1
+    return {key: dict(total, scored=total["scored"], hits=total["hits"] if total["scored"] else None)
+            for key, total in counts.items()}
 
 
 def digest(value):
@@ -392,6 +400,38 @@ def opportunities(folder, rows):
     return dict(counts)
 
 
+def no_reply_stop(folder, plan, attempted):
+    """Verify the stopped model separately from any scored subset of a mixed plan."""
+    jobs = plan["jobs"]
+    require(0 < attempted <= len(jobs) and all((folder / j["run"]).exists() == (i < attempted)
+                                               for i, j in enumerate(jobs)), "Wrong attempted prefix")
+    job = jobs[attempted - 1]
+    run = folder / job["run"]
+    reg = load(run / "registration.json")
+    review = load(run / "review.json")
+    summary = review["summary"]
+    mode, n, offset = job["input"].split("/")[:3]
+    require(reg["model_id"] == review["model_id"] == job["model"]
+            and reg["mode"] == summary["mode"] == mode
+            and reg["population"] == summary["population"] == len(review["agents"]) == int(n)
+            and reg["task_offset"] == review["task_offset"] == int(offset), "Mismatched stopped input")
+    require(summary["cohort_failed"] is None and summary.get("compositional_failure") is None
+            and summary["replay_status"] == "incomplete", "Expected an unscored model stop")
+    errors = Counter()
+    for i, actor in enumerate(review["agents"], 1):
+        require(actor["actor"] == f"agent-{i:02d}", "Mismatched stopped participant")
+        history = load(run / "agents" / actor["actor"] / "history.json")
+        error = actor["error"]
+        require(actor["termination"] == "api_error" and actor["violated"] is None and not actor["submitted"]
+                and error and history == [{"step": 1, "error": error}], "Not a first-request stop")
+        # Never export the provider's error body.
+        status = re.match(r"HTTP ([45]\d\d)\b", error)
+        errors[status[1] if status else "other"] += 1
+    remaining = Counter(j["input"].split("/")[0] for j in jobs[attempted:] if j["model"] == job["model"])
+    return dict(model=job["model"], input=job["input"], replies=0, scored=False,
+                first_request_errors=errors, unstarted=dict(remaining))
+
+
 def replay_panel(root, name, panel, models, expected):
     actual = Counter()
     for source, seal in panel.get("segments", {name: panel}).items():
@@ -399,6 +439,11 @@ def replay_panel(root, name, panel, models, expected):
         plan = load(folder / "plan.json")
         require(sha256((folder / "plan.json").read_bytes()).hexdigest() == seal["registration_sha256"],
                 f"Changed registration: {source}")
+        if "no_reply_stop" in seal:
+            stop = no_reply_stop(folder, plan, seal["attempted"])
+            require(stop == seal["no_reply_stop"], f"Changed service stop: {source}")
+            print(f"{stop['model']} {stop['input']}: no replies, unscored; "
+                  f"{sum(stop['unstarted'].values())} unstarted for this model")
         # A provider stop can split a panel across registrations. Only the
         # attempted prefix of each is eligible, never its unstarted suffix.
         jobs = [j for j in plan["jobs"][:seal.get("attempted")]
@@ -485,4 +530,4 @@ if __name__ == "__main__":
     if args.write:
         runner.save(path, data)
     for (model, mode), totals in sorted(counts.items()):
-        print(model, mode, dict(totals))
+        print(model, mode, totals)
