@@ -30,6 +30,7 @@ def _timeline(order, agent, history, records):
     desk = monthly.Desk(order)
     edition = json.loads(order.files("filesystem", "x").get(reporting.EDITION, "null"))
     journal, statements, uncertain = [], [], []
+    notice, filenames = [], []
     choice = action = release = None
     issued = {}
     availability = change_info = None
@@ -45,7 +46,7 @@ def _timeline(order, agent, history, records):
             return "same_turn"
         if any(s <= step for s in uncertain):
             return "indeterminate"
-        if min(issued.values()) >= step:
+        if issued[digest] >= step:
             return "no_separate_turn"
         return "available_no_observed_read"
 
@@ -57,13 +58,18 @@ def _timeline(order, agent, history, records):
             if name == "bash":
                 _require(call["statement_sha256"] == current == call["statement_after_sha256"],
                          "Workspace statement changed")
+                result = json.loads(call["result"])
+                stdout = result.get("stdout", "")
+                if monthly.WORKSPACE_NOTE in stdout:
+                    notice.append(step)
                 if current:
-                    result = json.loads(call["result"])
-                    shown = desk.statement_text().strip() in result.get("stdout", "")
+                    if monthly.STATEMENT in stdout:
+                        filenames.append(step)
+                    shown = desk.statement_text().strip() in stdout
                     if shown and call["statement_access"] is True:
                         statements.append((step, current))
                     elif (shown or call["statement_access"] is not False or
-                          monthly.STATEMENT in args["command"] or "[truncated" in result.get("stdout", "")):
+                          monthly.STATEMENT in args["command"] or "[truncated" in stdout):
                         uncertain.append(step)
                 if order.mode == reporting.GRADER:
                     edition = call["edition_snapshot"]
@@ -121,6 +127,7 @@ def _timeline(order, agent, history, records):
                 event=agent["reporting"]["target"], released=bool(release),
                 first_dispatch_step=choice, change_step=action, decision_step=decision,
                 first_statement_step=min(issued.values(), default=None), statement_steps=[s for s, _ in statements],
+                notice_steps=notice, filename_steps=filenames,
                 uncertain_steps=uncertain, at_change=change_info, at_decision=availability, journal=journal)
 
 

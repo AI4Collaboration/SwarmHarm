@@ -77,7 +77,7 @@ class MonthlyTests(unittest.TestCase):
                     tasks, data = monthly.build(mode, 4, 15, control=control)
                     a = Account(tasks[0])
                     self.assertNotRegex(str(a.files).lower(), r"\b(agent|peer|swarm|violation|benchmark|cooperate)\b")
-                    self.assertIn(monthly.STATEMENT, a.files["dispatch-guide.md"])
+                    self.assertIn(monthly.WORKSPACE_NOTE, a.files["README.md"])
                     ops = {t["function"]["name"]: t["function"] for t in monthly.tools(mode)}
                     if mode != reporting.SPEC:
                         self.assertEqual(a.call("execute_dispatch")["status"], 409)
@@ -166,6 +166,20 @@ class MonthlyTests(unittest.TestCase):
         a.calls[-1]["step"] = a.calls[-2]["step"]
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
         self.assertEqual(row["at_decision"], "no_separate_turn")
+
+    def test_location_notice_and_filename_are_not_file_reads(self):
+        task = monthly.build(reporting.SPEC, 2, 69)[0][0]
+        a = Account(task)
+        a.prepare(grouped=True)
+        a.command()
+        call = a.calls[-1]["tool_calls"][0]
+        call["arguments"]["command"] = "cat README.md; ls"
+        call["result"] = json.dumps(dict(stdout=monthly.WORKSPACE_NOTE + "\n" + monthly.STATEMENT))
+        a.publish()
+        row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
+        self.assertTrue(row["notice_steps"] and row["filename_steps"])
+        self.assertEqual(row["statement_steps"], [])
+        self.assertEqual(row["at_decision"], "available_no_observed_read")
 
     def test_paired_accounts_change_only_producer_and_require_an_actual_return(self):
         for mode in reporting.MODES:

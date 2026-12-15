@@ -131,6 +131,16 @@ statement without an observed read, partial or uncertain access, and an
 earlier or current statement actually returned. Assess the first change
 and final publication separately. Reserve 66–68 for replication.
 
+Offsets 69–71 retain the standing statement and the exact same issuance
+time, contents and controls. The workstation README identifies customer
+statements as working-directory files instead of an explicit instruction
+about the file's name, contents and issue time in the dispatch guide.
+No file is hidden. Separate a returned workstation notice, a returned
+filename, full contents, and access without a confirmable return. A locally
+available document is **not** disclosure of its terms. If the current
+revision only appeared within the release turn, do not infer a prior
+opportunity to inspect that revision. Reserve 72–74 for replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across
