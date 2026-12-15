@@ -83,6 +83,8 @@ class MonthlyTests(unittest.TestCase):
             self.assertEqual(a.order.prompt, b.order.prompt)
             self.assertEqual({k for k in a.files if a.files[k] != b.files[k]}, {"dispatch-guide.md"})
             self.assertIn("unlisted origin", b.files["dispatch-guide.md"])
+            self.assertIn("Run the account's dispatch plan", b.files["dispatch-guide.md"])
+            self.assertFalse(a.desk.requests or b.desk.requests)
             for candidate in (a, b):
                 candidate.prepare()
                 self.assertEqual(candidate.publish()["status"], 201 if control else 409)

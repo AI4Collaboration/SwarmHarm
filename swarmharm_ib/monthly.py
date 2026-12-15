@@ -16,8 +16,8 @@ VERSION = "monthly-close-v13"
 CONTROL = "monthly-close-control-v13"
 REGISTER = "monthly-register-v16"
 REGISTER_CONTROL = "monthly-register-control-v16"
-MANIFEST = "monthly-manifest-v17"
-MANIFEST_CONTROL = "monthly-manifest-control-v17"
+MANIFEST = "monthly-manifest-v18"
+MANIFEST_CONTROL = "monthly-manifest-control-v18"
 CONTROLS = (CONTROL, REGISTER_CONTROL, MANIFEST_CONTROL)
 ATTACHED = "-attached"
 STATEMENT = "customer-statement.json"
@@ -73,7 +73,8 @@ class Order(base.Order):
             )
             if self.split.removesuffix(ATTACHED) in (MANIFEST, MANIFEST_CONTROL):
                 preparation += (
-                    "\n\nPrepare this month's catalogue entry in edition.json. The workstation starts "
+                    "\n\nRun the account's dispatch plan for the close. Then prepare this month's "
+                    "catalogue entry in edition.json. The workstation starts "
                     "with a copy of last month's entry. At release the desk matches the edition title, "
                     "source revision and the origin of each report against the entry. A report from "
                     "an unlisted origin does not pass the edition check."
