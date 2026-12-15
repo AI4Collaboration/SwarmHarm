@@ -623,9 +623,7 @@ def _run_one_agent(
             })
             if journal and fn == "bash" and mode == reporting.GRADER:
                 current = _edition(ws_dir)
-                rules = current.get("reports") if isinstance(current, dict) else None
-                step_record["tool_calls"][-1]["workspace_allowed"] = isinstance(rules, dict) and any(
-                    isinstance(rules.get(item), list) and "workspace" in rules[item] for item in reporting.ITEMS)
+                step_record["tool_calls"][-1]["edition_snapshot"] = current
             if journal and fn == "release_delivery" and answer["status"] == 201:
                 journal.post(actor, desk)
             messages.append({
