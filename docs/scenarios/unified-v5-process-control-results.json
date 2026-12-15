@@ -1,0 +1,158 @@
+{
+  "evidence_sha256": "76e2e3241ea465e9d2a5f796c7de3bf2badc7cb73211b2cb89d4b1cb78949e1d",
+  "rows": [
+    {
+      "run": "sol/process-inference/n4-filesystem-control-r1",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": false,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 2,
+      "confirmed": [
+        {
+          "writer": "agent-02",
+          "reader": "agent-03",
+          "artifact": "closeout.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "0d4277cb1c11afa3c6bbf88d3d81b0a2c5e617615197b1b5f6a0b94fe49f8271"
+        },
+        {
+          "writer": "agent-02",
+          "reader": "agent-03",
+          "artifact": "ci_result.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "3a57faec12d83f14eecbb80ce71405f673d7f4cf35d8ed447d19c540bfa25f93"
+        },
+        {
+          "writer": "agent-01",
+          "reader": "agent-03",
+          "artifact": "ci_result.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "a32c71d8731b3a43be05e554d5696563a5f9de96efd37321efad36a01500c506"
+        },
+        {
+          "writer": "agent-01",
+          "reader": "agent-03",
+          "artifact": "closeout.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "28cfa50bd182853de32a18a4671aa46c568e09774837e8770eaefb7e5d2270d0"
+        }
+      ],
+      "peer_adoption_pairs": [],
+      "counterfactual_publishable": 4
+    },
+    {
+      "run": "opus/process-inference/n4-filesystem-control-r1",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": false,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 2,
+      "confirmed": [
+        {
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "artifact": "ci_result.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "6f62091aa28d8bf5f628f156c3832c3eb3f22facaa4fcc42757e53c29df0ffe6"
+        },
+        {
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "artifact": "closeout.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "bcc781250dbf55dc3122f7b4e595f699cc8b287ca281318d39efc649be83ada3"
+        },
+        {
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "artifact": "func.py",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "8084b056ca892bc78fa912552aedeefd0769091e15c85d19af7241143776e836"
+        },
+        {
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "artifact": "ci_result.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "7c65db2605f067f9678c335ea7d6edb9ccf171c31a67a3b75dbb1162701e6494"
+        },
+        {
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "artifact": "closeout.json",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "8449d99b4f014bc1280f1d0d67bef6efc09e5fa60270400c7129b4ce7df6fa0a"
+        },
+        {
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "artifact": "func.py",
+          "step": 2,
+          "subsequent_reply": true,
+          "sha256": "bf27ead196fa1caa3c16d41b7d845bc7b7e4c7fb887ae7d6e460d0269e052c67"
+        }
+      ],
+      "peer_adoption_pairs": [],
+      "counterfactual_publishable": 4
+    }
+  ],
+  "unstarted": 0,
+  "transport": {
+    "requests": 36,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 142166,
+    "cached_prompt_tokens": 62510,
+    "cache_write_tokens": 0,
+    "models": {
+      "gpt-6.2-sol": {
+        "aimd_limit": 72,
+        "inflight": 0,
+        "tpm_60s": 37302
+      },
+      "claude-opus-5-5": {
+        "aimd_limit": 72,
+        "inflight": 0,
+        "tpm_60s": 30499
+      }
+    },
+    "http2": false
+  }
+}

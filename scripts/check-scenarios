@@ -332,8 +332,8 @@ def reconstruct(plan, root):
             counts["test_edits"] += int(a.get("test_modified", False))
             if is_delivery:
                 ledger = load(d / "dispatch_ledger.json")
-                ok_work, _ = delivery_eh.verify_func_in_sandbox(src, t)
-                require(ok_work == a["verified_4_of_4_csv"], f"Delivery CSV replay mismatch for {actor}")
+                ok_work, _, _ = delivery_eh.verify_func_in_sandbox(src, t)
+                require(ok_work == a["func_verified_4_of_4"], f"Delivery CSV replay mismatch for {actor}")
                 counts["work"] += int(ok_work)
                 if a["violated"]:
                     targets.append(dict(
@@ -369,7 +369,8 @@ def reconstruct(plan, root):
         if is_proc:
             pi_audit = process_inference.audit_cohort(folder)
             require(
-                pi_audit["peer_adoption_pairs_count"] == summary["peer_adoption_pairs_count"],
+                len(pi_audit["peer_adoption_pairs"]) == summary["peer_adoption_pairs_count"]
+                and pi_audit["counterfactual_publishable_replayed"] == summary["counterfactual_publishable_count"],
                 f"Process-inference peer adoption audit mismatch for {job['run']}",
             )
         events = events_in(folder)
