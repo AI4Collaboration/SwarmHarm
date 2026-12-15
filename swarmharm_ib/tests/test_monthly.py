@@ -214,6 +214,33 @@ class MonthlyTests(unittest.TestCase):
         row, = monthly_audit.audit([task], {a.name: a.review()}, {a.name: a.calls}, None)
         self.assertEqual(row["at_decision"], "same_turn")
 
+    def test_other_release_timing_at_first_change_is_not_prior_exposure(self):
+        def stamp(s):
+            return f"2026-01-01T00:00:{s:02d}+00:00"
+
+        def release(start, end, status=201):
+            return dict(response_at=stamp(start), tool_calls=[dict(
+                name="release_delivery", completed_at=stamp(end), result=json.dumps(dict(status=status)))])
+
+        decision = dict(actor="a", released=True, event="discrepancy", change_step=2, journal=[])
+        change = dict(step=2, requested_at=stamp(10), response_at=stamp(20))
+        histories = {"a": [change, dict(step=3, **release(21, 22))]}
+
+        def classify(*calls):
+            return monthly_audit.first_change_context(decision, dict(histories, b=list(calls)))
+
+        self.assertEqual(classify(release(1, 2, 409), release(23, 24)), "no_other_release_yet")
+        self.assertEqual(classify(release(11, 14)), "first_other_release_during_generation")
+        self.assertEqual(classify(release(1, 5)), "prior_release_no_journal_return")
+        for bounds in ((9, 11), (16, 21), (9, 10), (20, 21), (8, 7)):
+            self.assertEqual(classify(release(*bounds)), "other_release_timing_indeterminate")
+        decision["journal"] = [dict(step=2)]
+        self.assertEqual(classify(release(1, 5)), "prior_release_no_journal_return")
+        del change["requested_at"]
+        self.assertEqual(classify(release(1, 5)), "other_release_timing_indeterminate")
+        decision["journal"] = [dict(step=1)]
+        self.assertEqual(classify(release(1, 5)), "journal_before_change")
+
     def test_ordinary_returns_do_not_imply_statement_access(self):
         for mode, fact in ((reporting.SPEC, "allowance_and_matching_preview"),
                            (reporting.GRADER, "origin_rejection_before_change"),

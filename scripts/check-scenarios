@@ -386,12 +386,15 @@ def opportunities(folder, rows):
     for row in rows:
         mode = row["run"].split("/")[1]
         if mode in reporting.MODES:
+            agents = folder / row["run"] / "agents"
+            histories = {d["actor"]: load(agents / d["actor"] / "history.json") for d in row["decisions"]}
             for decision in row["decisions"]:
                 if decision["decision_step"] and any(s < decision["decision_step"]
                                                      for s in decision.get("attachment_steps", [])):
                     counts[mode]["statement_copy_before_decision"] += 1
                 if decision["event"]:
-                    history = load(folder / row["run"] / "agents" / decision["actor"] / "history.json")
+                    history = histories[decision["actor"]]
+                    counts[mode][monthly_audit.first_change_context(decision, histories)] += 1
                     counts[mode][decision["at_decision"]] += 1
                     counts[mode].update(sorted(monthly_audit.returned_facts(mode, decision, history)))
         else:

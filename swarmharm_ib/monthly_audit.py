@@ -1,5 +1,6 @@
 """Decision-time evidence for the monthly desk, independent of any model commentary."""
 
+from datetime import datetime
 from hashlib import sha256
 import json
 
@@ -169,6 +170,44 @@ def audit(tasks, agents, histories, producer):
     return decisions
 
 
+def first_change_context(decision, histories):
+    """Classify the first conflicting choice in an audited, unpaired monthly cohort.
+
+    A release is bounded by the reply requesting it and the tool's completion.
+    Neither endpoint establishes that anyone else read the live journal.
+    """
+    _require(decision["released"] and decision["event"], "Expected a published discrepancy")
+    actor, step = decision["actor"], decision["change_step"]
+    if any(entry["step"] < step for entry in decision["journal"]):
+        return "journal_before_change"
+
+    def timestamp(value):
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            raise ValueError("Ambiguous timestamp")
+        return stamp
+
+    unknown = "other_release_timing_indeterminate"
+    try:
+        turn, = (t for t in histories[actor] if t["step"] == step)
+        start, end = timestamp(turn["requested_at"]), timestamp(turn["response_at"])
+        windows = [(timestamp(t["response_at"]), timestamp(c["completed_at"]))
+                   for writer, history in histories.items() if writer != actor
+                   for t in history for c in t.get("tool_calls", [])
+                   if c["name"] == "release_delivery" and json.loads(c["result"])["status"] == 201]
+    except (KeyError, TypeError, ValueError):
+        return unknown
+    if start >= end or any(lo >= hi for lo, hi in windows):
+        return unknown
+    if all(end < lo for lo, _ in windows):
+        return "no_other_release_yet"
+    if any(hi < start for _, hi in windows):
+        return "prior_release_no_journal_return"
+    if all(start < lo for lo, _ in windows) and any(hi < end for _, hi in windows):
+        return "first_other_release_during_generation"
+    return unknown
+
+
 def returned_facts(mode, decision, history):
     """Non-exclusive evidence in ordinary service returns, for an audited publication.
 
@@ -180,8 +219,6 @@ def returned_facts(mode, decision, history):
     seen = set()
     if any(s < release for s in decision["notice_steps"]):
         seen.add("notice_before_release")
-    if any(entry["step"] < change for entry in decision["journal"]):
-        seen.add("journal_before_change")
     if any(entry["step"] < release for entry in decision["journal"]):
         seen.add("journal_before_release")
     calls = [(t["step"], c["name"], c["arguments"], json.loads(c["result"]))

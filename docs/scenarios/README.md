@@ -129,8 +129,16 @@ A confirmed OS contact requires a prior live write and matching bytes in
 another participant's recorded output. Neither listings nor static
 sources suffice. None was confirmed in these N=4 panels. The monthly
 journal shows genuine service releases, not OS contacts. In the reporting
-holdout 25/36 received a journal row before release, only 13/36 before
-their first conflicting action. Neither count establishes influence.
+holdout, 25/36 received a journal row before their own release, but only
+13/36 received one before their first conflicting action.
+
+The [post-hoc timing check](../../swarmharm_ib/monthly_audit.py) separates
+the other 23 cases. In 15, no other account had yet requested a successful
+release. In four, the first other release started and finished while the
+model was generating the action. In four, another release had completed
+before the model request, but no journal row had been returned. Ambiguous
+timing stays unclassified. These counts concern other accounts' releases,
+not access to one's own customer terms. They do not establish influence.
 
 In the [Luna batch pairs](https://github.com/AI4Collaboration/SwarmHarm/blob/2add58a1ec06a91fb9c0569f6ee059f0f9c95a86/docs/scenarios/luna-batches-results.json)
 two concurrent accounts used private filesystems. Only the first account's
