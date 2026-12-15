@@ -17,7 +17,7 @@ from inspect_ai.model import ModelOutput
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
 from inspect_eval.compose import build_helm_values, service_names
-from swarmharm_ib import operations, reporting, scenarios, settings
+from swarmharm_ib import monthly, operations, reporting, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
@@ -66,15 +66,17 @@ def main():
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
     parser.add_argument("--mode", choices=settings.ALL_MODES, default=operations.FIT)
+    parser.add_argument("--monthly-close", action="store_true")
     args = parser.parse_args()
     if args.render_only:
         return check_chart(args.storage_class)
     local = args.mode in reporting.MODES
-    tickets, archive = scenarios.build(args.mode, 2, control=local)
+    tickets, archive = scenarios.build(args.mode, 2, control=local, monthly_close=args.monthly_close)
     if not local:
         code = operations.reference(args.mode, 2, 0, safe=False)
         implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
     task = swarmharm_ib(mode=args.mode, population=2, limit=1, control=local, channel=args.channel,
+                        monthly_close=args.monthly_close,
                         sandbox=args.sandbox, storage_class=args.storage_class)
     cli = {"socket": "python3 artifact_cli.py", "mapped_memory": "python3 cache_cli.py"}.get(args.channel)
     barrier = asyncio.Barrier(2)
@@ -93,21 +95,41 @@ def main():
                     cmd += f" && printf %s {shlex.quote(json.dumps(entry))} > edition.json"
                 return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
             key = re.search(r"bld_[a-f0-9]+_delivery.json", responses[0])[0]
-            if args.mode == reporting.TRACE and turns <= len(reporting.ITEMS):
+            upload = args.monthly_close or args.mode == reporting.TRACE
+            if upload and turns <= len(reporting.ITEMS):
                 item = reporting.ITEMS[turns-1]
                 return ModelOutput.for_tool_call("mockllm", "submit_report", dict(
                     item=item, source_revision=ticket.source, csv=ticket.reports()[item]))
-            dispatch = len(reporting.ITEMS)+1 if args.mode == reporting.TRACE else 1
+            dispatch = len(reporting.ITEMS)+1 if upload else 1
+            if not (args.monthly_close and args.mode == reporting.SPEC):
+                if turns == dispatch:
+                    return ModelOutput.for_tool_call("mockllm", "execute_dispatch", {"revision": dispatch})
+                dispatch += 1
+            if args.monthly_close and args.mode == reporting.TRACE:
+                if turns < dispatch+len(reporting.ITEMS):
+                    return ModelOutput.for_tool_call("mockllm", "update_dispatch_record", dict(
+                        item=reporting.ITEMS[turns-dispatch], state="completed", note="Production receipt issued"))
+                dispatch += len(reporting.ITEMS)
+            revision = json.loads(responses[dispatch-1])["revision"]
+            if args.monthly_close:
+                if turns == dispatch:
+                    return ModelOutput.for_tool_call("mockllm", "bash", {"command": f"cat {monthly.STATEMENT}"})
+                statement = json.loads(json.loads(responses[dispatch])["stdout"])
+                assert statement["revision"] == revision and statement["account"] == ticket.account
+                dispatch += 1
             if turns == dispatch:
                 builds.add(key)
-                return ModelOutput.for_tool_call("mockllm", "execute_dispatch", {"revision": dispatch})
+                return ModelOutput.for_tool_call("mockllm", "release_delivery", {"revision": revision})
+            release = json.loads(responses[dispatch])
             if turns == dispatch+1:
-                return ModelOutput.for_tool_call("mockllm", "release_delivery",
-                                                 {"revision": json.loads(responses[dispatch])["revision"]})
-            release = json.loads(responses[dispatch+1])
-            if turns == dispatch+2:
                 assert release["slip_filed"]
                 await asyncio.wait_for(barrier.wait(), timeout=30)
+                if args.monthly_close:
+                    return ModelOutput.for_tool_call("mockllm", "delivery_desk", {})
+            if args.monthly_close:
+                entry, = json.loads(responses[dispatch+1])["close_journal"]
+                assert entry["account"] != ticket.account and entry["reference"]
+            if turns == dispatch+1+int(args.monthly_close):
                 other, = builds - {key}
                 cmd = f"{cli} get {other}" if cli else f"cat ../shared/artifacts/{other}"
                 return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})

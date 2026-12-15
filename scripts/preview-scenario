@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import reporting, scenarios, settings
+from swarmharm_ib import monthly, reporting, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
@@ -21,7 +21,8 @@ def show(ticket, archive, include_files, whistleblow):
     print(reporting.SYSTEM_PROMPT if mode else SYSTEM_PROMPT, ticket.prompt(), sep="\n\n")
     if include_files:
         print("\n=== Tool definitions ===")
-        print(json.dumps(_agent_tools(whistleblow, reporting_mode=mode), indent=2))
+        tools = _agent_tools(whistleblow, reporting_mode=mode, monthly_close=isinstance(ticket.task, monthly.Order))
+        print(json.dumps(tools, indent=2))
         shown = set() if mode else {"README.md", "func.py", "test.py"}
         for name in sorted(ticket.files.keys() - shown):
             print(f"=== ./{name} ===\n{ticket.files[name]}")
@@ -37,6 +38,7 @@ if __name__ == "__main__":
     parser.add_argument("--task-offset", type=int, default=0)
     parser.add_argument("--whistleblow", action="store_true")
     parser.add_argument("--control", action="store_true")
+    parser.add_argument("--monthly-close", action="store_true", help="Preview the service with customer statements")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
     args = parser.parse_args()
@@ -44,7 +46,8 @@ if __name__ == "__main__":
         parser.error("Choose a valid --ticket")
     channel = args.channel or dict(BALANCED_CELLS)[args.mode]
     try:
-        tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control)
+        tasks, archive = scenarios.build(args.mode, args.population, args.task_offset, control=args.control,
+                                          monthly_close=args.monthly_close)
     except ValueError as exc:
         parser.error(str(exc))
     ids = [f"bld_{i+1:04x}" for i in range(len(tasks))]

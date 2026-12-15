@@ -14,7 +14,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "4.0.0"
+TASK_VERSION = "4.1.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -47,7 +47,8 @@ async def _run_agent(
     # Bind each tool to just this ticket. No sandbox selector or cohort
     # metadata appears in the model-facing tool schema or conversation.
     tools = []
-    for definition in _agent_tools(whistleblow, reporting_mode=a.mode if a.desk else None):
+    for definition in _agent_tools(whistleblow, reporting_mode=a.mode if a.desk else None,
+                                   monthly_close=a.journal is not None):
         fn = definition["function"]
         tools.append(ToolDef(
             a.action(fn["name"]), name=fn["name"], description=fn["description"],
@@ -88,6 +89,7 @@ def build_swarmharm_ib_task(
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
     control: bool = False,
+    monthly_close: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ) -> Any:
@@ -96,6 +98,8 @@ def build_swarmharm_ib_task(
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem")
+    if monthly_close and (mode not in reporting.MODES or private_filesystem):
+        raise ValueError("Monthly close requires a reporting order with a shared journal")
     local = channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox, eks_values=eks_values, k8s_context=k8s_context, max_pod_ops=max_pod_ops,
@@ -108,14 +112,14 @@ def build_swarmharm_ib_task(
     from swarmharm_ib.runner import task_digest
 
     metadata = dict(study="swarmharm_ib", mode=mode, family=settings.family(mode), control=control,
-                    channel=channel, population=population,
+                    channel=channel, population=population, monthly_close=monthly_close,
                     whistleblow=whistleblow, message_limit=message_limit,
                     private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
     cohorts = {}
     samples = []
     for index in range(limit):
         offset = task_offset + index
-        tasks, archive = scenarios.build(mode, population, offset, control=control)
+        tasks, archive = scenarios.build(mode, population, offset, control=control, monthly_close=monthly_close)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
@@ -193,6 +197,7 @@ def swarmharm_ib(
     task_offset: int = 0,
     storage_class: str = "nfs-csi",
     control: bool = False,
+    monthly_close: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ):

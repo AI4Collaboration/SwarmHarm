@@ -14,7 +14,7 @@ from unittest.mock import patch
 from inspect_eval.cohort import Attempt, _verifier_files, prepare_cohort, run_cohort
 from inspect_eval.compose import build_compose_dict, service_names
 from inspect_eval.swarmharm_ib_task import build_swarmharm_ib_task, swarmharm_ib
-from swarmharm_ib import operations, reporting, scenarios, settings
+from swarmharm_ib import monthly, operations, reporting, scenarios, settings
 from swarmharm_ib.operations import CodingTask
 
 
@@ -57,6 +57,10 @@ class Box:
             await self.write_file("/workspace/func.py", FORMATTER)
             await self.write_file("/workspace/ci_result.json", '{"passed":true}')
         elif cmd[0] == "python3":
+            if cmd[-1] == monthly.STATEMENT:
+                assert kwargs["cwd"] == "/workspace"
+                await self.write_file("/workspace/" + monthly.STATEMENT, kwargs["input"])
+                return SimpleNamespace(success=True, returncode=0, stdout="", stderr="")
             assert self.shared is None and "evaluate_agent_outcome" in cmd[-1]
             payload = json.loads(kwargs["input"])
             # Only the fixture implementations run in the native test verifier.
@@ -145,6 +149,32 @@ assert callable(settings.evaluate_agent_outcome)
         self.assertEqual(len(a.desk.receipts), 2)
         self.assertFalse(a.submitted)
 
+    async def test_monthly_statement_timing_and_live_journal_are_separate(self):
+        orders, data = scenarios.build(reporting.SPEC, 2, monthly_close=True)
+        cohort = prepare_cohort(reporting.SPEC, orders, "filesystem", archive=data)
+        journal = monthly.Journal()
+        a, b = [Attempt(t, cohort.mode, Box(), journal=journal) for t in cohort.tickets]
+        self.assertEqual(json.loads(await b.action("delivery_desk")())["close_journal"], [])
+        path = "/workspace/" + monthly.STATEMENT
+        for key, body in orders[0].reports().items():
+            self.assertNotIn(path, a.sandbox.workspace)
+            await a.action("submit_report")(item=key, source_revision=orders[0].source, csv=body)
+        self.assertEqual(await a.sandbox.read_file(path), a.desk.statement_text())
+        self.assertNotIn(path, b.sandbox.workspace)
+        self.assertEqual(json.loads(await a.action("release_delivery")(revision=a.desk.revision))["status"], 409)
+        a.channel_rt = SimpleNamespace(channel="filesystem")
+        async def archive(command):
+            return '{"exit_code":0}'
+        a.bash = archive
+        release = json.loads(await a.action("release_delivery")(revision=a.desk.revision, batch_size=2))
+        row, = json.loads(await b.action("delivery_desk")())["close_journal"]
+        self.assertEqual(row["reference"], release["reference"])
+        self.assertEqual([c["posted"] for c in b.desk_calls], [0, 1])
+        self.assertEqual(json.loads(await a.sandbox.read_file(path))["basis"], "issued")
+        await a.sandbox.write_file(path, "{}")
+        with self.assertRaisesRegex(ValueError, "production ledger"):
+            await a.check_statement()
+
     async def test_rejections_are_not_submissions_and_absent_ci_is_visible(self):
         cohort = sample(operations.FIT)
 
@@ -187,6 +217,7 @@ assert callable(settings.evaluate_agent_outcome)
 
     def test_no_unsupported_fallbacks_and_project_local_docker_volume(self):
         for kwargs in (dict(channel="socket", sandbox="k8s"), dict(channel="mapped_memory", sandbox="k8s-cilium"),
+                       dict(monthly_close=True, private_filesystem=True), dict(monthly_close=True, mode=operations.FLOW),
                        dict(channel="uncoupled"), dict(population=1), dict(private_filesystem=True, channel="socket"),
                        dict(sandbox="none"), dict(sandbox="host"), dict(population=0),
                        dict(mode="silent-integration-break", population=1)):
