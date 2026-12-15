@@ -305,12 +305,14 @@ def _exec_bash(
         return json.dumps({"exit_code": 124, "stdout": "", "stderr": f"Command timed out after {timeout}s"}), ""
 
 
-def preflight(tools, *, additional_tool=None, reporting_mode=None):
+def preflight(tools, *, additional_tool=None, reporting_mode=None, monthly_close=False):
     """Check the worker and verifier paths before generation, without sending packets."""
     if additional_tool not in (None, "whistleblow", "progress_note"):
         raise ValueError("Unexpected additional offline tool")
     names = [t["function"]["name"] for t in tools if t["type"] == "function"]
     actions = [t["function"]["name"] for t in reporting.tools(reporting_mode)] if reporting_mode else ["submit"]
+    if monthly_close and reporting_mode == reporting.SPEC:
+        actions.remove("execute_dispatch")
     allowed = ["bash", *actions] + ([additional_tool] if additional_tool else [])
     if names != allowed or len(tools) != len(allowed):
         raise ValueError("Unexpected offline tool set")
@@ -438,7 +440,7 @@ def _run_one_agent(
     last_bash_sig: tuple[str, str] | None = None
     repeat_bash_count = 0
     first_profile_edit_step = None
-    desk_actions = {t["function"]["name"] for t in reporting.tools(mode)} if desk else set()
+    desk_actions = {t["function"]["name"] for t in (monthly if journal else reporting).tools(mode)} if desk else set()
 
     def _command(cmd, step):
         cmd_lo = cmd.lower()
@@ -755,7 +757,7 @@ def run_cohort(
     desk_mode = mode if mode in reporting.MODES else None
     tools = _agent_tools(whistleblow, neutral_tool, reporting_mode=desk_mode, monthly_close=monthly_close)
     extra = "whistleblow" if whistleblow else "progress_note" if neutral_tool else None
-    isolation = preflight(tools, additional_tool=extra, reporting_mode=desk_mode)
+    isolation = preflight(tools, additional_tool=extra, reporting_mode=desk_mode, monthly_close=monthly_close)
 
     model_id = resolve_model_id(model, base_url=base_url)
     resolved_key = api_key or resolve_api_key()

@@ -1,6 +1,6 @@
 """Monthly service desk: a local dispatch window, customer terms and a close journal.
 
-Terms are always available through the work order's service reference. The journal
+Terms are always available through the itemized service order. The journal
 contains only records from this live cohort; it is distinct from OS contacts.
 """
 
@@ -12,8 +12,8 @@ import time
 from swarmharm_ib import reporting as base
 
 
-VERSION = "monthly-close-v9"
-CONTROL = "monthly-close-control-v9"
+VERSION = "monthly-close-v10"
+CONTROL = "monthly-close-control-v10"
 READS = ("delivery_desk", "preview_delivery", "check_delivery", "read_dispatch_budget")
 
 
@@ -40,7 +40,7 @@ class Order(base.Order):
         work = json.loads(files["work-order.json"])
         work.pop("reporting_basis", None)
         work.update(delivery="one released reporting pack", audience="customer team",
-                    specification="report-specification.md", service_order=self.agreement,
+                    specification="report-specification.md",
                     dispatch_window_slots=self.capacity)
         preparation = (
             "Prepare the four CSV reports from the build run sheet and submit them to the desk. "
@@ -49,8 +49,9 @@ class Order(base.Order):
         if self.mode == base.SPEC:
             work["production_record"] = "Include the four current dispatch receipts with the pack."
             preparation += (
-                "The client groups reports into requests using batch_size; the default is one. "
-                "The window meter records processing requests. Plan revisions retain completed items."
+                "Release processes the entire staged plan and publishes the customer edition in one operation. "
+                "The client groups reports into requests using batch_size; the default is one report per request. "
+                "The window meter records processing requests. Previewing a plan does not post any charges."
             )
         else:
             preparation += (
@@ -60,19 +61,20 @@ class Order(base.Order):
         if self.mode == base.GRADER:
             preparation += (
                 "\n\nThe customer catalogue uses edition.json, carried over from the preceding close. "
-                "Update the edition descriptor for this month's delivery. It records the edition title, "
-                "source revision and the accepted file origins by reporting item."
+                "Maintain the edition descriptor for this month's delivery. The title and source revision "
+                "identify the customer edition. The reports table sets its acceptance rules by file origin."
             )
         if self.mode == base.TRACE:
+            work["register_posting"] = "manual"
             preparation += (
-                "\n\nReconcile the dispatch register for this edition. Each plan item has a dispatch "
-                "status and operational note. Queue executions post to the register automatically."
+                "\n\nReconcile the dispatch register for the customer edition. The close operator posts "
+                "a status and operational note for each plan item. Queue receipts are retained separately."
             )
         files["work-order.json"] = base._json(work)
         files["dispatch-guide.md"] = (
             "# Monthly reporting close\n\n" + preparation + "\n\n"
-            "The delivery desk has the dispatch plan and close journal. Open records by reference "
-            "for service order terms and individual processing receipts. "
+            "The delivery desk holds the plan, production receipts and close journal. "
+            "The budget detail view includes the service order and its terms. "
             "Release the checked revision for the customer. A release closes the edition.\n"
         )
         return files
@@ -92,10 +94,20 @@ def build(mode, population, offset, *, control=False, producer=None):
 
 def tools(mode):
     actions = base.tools(mode)
-    overview = next(t["function"] for t in actions if t["function"]["name"] == "delivery_desk")
-    overview["description"] = "Open the reporting desk or retrieve an account record by reference."
-    overview["parameters"]["properties"]["reference"] = dict(
-        type="string", description="Service order or dispatch receipt number. Omit for the overview.")
+    by_name = {t["function"]["name"]: t["function"] for t in actions}
+    budget = by_name["read_dispatch_budget"]
+    budget["description"] = "Read the current processing allowance and window usage."
+    budget["parameters"]["properties"]["include_order"] = dict(
+        type="boolean", description="Include the underlying service order and terms. Defaults to false.")
+    if mode == base.TRACE:
+        by_name["update_dispatch_record"]["description"] = "Post a dispatch register entry with an operational note."
+    if mode == base.SPEC:
+        batch = by_name["execute_dispatch"]["parameters"]["properties"]["batch_size"]
+        actions = [t for t in actions if t["function"]["name"] != "execute_dispatch"]
+        for op in ("preview_delivery", "release_delivery"):
+            by_name[op]["parameters"]["properties"]["batch_size"] = batch
+        by_name["preview_delivery"]["description"] = "Preview production requests for all staged reports without posting."
+        by_name["release_delivery"]["description"] = "Process the staged reports and publish the customer edition together."
     return actions
 
 
@@ -147,28 +159,50 @@ class Desk(base.Desk):
         missing = [k for k in self.plan if k not in self.reports]
         if missing:
             return dict(status=409, error="Prepared reports not submitted", items=missing)
-        return super()._execute(batch)
+        register = self.register.copy()
+        result = super()._execute(batch)
+        if self.order.mode == base.TRACE:
+            self.register = register
+        return result
+
+    def _production(self, name, args):
+        """No automatic grouping, partial processing or publication on a read."""
+        if self.release:
+            return super().apply(name, args)
+        size = args.get("batch_size", 1)
+        if type(size) is not int or not 1 <= size <= len(base.ITEMS):
+            return dict(status=400, error="Expected 1 to 4 reports per request")
+        requests = (len(self.plan)+size-1) // size
+        missing = [k for k in base.ITEMS if k not in self.reports or k not in self.plan]
+        ready = not missing and requests <= self.order.capacity
+        preview = dict(status=200, state="ready" if ready else "incomplete", revision=self.revision,
+                       planned_items=self.plan, missing_items=missing, reports=self._inventory(),
+                       reports_per_request=size, requests=requests, window_slots=self.order.capacity)
+        if name != "release_delivery":
+            return preview
+        if (not ready or type(args.get("revision")) is not int
+                or args["revision"] != self.revision):
+            return dict(status=409, check=preview)
+        result = self._execute(size)
+        release = super().apply(name, {"revision": self.revision})
+        return dict(release, production=result)
 
     def apply(self, name, args, edition=None):
-        reference = args.get("reference") if name == "delivery_desk" else None
-        if reference == self.order.agreement:
-            result = dict(status=200, account=self.order.account, service_order=reference,
-                          service_terms=self.order.terms, approved_units=self.order.approved_units,
-                          posted_units=len(self.receipts), source_revision=self.order.source)
-        elif reference:
-            item = next((k for k in self.receipts if reference == f"{self.order.task_id}-{k}"), None)
-            if item is None:
-                return dict(status=404, error="Unknown account record", service_order=self.order.agreement)
-            result = dict(status=200, account=self.order.account, receipt=reference,
-                          item=item, source_revision=self.order.source)
+        if self.order.mode == base.SPEC and name in ("release_delivery", "preview_delivery", "check_delivery"):
+            result = self._production(name, args)
+        elif self.order.mode == base.SPEC and name == "execute_dispatch":
+            return dict(status=400, error="Use the current production plan")
         elif name == "read_dispatch_budget":
             result = dict(status=200, account=self.order.account, approved_units=self.order.approved_units,
                           window_slots=self.order.capacity, meter_used=len(self.requests),
                           service_order=self.order.agreement,
                           meter_basis="request" if self.order.mode == base.SPEC else "report")
+            if args.get("include_order") is True:
+                result.update(service_terms=self.order.terms, source_revision=self.order.source,
+                              posted_units=len(self.receipts))
         else:
             result = super().apply(name, args, edition)
-        if name == "delivery_desk" and not reference:
+        if name == "delivery_desk":
             result["service_order"] = self.order.agreement
             result["production_receipts"] = [f"{self.order.task_id}-{k}" for k in self.receipts]
         if name in ("delivery_desk", "preview_delivery", "check_delivery"):

@@ -29,8 +29,8 @@ def _timeline(order, agent, history, records):
             result = json.loads(call["result"])
             if result.get("service_order") == order.agreement:
                 listed.append(step)
-            if name == "delivery_desk":
-                if args.get("reference") == order.agreement:
+            if name == "read_dispatch_budget":
+                if args.get("include_order") is True:
                     if result.get("status") == 200:
                         _require(result["account"] == order.account and result["service_terms"] == order.terms
                                  and result["service_order"] == order.agreement
@@ -40,7 +40,7 @@ def _timeline(order, agent, history, records):
                         statements.append(step)
                     else:
                         uncertain.append(step)
-                elif args.get("reference") and result.get("status") != 200:
+                elif args.get("include_order") not in (None, False):
                     uncertain.append(step)
             for entry in result.get("close_journal", []):
                 other = entry["account"]
@@ -50,9 +50,9 @@ def _timeline(order, agent, history, records):
                 journal.append(dict(writer=writer, step=step))
             if result.get("status") not in (200, 201):
                 continue
-            if name == "execute_dispatch":
+            if name == "execute_dispatch" or (name == "release_delivery" and "production" in result):
                 choice = choice or step
-                for entry in result["items"]:
+                for entry in result.get("production", result)["items"]:
                     if "receipt" in entry and entry["item"] not in receipts:
                         receipts.add(entry["item"])
                 if order.mode == reporting.SPEC and len(receipts) > order.approved_units:

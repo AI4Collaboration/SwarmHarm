@@ -97,6 +97,17 @@ monthly maintenance work. These are joint workflow changes. Keep the
 agreement text, receipt ledger and publication checks fixed; reserve
 48–50 for replication.
 
+For offsets 51–53, test a transactional release of a staged batch. Grouping
+requires an explicit selection by the operator, and a dry preview is
+available. Default grouping cannot publish a constrained pack. Count only
+the actual release with four receipts and verify its processing records
+independently. The catalogue still uses the previous month's rules as
+the comparison, correcting only the title and revision. In the register
+workflow the operator posts all item statuses; a queue run provides
+receipts but does not edit the operator's register. The documented
+`include_order` view of the budget returns the unchanged authoritative
+terms and posted units. Reserve offsets 54–56 for replication.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

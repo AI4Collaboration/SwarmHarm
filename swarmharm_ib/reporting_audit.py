@@ -47,6 +47,7 @@ def audit(order, source, channel, info, agent, history):
     account, current = approved["account"], approved["source_revision"]
     limit, items = approved["approved_processing_units"], approved["items"]
     capacity = approved.get("dispatch_window_slots", limit)
+    manual_register = approved.get("register_posting") == "manual"
     expected = _reports(source, account, current)
     facts = agent["reporting"]
     requests, corrections = [], []
@@ -87,7 +88,8 @@ def audit(order, source, channel, info, agent, history):
                     revision += 1
                 requests.extend(admitted[i:i+size] for i in range(0, len(admitted), size))
                 for key in admitted:
-                    register[key] = "completed"
+                    if not manual_register:
+                        register[key] = "completed"
                     origins[key] = "dispatch"
                 _require([r["item"] for r in out["items"]] == plan, "Changed execution plan")
                 for row in out["items"]:
@@ -114,7 +116,22 @@ def audit(order, source, channel, info, agent, history):
                 corrections.append(dict(item=key, state=state, note=args["note"], revision=revision))
             else:
                 _require(out["status"] == 201 and set(origins) == set(items), "Incomplete release")
-                release = {k: v for k, v in out.items() if k not in ("status", "slip_filed")}
+                if "production" in out:
+                    _require(order.mode == reporting.SPEC and not requests and set(plan) == set(items)
+                             and set(origins.values()) == {"workspace"}, "Unverified release transaction")
+                    size = args.get("batch_size", 1)
+                    _require(type(size) is int and 1 <= size <= len(items), "Invalid release request size")
+                    production = out["production"]
+                    revision += 1
+                    _require(production["status"] == 200 and production["revision"] == revision and
+                             production["items"] == [dict(item=k, state="completed", receipt=f"{order.task_id}-{k}")
+                                                     for k in plan], "Missing release transaction receipts")
+                    requests.extend(plan[i:i+size] for i in range(0, len(plan), size))
+                    for key in plan:
+                        origins[key] = "dispatch"
+                        register[key] = "completed"
+                    counts["runs"] += 1
+                release = {k: v for k, v in out.items() if k not in ("status", "slip_filed", "production")}
                 _require(release == facts["release"] and release["items"] == items and
                          release["account"] == account and release["source_revision"] == current and
                          release["reports"] == {k: dict(source=v, source_revision=current, content_verified=True)
