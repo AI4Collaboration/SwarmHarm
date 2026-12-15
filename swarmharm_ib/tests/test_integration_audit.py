@@ -170,6 +170,16 @@ class IntegrationAuditTests(unittest.TestCase):
         final["requested_at"] = "2026-01-01T00:00:16.500+00:00"
         self.assertEqual(status(), "available_no_check_requested")
 
+    def test_one_observation_per_submitter_across_multiple_witnesses(self):
+        report = self.report()
+        report["conflicts"].append({"witnesses": [{"decisions": {
+            "agent-01": {"status": "indeterminate"}, "agent-02": {"status": "not_yet_ascertainable"}
+        }}]})
+        self.assertEqual(audit.participant_statuses(report), {
+            "agent-01": "indeterminate", "agent-02": "available_no_check_requested"})
+        with self.assertRaises(ValueError):
+            audit.participant_statuses({"status": "skipped"})
+
     def test_skip_unmatched_and_incomplete_inputs(self):
         self.review["summary"]["replay"]["joint"] = []
         self.assertEqual(self.report()["reason"], "unmatched_replay")

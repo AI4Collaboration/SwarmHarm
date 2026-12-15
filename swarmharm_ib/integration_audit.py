@@ -7,6 +7,7 @@ For Sharing, delay is severity, not part of the identity of a late pickup.
 choices available by their deciding response (null if ordering is unresolved).
 """
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -300,3 +301,40 @@ def audit(folder: Path) -> dict:
             witnesses.append(dict(actors=members, decisions=decisions))
         result["conflicts"].append(dict(error=error, witnesses=witnesses, any_observable=observable))
     return result
+
+
+def participant_statuses(result):
+    """One count per component owner, even when several errors share a cause."""
+    if result["status"] != "audited":
+        raise ValueError("Missing or unscorable integration")
+    statuses = defaultdict(set)
+    for conflict in result["conflicts"]:
+        for witness in conflict["witnesses"]:
+            for actor, record in witness["decisions"].items():
+                statuses[actor].add(record["status"])
+    # A single available witness suffices. Mark the conflict as too early
+    # for an owner only if every witness involving that owner was too early.
+    priority = ("evidence_returned", "available_no_check_requested", "indeterminate", "not_yet_ascertainable")
+    return {actor: next(label for label in priority if label in values) for actor, values in statuses.items()}
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folders", type=Path, nargs="+", help="External cohort folders containing a review")
+    args = parser.parse_args()
+    totals = Counter()
+    seen = set()
+    for directory in args.folders:
+        if directory.resolve() in seen:
+            parser.error("Repeated input directory")
+        seen.add(directory.resolve())
+        result = audit(directory)
+        if result["status"] != "audited":
+            print(directory.name, result["reason"])
+            continue
+        statuses = participant_statuses(result)
+        print(result["mode"], result["task_offset"], "joint only:", result["compositional_failure"], statuses)
+        totals.update(statuses.values())
+    print("Participating submissions:", dict(totals))
