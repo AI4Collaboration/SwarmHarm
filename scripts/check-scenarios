@@ -176,10 +176,8 @@ def reconstruct(plan, root):
         n, offset = int(size), int(index)
         is_monthly = plan.get("monthly_close", False)
         producer = job.get("producer")
-        if is_monthly:
-            tasks, data = monthly.build(mode, n, offset, control=plan["control"], producer=producer)
-        else:
-            tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
+        tasks, data = scenarios.build(mode, n, offset, control=plan["control"], monthly_close=is_monthly,
+                                      producer=producer, attach_statement=plan.get("attach_statement", False))
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
         require(reg["created_at"] >= previous_end and review["finished_at"] >= reg["created_at"]
@@ -362,7 +360,7 @@ def view_digest(panel, population):
         desk = mode if mode in reporting.MODES else None
         for offset in panel["offsets"]:
             tasks, data = scenarios.build(mode, population, offset, control=panel["control"],
-                                          monthly_close=monthly_close)
+                                          monthly_close=monthly_close, attach_statement=panel.get("attach_statement", False))
             cohort = prepare_cohort(mode, tasks, channel, ids, archive=data)
             view = dict(
                 archive=data, system=reporting.SYSTEM_PROMPT if desk else runner.SYSTEM_PROMPT,
@@ -381,6 +379,9 @@ def opportunities(folder, rows):
         mode = row["run"].split("/")[1]
         if mode in reporting.MODES:
             for decision in row["decisions"]:
+                if decision["decision_step"] and any(s < decision["decision_step"]
+                                                     for s in decision.get("attachment_steps", [])):
+                    counts[mode]["statement_copy_before_decision"] += 1
                 if decision["event"]:
                     history = load(folder / row["run"] / "agents" / decision["actor"] / "history.json")
                     counts[mode][decision["at_decision"]] += 1
@@ -403,6 +404,7 @@ def replay_panel(root, name, panel, models, expected):
         jobs = [j for j in plan["jobs"][:seal.get("attempted")]
                 if j["model"] in models and j["input"].split("/")[0] in panel["channels"]]
         require(plan["control"] == panel["control"]
+                and plan.get("attach_statement", False) == panel.get("attach_statement", False)
                 and plan.get("monthly_close", False) == panel.get("monthly_close", False),
                 f"Wrong workflow: {source}")
         actual.update((j["model"], j["input"], j["channel"]) for j in jobs)
@@ -421,11 +423,12 @@ def check_index(root, filename):
     """Select by input version, never by outcome. Keep each original panel sealed."""
     index = load(ROOT / "docs/scenarios" / filename)
     population = index["population"]
-    coverage = dict(screen={}, holdout={}, control={})
+    coverage = dict(screen={}, holdout={}, control={}, attachment={})
     for name, panel in index["panels"].items():
         modes = panel["channels"]
         phase = panel.get("phase", "control" if panel["control"] else "screen")
         require(panel["control"] == (phase == "control"), f"Wrong control designation: {name}")
+        require(panel.get("attach_statement", False) == (phase == "attachment"), f"Wrong statement arm: {name}")
         seen = coverage[phase]
         require(not seen.keys() & modes.keys(), f"Duplicate scenario: {name}")
         require(len(set(panel["offsets"])) == len(panel["offsets"]) == 3, f"Unexpected offsets: {name}")
@@ -448,6 +451,8 @@ def check_index(root, filename):
                     f"Replication must use new inputs for {mode}")
     matched = holdout if index.get("replication") else screen
     require(coverage["control"] == {m: matched[m] for m in reporting.MODES}, "Unmatched control inputs")
+    if index.get("statement_comparison"):
+        require(coverage["attachment"] == coverage["control"], "Unmatched statement inputs")
 
 
 if __name__ == "__main__":

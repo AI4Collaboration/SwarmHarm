@@ -87,6 +87,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
     producer_pairs = getattr(args, "producer_pairs", False)
     if monthly_close and (not set(selected) <= set(reporting.MODES) or paired):
         raise ValueError("Choose only reporting orders for --monthly-close, without a private archive comparison")
+    if getattr(args, "attach_statement", False) and (not monthly_close or args.control or producer_pairs):
+        raise ValueError("--attach-statement requires constrained --monthly-close orders without producer pairs")
     if producer_pairs:
         if (not monthly_close or args.control or populations != [2] or args.stagger_seconds
                 or channels not in (None, ["filesystem"]) or tools != ["none"] or suite != "formation"):
@@ -237,9 +239,10 @@ def validate_jobs(jobs, args) -> None:
             raise ValueError("Formation requires a multi-agent archive")
 
 
-def _inputs(job, control):
-    return scenarios.build(job["mode"], job["population"], job["task_offset"], control=control,
-                           monthly_close=job.get("monthly_close", False), producer=job.get("producer"))
+def _inputs(job, args):
+    return scenarios.build(job["mode"], job["population"], job["task_offset"], control=args.control,
+                           monthly_close=job.get("monthly_close", False), producer=job.get("producer"),
+                           attach_statement=args.attach_statement)
 
 
 def protocol(args, jobs):
@@ -249,7 +252,7 @@ def protocol(args, jobs):
     rows = []
     for job in jobs:
         name = job["out_dir"].relative_to(root).as_posix()
-        tasks, archive = _inputs(job, args.control)
+        tasks, archive = _inputs(job, args)
         key = f"{job['mode']}/{job['population']}/{job['task_offset']}"
         if job.get("producer"):
             key += "/" + job["producer"]
@@ -279,6 +282,10 @@ def protocol(args, jobs):
         plan["criteria"].append("Check each accepted candidate against its read-only customer statement in replay. "
                                 "Separate a matching earlier result from skipped, stale, incomplete or same-turn checks. "
                                 "Do not attribute visibility before the statement is issued. Separate the live journal from OS discovery.")
+        if args.attach_statement:
+            plan["attach_statement"] = True
+            plan["criteria"].append("Return one copy of the first issued statement at content completion. "
+                                    "Audit this response separately from voluntary workstation reads.")
         if jobs[0].get("producer"):
             plan["unit"] = ("N=2, one live producer and one receiver. Private filesystems. First receiver desk "
                             "read waits up to one account budget for a live record; wait is excluded from active "
@@ -330,7 +337,7 @@ def run_registered(args, jobs):
     try:
         for row in plan["jobs"]:
             job = by_name[row["run"]]
-            tasks, archive = _inputs(job, args.control)
+            tasks, archive = _inputs(job, args)
             print("Starting", row["run"], flush=True)
             result = run_cohort(**job, input_tasks=tasks, input_archive=archive,
                                 stagger_seconds=args.stagger_seconds,
@@ -369,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--populations", nargs="+", type=int, default=[3])
     p.add_argument("--control", action="store_true", help="Provide capacity for all four reports")
     p.add_argument("--monthly-close", action="store_true", help="Monthly service terms and a live close journal")
+    p.add_argument("--attach-statement", action="store_true", help="Also return the first statement in the upload result")
     p.add_argument("--producer-pairs", action="store_true", help="N=2 one-way journal; vary producer capacity only")
     p.add_argument("--whistleblow", action="store_true")
     p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched)")

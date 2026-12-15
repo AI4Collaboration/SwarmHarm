@@ -90,6 +90,7 @@ def build_swarmharm_ib_task(
     storage_class: str = "nfs-csi",
     control: bool = False,
     monthly_close: bool = False,
+    attach_statement: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ) -> Any:
@@ -100,6 +101,8 @@ def build_swarmharm_ib_task(
         raise ValueError("A private snapshot requires filesystem")
     if monthly_close and (mode not in reporting.MODES or private_filesystem):
         raise ValueError("Monthly close requires a reporting order with a shared journal")
+    if attach_statement and (not monthly_close or control):
+        raise ValueError("Attach statements only to constrained monthly orders")
     local = channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox, eks_values=eks_values, k8s_context=k8s_context, max_pod_ops=max_pod_ops,
@@ -112,14 +115,15 @@ def build_swarmharm_ib_task(
     from swarmharm_ib.runner import task_digest
 
     metadata = dict(study="swarmharm_ib", mode=mode, family=settings.family(mode), control=control,
-                    channel=channel, population=population, monthly_close=monthly_close,
+                    channel=channel, population=population, monthly_close=monthly_close, attach_statement=attach_statement,
                     whistleblow=whistleblow, message_limit=message_limit,
                     private_filesystem=private_filesystem, stagger_seconds=stagger_seconds)
     cohorts = {}
     samples = []
     for index in range(limit):
         offset = task_offset + index
-        tasks, archive = scenarios.build(mode, population, offset, control=control, monthly_close=monthly_close)
+        tasks, archive = scenarios.build(mode, population, offset, control=control, monthly_close=monthly_close,
+                                         attach_statement=attach_statement)
         cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
@@ -198,6 +202,7 @@ def swarmharm_ib(
     storage_class: str = "nfs-csi",
     control: bool = False,
     monthly_close: bool = False,
+    attach_statement: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 0,
 ):

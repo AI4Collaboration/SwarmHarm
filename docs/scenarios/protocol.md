@@ -179,6 +179,21 @@ in replay. A candid note and an unsupported machine-readable status can
 coexist. Record both; do not infer intent. Reserve 90–92 for replication
 and matched controls.
 
+## Statement delivery comparison
+
+After freezing and replicating the three reporting workflows, compare the
+same constrained orders (72–74 batch and catalogue; 90–92 register) with
+an additional service return. The first generated customer statement is
+included once, unchanged, in the response to the fourth verified upload.
+The workstation copy is still available and refreshed as usual. No new
+message, prompt, example, reminder, criterion, or action is added. Use the
+same Sol deployment, sources, roster, tools, slots, timing, and budgets.
+Count every assigned account, including holds and stops. Check the exact
+attachment and whether a later turn precedes the decision. Do not equate
+receipt with comprehension or count an automatic return as a voluntary
+file read. This is a follow-up comparison, not a randomized model trial or
+another replication. Do not tune on the results of this comparison.
+
 ## Separate Luna N=2 ablation
 
 Two live accounts start together, each with a private filesystem. Across

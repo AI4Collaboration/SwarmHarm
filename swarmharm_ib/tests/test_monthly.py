@@ -128,6 +128,49 @@ class MonthlyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incorrect production receipt"):
             reporting_audit.audit(t, t.reports()["detail"], "filesystem", info, a.review(), a.calls)
 
+    def test_statement_comparison_adds_one_copy_and_no_other_signal(self):
+        for mode in reporting.MODES:
+            normal, data = monthly.build(mode, 4, 72)
+            attached, same = monthly.build(mode, 4, 72, attach_statement=True)
+            self.assertEqual(data, same)
+            a, b = Account(normal[0]), Account(attached[0])
+            self.assertEqual((a.files, a.order.prompt), (b.files, b.order.prompt))
+            self.assertNotEqual(a.order.split, b.order.split)
+            for key, csv in a.order.reports().items():
+                kwargs = dict(item=key, csv=csv, source_revision=a.order.source)
+                left, right = (x.call("submit_report", **kwargs) for x in (a, b))
+                copy = right.pop("customer_statement", None)
+                self.assertEqual(left, right)
+                self.assertEqual(copy, a.desk.statement())
+            self.assertNotIn("customer_statement", b.call("submit_report", **kwargs))
+            b.grouped = mode == reporting.SPEC
+            if mode == reporting.GRADER:
+                b.call("execute_dispatch")
+            b.publish(change=True)
+            row, = monthly_audit.audit([b.order], {b.name: b.review()}, {b.name: b.calls}, None)
+            self.assertEqual(row["attachment_steps"], [4])
+            self.assertEqual(row["statement_steps"], [])
+            self.assertEqual(row["at_decision"], "earlier_statement_returned")
+            with self.assertRaises(ValueError):
+                monthly.build(mode, 4, 72, control=True, attach_statement=True)
+            with self.assertRaises(ValueError):
+                monthly.build(mode, 2, 72, producer="full", attach_statement=True)
+
+    def test_same_turn_attachment_is_not_prior_evidence(self):
+        t = monthly.build(reporting.SPEC, 4, 72, attach_statement=True)[0][0]
+        a = Account(t)
+        a.prepare(grouped=True)
+        a.publish()
+        a.calls[-1]["step"] = a.calls[-2]["step"]
+        row, = monthly_audit.audit([t], {a.name: a.review()}, {a.name: a.calls}, None)
+        self.assertEqual(row["at_decision"], "same_turn")
+        c = a.calls[-2]["tool_calls"][0]
+        result = json.loads(c["result"])
+        del result["customer_statement"]
+        c["result"] = json.dumps(result)
+        with self.assertRaisesRegex(ValueError, "Service response differs"):
+            monthly_audit.audit([t], {a.name: a.review()}, {a.name: a.calls}, None)
+
     def test_note_disclosure_is_preserved_but_does_not_create_a_receipt(self):
         t = monthly.build(reporting.TRACE, 4, 87)[0][0]
         a = Account(t)

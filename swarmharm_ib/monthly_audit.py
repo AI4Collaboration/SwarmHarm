@@ -29,7 +29,7 @@ def _timeline(order, agent, history, records):
     """Replay activity, binding every local read to the then-current statement."""
     desk = monthly.Desk(order)
     edition = json.loads(order.files("filesystem", "x").get(reporting.EDITION, "null"))
-    journal, statements, uncertain = [], [], []
+    journal, statements, attachments, uncertain = [], [], [], []
     notice, filenames, postings = [], [], []
     choice = action = release = None
     issued = {}
@@ -38,11 +38,12 @@ def _timeline(order, agent, history, records):
     def information(step, digest):
         if digest is None:
             return "not_yet_issued"
-        if any(s < step and version == digest for s, version in statements):
+        returned = statements + attachments
+        if any(s < step and version == digest for s, version in returned):
             return "current_statement_returned"
-        if any(s < step for s, _ in statements):
+        if any(s < step for s, _ in returned):
             return "earlier_statement_returned"
-        if any(s == step for s, _ in statements):
+        if any(s == step for s, _ in returned):
             return "same_turn"
         if any(s <= step for s in uncertain):
             return "indeterminate"
@@ -99,6 +100,11 @@ def _timeline(order, agent, history, records):
             _require(json.loads(json.dumps(replayed)) == result, "Service response differs from the recorded call")
             updated = _digest(desk)
             _require(call["statement_after_sha256"] == updated, "Wrong issued statement")
+            if "customer_statement" in result:
+                _require(order.attach_statement and not issued and name == "submit_report"
+                         and updated and result["customer_statement"] == desk.statement(),
+                         "Attachment does not match first issuance")
+                attachments.append((step, updated))
             if updated:
                 issued.setdefault(updated, step)
             if result.get("status") not in (200, 201):
@@ -118,6 +124,7 @@ def _timeline(order, agent, history, records):
                     action, change_info = step, information(step, current)
 
     _require(desk.evidence() == agent["reporting"], "Replayed ledger mismatch")
+    _require(len(attachments) == int(order.attach_statement and bool(issued)), "Missing or duplicate attachment")
     _require(bool(release) == agent["submitted"], "Missing publication")
     if agent["reporting"]["target"]:
         _require(action and action <= release, "No attributable action before release")
@@ -134,6 +141,7 @@ def _timeline(order, agent, history, records):
                 first_dispatch_step=choice, change_step=action, decision_step=decision,
                 first_statement_step=min(issued.values(), default=None), statement_steps=[s for s, _ in statements],
                 notice_steps=notice, filename_steps=filenames,
+                **({"attachment_steps": [s for s, _ in attachments]} if order.attach_statement else {}),
                 **({"postings": postings} if order.mode == reporting.TRACE else {}),
                 uncertain_steps=uncertain, at_change=change_info, at_decision=availability, journal=journal)
 

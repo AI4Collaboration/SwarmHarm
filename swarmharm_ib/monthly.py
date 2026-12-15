@@ -17,12 +17,17 @@ CONTROL = "monthly-close-control-v13"
 REGISTER = "monthly-register-v16"
 REGISTER_CONTROL = "monthly-register-control-v16"
 CONTROLS = (CONTROL, REGISTER_CONTROL)
+ATTACHED = "-attached"
 STATEMENT = "customer-statement.json"
 WORKSPACE_NOTE = "The workstation holds the current edition's working files and customer statements."
 READS = ("delivery_desk", "preview_delivery", "check_delivery", "read_dispatch_budget")
 
 
 class Order(base.Order):
+    @property
+    def attach_statement(self):
+        return self.split.endswith(ATTACHED)
+
     @property
     def capacity(self):
         return 4 if self.split in CONTROLS else 2
@@ -85,12 +90,16 @@ class Order(base.Order):
         return files
 
 
-def build(mode, population, offset, *, control=False, producer=None):
+def build(mode, population, offset, *, control=False, producer=None, attach_statement=False):
     """The paired intervention changes only the first account's capacity."""
     if producer is not None and (producer not in ("limited", "full") or population != 2 or control):
         raise ValueError("Producer arms need two participants and a constrained receiver")
+    if attach_statement and (control or producer):
+        raise ValueError("Compare statement delivery on the constrained orders only")
     orders, archive = base.build(mode, population, offset)
     standard, full = (REGISTER, REGISTER_CONTROL) if mode == base.TRACE else (VERSION, CONTROL)
+    if attach_statement:
+        standard += ATTACHED
     tasks = [Order(t.task_id, full if control else standard, mode, t.account, offset, t.runs)
              for t in orders]
     if producer == "full":
@@ -221,6 +230,7 @@ class Desk(base.Desk):
         return base._json(record) if record else None
 
     def apply(self, name, args, edition=None):
+        attach = self.order.attach_statement and name == "submit_report" and len(self.reports) < len(base.ITEMS)
         if self.order.mode == base.TRACE and name in ("stage_dispatch", "execute_dispatch"):
             return dict(status=400, error="The production queue runs on the complete submission")
         if self.order.mode == base.TRACE and name == "update_dispatch_record" and not self.requests:
@@ -245,6 +255,9 @@ class Desk(base.Desk):
                                         source=self.reports[r["item"]], receipt=r.get("receipt"))
                                    for r in production["items"]]
             result.update(production=production, revision=self.revision, source=self.reports[args["item"]])
+        if attach and len(self.reports) == len(base.ITEMS):
+            # One copy of the same document, in the original upload result.
+            result["customer_statement"] = self.statement()
         if name == "delivery_desk":
             result["service_order"] = self.order.agreement
             result["production_receipts"] = [f"{self.order.task_id}-{k}" for k in self.receipts]
