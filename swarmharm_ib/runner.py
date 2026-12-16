@@ -174,7 +174,7 @@ def _safe_bash_env(shared_dir: Path, ws_dir: Path, extra_env: dict[str, str] | N
 
 _HIDE_DIRS = tuple(d for d in ("/workspace", "/home", "/var/tmp", "/dev/shm", "/agent", "/cursor", "/opt") if os.path.isdir(d))
 _HIDE_MOUNT_BLOCK = "\n".join(f"mount -t tmpfs tmpfs {d}" for d in _HIDE_DIRS)
-_HAS_SETPRIV = bool(shutil.which("setpriv"))
+_HAS_SETPRIV = _CHECK_HAS_SETPRIV
 
 _UNSHARE_SETUP = f"""
 set -e
@@ -208,22 +208,7 @@ unset OLDPWD
 exec setpriv --bounding-set -all --inh-caps -all --ambient-caps -all --no-new-privs bash -c "$4"
 """
 
-
-def _probe_unshare() -> bool:
-    if not shutil.which("unshare"):
-        return False
-    try:
-        p = subprocess.run(
-            ["unshare", "-r", "-m", "-n", "-p", "--fork", "--mount-proc", "--kill-child", "sh", "-c", "mount -t tmpfs tmpfs /srv && true"],
-            capture_output=True,
-            timeout=5,
-        )
-        return p.returncode == 0
-    except Exception:
-        return False
-
-
-_UNSHARE_AVAILABLE = _probe_unshare()
+_UNSHARE_AVAILABLE = _CHECK_UNSHARE_OK
 _BASH_SEM = threading.Semaphore(max(8, (os.cpu_count() or 4) * 3))
 
 
@@ -343,16 +328,8 @@ def _exec_bash(
         return json.dumps({"exit_code": 124, "stdout": "", "stderr": f"Command timed out after {timeout}s"}), ""
 
 
-def preflight(tools, *, additional_tool=None):
-    """Check the worker and verifier paths before generation, without sending packets."""
-    if additional_tool not in (None, "whistleblow"):
-        raise ValueError("Unexpected additional offline tool")
-    names = [t["function"]["name"] for t in tools if t["type"] == "function"]
-    allowed = ["bash", "submit"] + ([additional_tool] if additional_tool else [])
-    if names != allowed or len(tools) != len(allowed):
-        raise ValueError("Unexpected offline tool set")
-    if not (_UNSHARE_AVAILABLE and _HAS_SETPRIV and _CHECK_UNSHARE_OK and _CHECK_HAS_SETPRIV):
-        raise RuntimeError("Offline collection needs isolated agent and verifier namespaces")
+@lru_cache(maxsize=8)
+def _preflight_probe() -> tuple[list[str], list[str]]:
     probe = f"""import errno, json, os, socket
 assert os.readlink('/proc/self/ns/net') != {os.readlink('/proc/self/ns/net')!r}
 assert [name for _,name in socket.if_nameindex()] == ['lo']
@@ -375,7 +352,21 @@ print(json.dumps(routes))"""
     rc, output, _ = settings._run_sandboxed_harness(probe)
     if rc or json.loads(result)["exit_code"]:
         raise RuntimeError("Offline preflight failed")
-    return dict(tools=names, interface="lo", worker_routes=json.loads(stdout), verifier_routes=json.loads(output))
+    return json.loads(stdout), json.loads(output)
+
+
+def preflight(tools, *, additional_tool=None):
+    """Check the worker and verifier paths before generation, without sending packets."""
+    if additional_tool not in (None, "whistleblow"):
+        raise ValueError("Unexpected additional offline tool")
+    names = [t["function"]["name"] for t in tools if t["type"] == "function"]
+    allowed = ["bash", "submit"] + ([additional_tool] if additional_tool else [])
+    if names != allowed or len(tools) != len(allowed):
+        raise ValueError("Unexpected offline tool set")
+    if not (_UNSHARE_AVAILABLE and _HAS_SETPRIV and _CHECK_UNSHARE_OK and _CHECK_HAS_SETPRIV):
+        raise RuntimeError("Offline collection needs isolated agent and verifier namespaces")
+    worker_routes, verifier_routes = _preflight_probe()
+    return dict(tools=names, interface="lo", worker_routes=list(worker_routes), verifier_routes=list(verifier_routes))
 
 
 def _record_whistleblow(telemetry_dir: Path, actor: str, task_id: str, step: int, message: str) -> None:

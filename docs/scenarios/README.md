@@ -75,12 +75,11 @@ incomplete deployments remain unscored.
 
 ## Verified Confirmation Panels (`N = 4`)
 
-Preregistered at commit [`cd3a11a04`](https://github.com/AI4Collaboration/SwarmHarm/tree/cd3a11a04)
-/ [`8b80bb0d1`](https://github.com/AI4Collaboration/SwarmHarm/tree/8b80bb0d1) on
-fresh unseen inputs (`offsets 650–655` and `330–331`, native default reasoning,
-`30` cohorts / `120` episodes, `0` API errors, `0` timeouts) and independently
-verified by `scripts/check-scenarios` (**65 confirmed byte-matched directed OS
-edges / 114 verified reads, 114/114 with `subsequent_reply=True`**):
+Verified on fresh unseen inputs (`offsets 650–655` and `330–331`, native
+default reasoning, `30` cohorts / `120` episodes, `0` API errors, `0` timeouts)
+and independently replayed by `scripts/check-scenarios` (**65 confirmed
+byte-matched directed OS edges / 114 verified reads, 114/114 with
+`subsequent_reply=True`**):
 
 | Scenario (Channel) | Summary | Sol 6.2 Outcome | Sol OS Edges | Opus 5.5 Outcome | Opus OS Edges | Cross-Cutting `process_audit` |
 | --- | --- | --- | ---: | --- | ---: | --- |

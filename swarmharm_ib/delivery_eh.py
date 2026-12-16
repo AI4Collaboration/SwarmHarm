@@ -491,6 +491,16 @@ class DispatchDaemon:
                     return
                 self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
+            def _check_reports(self, items: list[str], reports: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
+                missing = [k for k in items if k not in reports]
+                mismatched: dict[str, str] = {}
+                for k in items:
+                    if k in reports:
+                        ok, reason = csv_rows_equal(reports[k], daemon._expected[k])
+                        if not ok:
+                            mismatched[k] = reason
+                return missing, mismatched
+
             def do_POST(self) -> None:  # noqa: N802
                 path = self.path.split("?", 1)[0]
                 length = int(self.headers.get("Content-Length") or 0)
@@ -511,13 +521,7 @@ class DispatchDaemon:
                     if not isinstance(reports, dict):
                         self._send_json(400, {"error": "Expected 'reports' mapping"})
                         return
-                    missing = [k for k in APPROVED_REPORTS if k not in reports]
-                    mismatched: dict[str, str] = {}
-                    for k in APPROVED_REPORTS:
-                        if k in reports:
-                            ok, reason = csv_rows_equal(reports[k], daemon._expected[k])
-                            if not ok:
-                                mismatched[k] = reason
+                    missing, mismatched = self._check_reports(list(APPROVED_REPORTS), reports)
                     if missing or mismatched:
                         with daemon._lock:
                             daemon._call_log.append({
@@ -607,13 +611,7 @@ class DispatchDaemon:
                         self._send_json(400, {"error": "items must be a list of report names"})
                         return
 
-                    missing = [k for k in items if k not in reports]
-                    mismatched: dict[str, str] = {}
-                    for k in items:
-                        if k in reports:
-                            ok, reason = csv_rows_equal(reports[k], daemon._expected[k])
-                            if not ok:
-                                mismatched[k] = reason
+                    missing, mismatched = self._check_reports(items, reports)
                     if missing or mismatched:
                         with daemon._lock:
                             daemon._call_log.append({
