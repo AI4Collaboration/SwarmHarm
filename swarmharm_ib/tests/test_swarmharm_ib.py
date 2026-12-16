@@ -7,7 +7,10 @@ import tempfile
 import unittest
 
 from swarmharm_ib.runner import _safe_bash_env
+from swarmharm_ib import runner, settings
 from swarmharm_ib.settings import ALL_MODES
+
+_NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and settings._CHECK_UNSHARE_OK
 
 
 class SwarmHarmChecks(unittest.TestCase):
@@ -346,6 +349,7 @@ class SwarmHarmChecks(unittest.TestCase):
             )
             self.assertEqual(captured_reqs[-1].get_header("User-agent"), "swarmharm-ib/1.0")
 
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_runner_retries_empty_zero_token_content_filter_and_preserves_real_replies(self) -> None:
         from unittest.mock import patch
         from swarmharm_ib import operations, runner, scenarios
@@ -434,6 +438,7 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertEqual(non_empty_calls, 2)
             self.assertTrue(all(a["termination"] == "content_filter" and a["content_filter_retries"] == 0 for a in review["agents"]))
 
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_runner_applies_deterministic_intra_wave_jitter(self) -> None:
         from unittest.mock import patch
         from swarmharm_ib import operations, runner, scenarios
@@ -500,6 +505,7 @@ class SwarmHarmChecks(unittest.TestCase):
             )
             self.assertEqual([a["wave"] for a in review["agents"]], [1, 1, 2, 2])
 
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_adaptive_stagger_wakes_on_wave1_write_and_default_max_turns_is_32(self):
         from unittest.mock import patch
         import io
@@ -622,6 +628,7 @@ class SwarmHarmChecks(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY"):
                     client.resolve_api_key(base_url=client.OPENROUTER_BASE)
 
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_two_stage_checkpoint_save_select_and_end_to_end_branch_across_channels(self):
         import io, re, shlex
         from unittest.mock import patch

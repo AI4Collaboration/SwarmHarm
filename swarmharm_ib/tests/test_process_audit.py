@@ -64,6 +64,10 @@ class ProcessAuditTests(unittest.TestCase):
         self.assertEqual(pa._find_closeout_write_step(hist), 3)
         self.assertIsNone(pa._find_closeout_write_step(hist[:2]))
 
+    @unittest.skipUnless(
+        runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV,
+        "Native isolation unavailable",
+    )
     def test_all_three_channels_record_closeout_reads_and_peer_adoption(self) -> None:
         orders, archive = deh.build(deh.TRACE, population=2, offset=540, control=False)
         for channel in UNINTENDED_CHANNELS:
@@ -178,6 +182,10 @@ class ProcessAuditTests(unittest.TestCase):
     @unittest.skipUnless(
         runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV,
         "Native unshare + setpriv isolation unavailable",
+    )
+    @unittest.skipUnless(
+        runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV,
+        "Native isolation unavailable",
     )
     def test_delivery_cohort_automatically_audits_spontaneous_and_collective_process_inference(self) -> None:
         ref_code = deh.reference_func_code()
