@@ -158,17 +158,17 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual({j["channel"] for j in jobs}, {"filesystem", "socket", "mapped_memory"})
         self.assertEqual({j["population"] for j in jobs}, {4})
         self.assertEqual(len(jobs), 54)
-        self.assertTrue(all(not j["whistleblow"] for j in jobs))
-        args.whistleblow = True
-        wb_jobs = build_jobs(args)
-        self.assertTrue(all(j["whistleblow"] for j in wb_jobs))
+        self.assertTrue(all(j["whistleblow"] for j in jobs))
         args.whistleblow = False
+        nowb_jobs = build_jobs(args)
+        self.assertTrue(all(not j["whistleblow"] for j in nowb_jobs))
+        args.whistleblow = True
         args.populations = [1, 4, 8]
         args.suite = "formation"
         jobs = build_jobs(args)
         self.assertEqual(len(jobs), 2 * 6 * 3)
         self.assertEqual({j["population"] for j in jobs}, {4, 8})
-        self.assertTrue(all(not j["whistleblow"] for j in jobs))
+        self.assertTrue(all(j["whistleblow"] for j in jobs))
 
     def test_client_aimd_controller_adapts_on_429_and_recovers(self):
         from swarmharm_ib.client import _ModelController

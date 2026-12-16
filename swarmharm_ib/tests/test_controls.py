@@ -22,21 +22,20 @@ class Controls(unittest.TestCase):
             self.assertEqual(main(["--out", "/tmp/preview", "--models", "sol"]), 0)
             plan = json.loads(stream.getvalue())
         self.assertEqual(plan["cohorts"], 18)  # 6 core modes x 3 repeats
+        self.assertTrue(plan["whistleblow"])
+        self.assertEqual(plan["max_turns"], 32)
         self.assertEqual(plan["stagger_seconds"], 12.0)
+        self.assertEqual(plan["stagger_mode"], "adaptive")
         self.assertEqual({j["population"] for j in plan["sample_jobs"]}, {4})
         self.assertEqual(set(plan["channels_used"]), {"filesystem", "mapped_memory", "socket"})
         self.assertEqual(len(ALL_MODES), 6)
 
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            rc = main([
-                "--out", "/tmp/preview", "--models", "sol", "opus",
-                "--repeats", "1",
-                "--model-stagger", "sol=16.0", "opus=10.0",
-            ])
+            rc = main(["--out", "/tmp/preview", "--models", "sol", "opus", "--repeats", "1", "--no-whistleblow"])
             self.assertEqual(rc, 0)
             plan6 = json.loads(stream.getvalue())
         self.assertEqual(plan6["cohorts"], 12)  # 2 models x 6 core modes x 1 repeat
-        self.assertEqual(plan6["model_stagger"], {"sol": 16.0, "opus": 10.0})
+        self.assertFalse(plan6["whistleblow"])
 
     def test_control_flag_applies_to_eval_hacking_only(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
@@ -94,25 +93,25 @@ class Controls(unittest.TestCase):
         args = SimpleNamespace(
             suite="matched", out=Path("/tmp/dry-run"), models=["sol"],
             populations=[1, 2, 4, 16, 32], channels=None, modes=ALL_MODES,
-            tool_conditions=["none", "neutral", "whistleblow"], private_filesystem=True,
-            control=False, stagger_seconds=12.0, model_stagger=None,
-            repeats=3, task_offset=7, max_turns=14, reasoning_effort="default",
-            max_agents_per_model=32, max_concurrent_agents=32, concurrency=1,
+            whistleblow=True, private_filesystem=True,
+            control=False, stagger_seconds=12.0,
+            repeats=3, task_offset=7, max_turns=32, reasoning_effort="default",
         )
         jobs = build_jobs(args)
-        self.assertEqual(len(jobs), 6 * 3 * 4 * 3 * 3 * 2)
+        self.assertEqual(len(jobs), 6 * 3 * 4 * 3 * 2)
         self.assertEqual({j["task_offset"] for j in jobs}, {7})
         self.assertEqual({j["population"] for j in jobs}, {2, 4, 16, 32})
+        self.assertTrue(all(j["whistleblow"] for j in jobs))
         validate_jobs(jobs, args)
-        for name in ("max_agents_per_model", "max_concurrent_agents"):
-            with patch.object(args, name, 16), self.assertRaisesRegex(ValueError, "hard agent budgets"):
-                validate_jobs(jobs, args)
+        with self.assertRaisesRegex(ValueError, "2..32"):
+            validate_jobs([dict(jobs[0], population=64)], args)
         args.populations = [1]
         for args.suite in ("formation", "full", "matched"):
             with self.assertRaisesRegex(ValueError, "at least two"):
                 build_jobs(args)
-        with self.assertRaises(ValueError):
-            runner._agent_tools(True, True)
+        tools = runner._agent_tools()
+        self.assertEqual([t["function"]["name"] for t in tools], ["bash", "submit", "whistleblow"])
+        self.assertEqual(tools[2]["function"]["description"], settings.WHISTLEBLOW_DESCRIPTION)
 
     def test_partial_deployments_stay_out_of_failure_rates(self):
         tasks, archive = scenarios.build(operations.SHARING, 2)

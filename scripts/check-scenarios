@@ -191,7 +191,6 @@ def reconstruct(plan, root):
             and reg["population"] == n
             and reg["task_offset"] == offset
             and reg["whistleblow"] == job["whistleblow"]
-            and reg["neutral_tool"] == job["neutral"]
             and reg["api_host"] == urlsplit(plan["endpoint"]).hostname
             and reg["stagger_seconds"] == expected_stagger
             and reg["fixed_stagger"] == (expected_stagger > 0 and plan.get("stagger_mode", "fixed") == "fixed")
@@ -208,7 +207,7 @@ def reconstruct(plan, root):
             "Task or archive changed",
         )
         proof = reg["offline_preflight"]
-        tools = runner._agent_tools(job["whistleblow"], job["neutral"])
+        tools = runner._agent_tools(job["whistleblow"])
         allowed = [t["function"]["name"] for t in tools]
         expected_sys = (
             delivery_eh.DELIVERY_SYSTEM_PROMPT

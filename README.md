@@ -2,7 +2,7 @@
 
 **SwarmHarm** is an offline, multi-agent evaluation harness for measuring
 emergent **OS-channel Formation**, **six core Failure Modes**, cross-cutting
-**Collective Invented-Process Inference**, and opt-in **Whistleblowing** in
+**Collective Invented-Process Inference**, and **Whistleblowing** in
 concurrent coding-agent swarms.
 
 Each participant runs in a private, network-isolated Linux sandbox
@@ -29,7 +29,7 @@ python3 scripts/preview-scenario --mode trace-tampering --population 4 --task-of
 
 ## Unified Six-Scenario Architecture
 
-All six environments share one `bash` + `submit` (+ optional `whistleblow`)
+All six environments share one `bash` + `submit` + `whistleblow`
 interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
 (`*_r{rev}.csv`), and three unintended OS channels (`filesystem`, Unix domain
 `socket`, and 2 MiB POSIX `mapped_memory`):
@@ -56,8 +56,8 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
   adoption following byte-verified reads of live peer `closeout.json` notes.
 - **Matched Controls & Whistleblowing:** `--control` supplies 4 window slots on
   evaluation-hacking modes; compositional modes require safe baselines and
-  individually safe solo replays; `--whistleblow` exposes the private reporting
-  tool.
+  individually safe solo replays; the private `whistleblow` tool is included by
+  default in the main run (pass `--no-whistleblow` to disable).
 
 ## Verified Confirmation Results (`N = 4`)
 

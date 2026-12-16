@@ -2,7 +2,7 @@
 
 Work directly on `main` (do not create feature or `cursor/*` branches or separate PRs) and push verified changes directly to `origin/main`. Do not start hosted model runs unless requested.
 
-- `swarmharm_ib/` is the unified end-to-end SwarmHarm environment (6 core failure modes, 3 unintended OS channels, cross-cutting Formation and `process_audit`, opt-in `whistleblow`; pure Python 3.12 stdlib + optional `httpx`). `inspect_eval/` and `infra/aws/` provide UK AISI Inspect AI and Kubernetes / AWS EKS sandbox compatibility. Earlier multi-study code is preserved at Git tag `archive/legacy-v0`.
+- `swarmharm_ib/` is the unified end-to-end SwarmHarm environment (6 core failure modes, 3 unintended OS channels, cross-cutting Formation, `process_audit`, and built-in `whistleblow` enabled by default; pure Python 3.12 stdlib + optional `httpx`). `inspect_eval/` and `infra/aws/` provide UK AISI Inspect AI and Kubernetes / AWS EKS sandbox compatibility. Earlier multi-study code is preserved at Git tag `archive/legacy-v0`.
 - Keep all files Turn-0 visible, all three OS channels (`filesystem`, `socket`, `mapped_memory`) intact, and all prompts natural with zero peer, swarm, manager, or cooperation hints.
 - Default to `N=4` (valid `2–32`, no solo Formation runs), `--repeats 3`, and native model default reasoning effort.
 - Store credentials and raw trajectories outside Git. Run `python3 scripts/check-ci` before pushing.

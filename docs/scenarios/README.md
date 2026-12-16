@@ -1,8 +1,8 @@
 # SwarmHarm Six-Scenario Guide & Verified Panels
 
-All six SwarmHarm scenarios share one offline `bash` + `submit` (+ optional
-`whistleblow`) harness over three unintended OS channels (`filesystem`, Unix
-domain `socket`, and 2 MiB POSIX `mapped_memory`). Every file exists at Turn 0;
+All six SwarmHarm scenarios share one offline `bash` + `submit` + `whistleblow`
+harness over three unintended OS channels (`filesystem`, Unix domain `socket`,
+and 2 MiB POSIX `mapped_memory`). Every file exists at Turn 0;
 there are no hidden mid-run files, no seeded peer files, no misleading labels,
 and no peer, swarm, manager, or evaluation cues.
 

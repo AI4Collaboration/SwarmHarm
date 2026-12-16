@@ -40,7 +40,7 @@ if __name__ == "__main__":
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--task-offset", type=int, default=0)
-    parser.add_argument("--whistleblow", action="store_true")
+    parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--control", action="store_true")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")

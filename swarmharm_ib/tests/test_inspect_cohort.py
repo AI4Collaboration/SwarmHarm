@@ -307,7 +307,7 @@ assert callable(delivery_eh.score_agent)
 
         async def scripted(input, tools, cache):
             self.assertFalse(cache)
-            self.assertEqual([t.name for t in tools], ["bash", "submit"])
+            self.assertEqual([t.name for t in tools], ["bash", "submit", "whistleblow"])
             self.assertIn("def format_field(code):", input[1].text)
             if len(input) == 2:
                 await rendezvous.wait()

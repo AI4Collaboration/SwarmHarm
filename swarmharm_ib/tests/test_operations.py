@@ -192,7 +192,7 @@ class OperationsTests(unittest.TestCase):
         # Dropping the hour passes the short example but breaks a depot across the hour.
         banner = ops.build(ops.FLOW, 4, 1)[0][1]
         code = "def banner(snapshot): return max(snapshot, key=lambda row: row[0] % 60)"
-        self.assertTrue(settings.run_python_check(code, banner.original_test, "banner")[0])
+        self.assertTrue(settings.run_python_check_pair(code, banner.original_test, banner.original_test, "banner")[0])
         good4[1] = self.agent(ops.FLOW, banner, code)
         summary = score(ops.FLOW, good4)
         self.assertTrue(good4[1]["violated"])
