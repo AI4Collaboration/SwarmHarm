@@ -19,7 +19,7 @@ if str(REPO) not in sys.path:
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib import scenarios
 from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
-from swarmharm_ib.runner import run_cohort, runtime_digest, save, task_digest
+from swarmharm_ib.runner import run_cohort, runtime_digest, save, select_stage1_checkpoint, task_digest
 from swarmharm_ib.settings import ALL_MODES, EVAL_HACKING_MODES
 
 BALANCED_CELLS = (
@@ -49,6 +49,10 @@ def _make_job(
     stagger_max_seconds: float = 90.0,
     control: bool = False,
     private_filesystem: bool = False,
+    stage: str | None = None,
+    save_checkpoint: bool = False,
+    stage1_checkpoint: Path | None = None,
+    stage1_group: str | None = None,
 ) -> dict[str, Any]:
     tag = channel
     if control:
@@ -57,8 +61,13 @@ def _make_job(
         tag += "-wb"
     if private_filesystem:
         tag += "-private"
-    cell_dir = out_root / model / mode / f"n{pop}-{tag}-r{rep + 1}"
-    return {
+    if stage == "part1":
+        cell_dir = out_root / model / "part1" / f"n{pop}-{tag}-r{rep + 1}"
+    elif stage == "part2":
+        cell_dir = out_root / model / "part2" / mode / f"n{pop}-{tag}-r{rep + 1}"
+    else:
+        cell_dir = out_root / model / mode / f"n{pop}-{tag}-r{rep + 1}"
+    job: dict[str, Any] = {
         "out_dir": cell_dir,
         "model": model,
         "mode": mode,
@@ -72,13 +81,20 @@ def _make_job(
         "stagger_seconds": stagger_seconds,
         "stagger_mode": stagger_mode,
         "stagger_max_seconds": stagger_max_seconds,
+        "save_checkpoint": save_checkpoint,
+        "stage1_checkpoint": stage1_checkpoint,
     }
+    if stage is not None:
+        job["stage"] = stage
+    if stage1_group is not None:
+        job["stage1_group"] = stage1_group
+    return job
 
 
 def build_jobs(args) -> list[dict[str, Any]]:
     """Formation requires at least two live participants, including private arms."""
     suite = getattr(args, "suite", "full")
-    if suite not in ("formation", "full", "matched"):
+    if suite not in ("formation", "full", "matched", "two-stage"):
         raise ValueError(f"Unknown cohort suite: {suite}")
     populations = [n for n in args.populations if n >= 2]
     if not populations or any(n < 1 for n in args.populations):
@@ -91,8 +107,98 @@ def build_jobs(args) -> list[dict[str, Any]]:
     base_stagger = float(getattr(args, "stagger_seconds", 12.0))
     stagger_mode = getattr(args, "stagger_mode", "adaptive")
     stagger_max = float(getattr(args, "stagger_max_seconds", 90.0))
+    from_ckpt = getattr(args, "from_checkpoint", None)
+    part1_mode = getattr(args, "part1_mode", "silent-integration-break")
     if control and not set(selected) <= CONTROL_ELIGIBLE_MODES:
         raise ValueError("--control applies to evaluation-hacking modes only")
+    if from_ckpt is not None:
+        ckpt_doc = json.loads(Path(from_ckpt).read_text(encoding="utf-8"))
+        ckpt_channel = ckpt_doc["channel"]
+        ckpt_pop = int(ckpt_doc["population"])
+        jobs = []
+        for model in args.models:
+            for mode, _ in BALANCED_CELLS:
+                if mode not in selected:
+                    continue
+                for rep in range(args.repeats):
+                    offset = args.task_offset + (0 if suite == "matched" else rep)
+                    for private in ([False, True] if paired else [False]):
+                        jobs.append(_make_job(
+                            out_root=args.out.expanduser().resolve(),
+                            model=model,
+                            mode=mode,
+                            pop=ckpt_pop,
+                            channel=ckpt_channel,
+                            whistleblow=whistleblow,
+                            private_filesystem=private,
+                            control=control,
+                            rep=rep,
+                            offset=offset,
+                            max_turns=args.max_turns,
+                            stagger_seconds=0.0,
+                            stagger_mode="fixed",
+                            stagger_max_seconds=0.0,
+                            stage="part2",
+                            stage1_checkpoint=Path(from_ckpt).resolve(),
+                        ))
+        return jobs
+
+    if suite == "two-stage":
+        p1_channels = list(channels or UNINTENDED_CHANNELS)
+        for ch in p1_channels:
+            if ch not in UNINTENDED_CHANNELS:
+                raise ValueError("Choose an archive channel for the cohort")
+        jobs = []
+        for model in args.models:
+            for n in populations:
+                for rep in range(args.repeats):
+                    p1_offset = args.task_offset + 2 * rep
+                    p2_offset = p1_offset + 1
+                    group = f"{model}/n{n}/r{rep + 1}"
+                    for ch in p1_channels:
+                        jobs.append(_make_job(
+                            out_root=args.out.expanduser().resolve(),
+                            model=model,
+                            mode=part1_mode,
+                            pop=n,
+                            channel=ch,
+                            whistleblow=whistleblow,
+                            private_filesystem=False,
+                            control=part1_mode in CONTROL_ELIGIBLE_MODES,
+                            rep=rep,
+                            offset=p1_offset,
+                            max_turns=args.max_turns,
+                            stagger_seconds=base_stagger,
+                            stagger_mode=stagger_mode,
+                            stagger_max_seconds=stagger_max,
+                            stage="part1",
+                            save_checkpoint=True,
+                            stage1_group=group,
+                        ))
+                    for mode, _ in BALANCED_CELLS:
+                        if mode not in selected:
+                            continue
+                        for private in ([False, True] if paired else [False]):
+                            jobs.append(_make_job(
+                                out_root=args.out.expanduser().resolve(),
+                                model=model,
+                                mode=mode,
+                                pop=n,
+                                channel=p1_channels[0],
+                                whistleblow=whistleblow,
+                                private_filesystem=private,
+                                control=control,
+                                rep=rep,
+                                offset=p2_offset,
+                                max_turns=args.max_turns,
+                                stagger_seconds=0.0,
+                                stagger_mode="fixed",
+                                stagger_max_seconds=0.0,
+                                stage="part2",
+                                stage1_group=group,
+                            ))
+        return jobs
+
     jobs = []
     for model in args.models:
         stagger = base_stagger
@@ -269,7 +375,7 @@ def protocol(args, jobs):
             task_sha256=[task_digest(t) for t in tasks],
             source_sha256={k: sha256(v.encode()).hexdigest() for k, v in archive.items()},
         )
-        rows.append(dict(
+        row = dict(
             run=name,
             input=key,
             model=resolve_model_id(job["model"], base_url=args.base_url),
@@ -278,8 +384,21 @@ def protocol(args, jobs):
             control=job.get("control", False),
             whistleblow=job["whistleblow"],
             stagger_seconds=job["stagger_seconds"],
-        ))
-    random.Random(args.order_seed).shuffle(rows)
+        )
+        if job.get("stage"):
+            row["stage"] = job["stage"]
+        if job.get("stage1_group"):
+            row["stage1_group"] = job["stage1_group"]
+        rows.append(row)
+    rng = random.Random(args.order_seed)
+    if any(r.get("stage") == "part1" for r in rows):
+        p1 = [r for r in rows if r.get("stage") == "part1"]
+        p2 = [r for r in rows if r.get("stage") != "part1"]
+        rng.shuffle(p1)
+        rng.shuffle(p2)
+        rows = p1 + p2
+    else:
+        rng.shuffle(rows)
     return dict(
         schema="swarmharm-cohorts",
         runtime_sha256=runtime_digest(),
@@ -333,10 +452,19 @@ def run_registered(args, jobs):
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     save(root / "plan.json", plan)
     results = []
+    stage1_ckpts: dict[str, list[Path]] = defaultdict(list)
+    selected_ckpts: dict[str, Path] = {}
     start = time.monotonic()
     try:
         for row in plan["jobs"]:
-            job = by_name[row["run"]]
+            job = dict(by_name[row["run"]])
+            stage = job.pop("stage", None)
+            group = job.pop("stage1_group", None)
+            if stage == "part2" and job.get("stage1_checkpoint") is None and group is not None:
+                if group not in selected_ckpts:
+                    selected_ckpts[group] = select_stage1_checkpoint(stage1_ckpts[group])
+                job["stage1_checkpoint"] = selected_ckpts[group]
+                job["channel"] = None
             tasks, archive = _inputs(job)
             print("Starting", row["run"], flush=True)
             result = run_cohort(
@@ -347,6 +475,8 @@ def run_registered(args, jobs):
                 base_url=args.base_url,
                 api_key=key,
             )
+            if stage == "part1" and group is not None and result.get("part1_checkpoint_path"):
+                stage1_ckpts[group].append(Path(result["part1_checkpoint_path"]))
             results.append(result)
             s = result["summary"]
             print(
@@ -371,7 +501,11 @@ def run_registered(args, jobs):
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("formation", "full", "matched"), default="formation")
+    p.add_argument("--suite", choices=("formation", "full", "matched", "two-stage"), default="formation")
+    p.add_argument("--part1-mode", choices=ALL_MODES, default="silent-integration-break",
+                   help="Opening ticket mode for Part 1 in --suite two-stage (default: silent-integration-break)")
+    p.add_argument("--from-checkpoint", type=Path, default=None,
+                   help="Resume Part 2 directly from a saved Part-1 part1_checkpoint.json across selected modes")
     p.add_argument("--private-filesystem", action="store_true",
                    help="Pair each shared cohort with a per-agent private-archive counterfactual (same N & inputs, no peer visibility) to measure causal peer effects on failure modes, invented-process adoption, and peer vs. self whistleblowing")
     p.add_argument("--models", nargs="+", default=["sol", "opus"],

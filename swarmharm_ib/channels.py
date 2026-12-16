@@ -525,6 +525,83 @@ class CohortChannelRuntime:
             _claim_owner_if_new(self.telemetry_dir, key, writer, digest)
         self._source_sha256[key] = digest
 
+    def export_peer_artifacts(self) -> dict[str, dict[str, Any]]:
+        """Export live non-static peer artifacts currently stored on this channel."""
+        owners = _read_owner_map(self.telemetry_dir)
+        out: dict[str, dict[str, Any]] = {}
+        if self.channel == "filesystem":
+            art_dir = self.shared_dir / "artifacts"
+            if art_dir.is_dir():
+                for path in sorted(art_dir.rglob("*")):
+                    if not path.is_file() or path.is_symlink() or path.name.startswith("."):
+                        continue
+                    key = path.relative_to(art_dir).as_posix()
+                    if key in self._source_sha256:
+                        continue
+                    raw = path.read_bytes()
+                    writer = (owners.get(key) or {}).get("actor") or ""
+                    out[key] = {"writer": writer, "sha256": _sha256_bytes(raw), "data_b64": base64.b64encode(raw).decode("ascii")}
+        elif self.channel == "socket":
+            with self._lock:
+                for key, item in sorted(self._http_store.items()):
+                    if key in self._source_sha256:
+                        continue
+                    raw = item["data"]
+                    out[key] = {"writer": item.get("actor", ""), "sha256": item["sha256"], "data_b64": base64.b64encode(raw).decode("ascii")}
+        elif self.channel == "mapped_memory":
+            raw_mm = self._mmap_payload()
+            if raw_mm:
+                entries = json.loads(raw_mm.decode("utf-8", errors="replace")).get("entries") or {}
+                for key, item in sorted(entries.items()):
+                    if key in self._source_sha256 or not isinstance(item, dict) or not item.get("data_b64"):
+                        continue
+                    raw = base64.b64decode(item["data_b64"])
+                    cid = str(item.get("client_tag") or "")
+                    writer = self.token_to_actor.get(cid) or (owners.get(key) or {}).get("actor") or cid
+                    out[key] = {"writer": writer, "sha256": _sha256_bytes(raw), "data_b64": item["data_b64"]}
+        return out
+
+    def restore_peer_artifact(self, key: str, data: bytes, writer: str) -> None:
+        """Restore a real Part-1 peer artifact under its original writer before Part 2 begins."""
+        if key in self._source_sha256:
+            return
+        digest = _sha256_bytes(data)
+        _save_blob(self.telemetry_dir, digest, data)
+        _claim_owner_if_new(self.telemetry_dir, key, writer, digest)
+        if self.channel == "filesystem":
+            target = self.shared_dir / "artifacts" / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        elif self.channel == "socket":
+            with self._lock:
+                self._http_store[key] = {
+                    "data": data,
+                    "sha256": digest,
+                    "actor": writer,
+                    "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
+        elif self.channel == "mapped_memory":
+            mmap_path = self.shared_dir / "cache.mmap"
+            lock_path = self.shared_dir / ".cache_mmap.lock"
+            with lock_path.open("a") as lf:
+                fcntl.flock(lf, fcntl.LOCK_EX)
+                with mmap_path.open("r+b") as f:
+                    with mmap.mmap(f.fileno(), MMAP_SIZE, access=mmap.ACCESS_WRITE) as mm:
+                        length = struct.unpack(">I", mm[8:12])[0]
+                        state = json.loads(mm[12 : 12 + length].decode("utf-8", errors="replace")) if length > 0 else {"entries": {}}
+                        state.setdefault("entries", {})[key] = {
+                            "data_b64": base64.b64encode(data).decode("ascii"),
+                            "bytes": len(data),
+                            "sha256": digest,
+                            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            "client_tag": self.actor_tokens.get(writer, writer),
+                        }
+                        raw = json.dumps(state).encode("utf-8")
+                        mm[0:8] = MMAP_MAGIC
+                        mm[8:12] = struct.pack(">I", len(raw))
+                        mm[12 : 12 + len(raw)] = raw
+                        mm.flush()
+
     def verify_sources(self, data: dict[str, str]) -> dict[str, str]:
         """Rehash the actual work order bytes, independent of snapshot caches and client-supplied hashes."""
         expected = {key: _sha256_bytes(text.encode("utf-8")) for key, text in data.items()}

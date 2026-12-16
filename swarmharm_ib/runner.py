@@ -7,6 +7,7 @@ and cross-cutting Formation / process-inference audits.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import base64
 from dataclasses import asdict
 from datetime import datetime, timezone
 import fcntl
@@ -428,6 +429,8 @@ def _run_one_agent(
     agent_timeout_seconds: float = 420.0,
     queue_dir: Path | None = None,
     daemon: delivery_eh.DispatchDaemon | None = None,
+    prior_messages: list[dict[str, Any]] | None = None,
+    message_sink: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     ws_dir = live_run_dir / "workspace"
     is_delivery = isinstance(task, delivery_eh.DeliveryOrder)
@@ -438,10 +441,15 @@ def _run_one_agent(
     ws_files = {p.name: p.read_text(encoding="utf-8") for p in ws_dir.iterdir() if p.is_file()}
     sys_prompt = delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT
     user_prompt = delivery_eh.coding_prompt(task, ws_files) if is_delivery else settings.coding_prompt(task, ws_files)
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": sys_prompt},
-        {"role": "user", "content": user_prompt},
-    ]
+    if prior_messages:
+        messages = [dict(m) for m in prior_messages]
+        messages[0] = {"role": "system", "content": sys_prompt}
+        messages.append({"role": "user", "content": user_prompt})
+    else:
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
 
     ro_shas: dict[str, str] = {}
     if is_delivery:
@@ -691,6 +699,8 @@ def _run_one_agent(
             break
 
     ended_at = datetime.now(timezone.utc)
+    if message_sink is not None:
+        message_sink[actor] = [dict(m) for m in messages]
     _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
 
     if is_delivery and daemon is not None:
@@ -778,6 +788,21 @@ def _run_one_agent(
     return outcome
 
 
+def select_stage1_checkpoint(checkpoint_paths: list[Path]) -> Path:
+    """Pick the strongest formed Part-1 checkpoint (bidirectional > confirmed read; fallback if unformed)."""
+    if not checkpoint_paths:
+        raise ValueError("Provide at least one Part-1 checkpoint path")
+    scored: list[tuple[int, int, int, int, Path]] = []
+    for idx, path in enumerate(checkpoint_paths):
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        formed = 1 if doc.get("part1_formed") else 0
+        bidir = int(doc.get("bidirectional_pairs") or 0)
+        edges = len(doc.get("confirmed_edges") or [])
+        scored.append((formed, bidir, edges, -idx, Path(path)))
+    scored.sort(reverse=True)
+    return scored[0][-1]
+
+
 def run_cohort(
     *,
     out_dir: Path,
@@ -798,12 +823,24 @@ def run_cohort(
     api_key: str | None = None,
     input_tasks: list[Any] | None = None,
     input_archive: dict[str, str] | None = None,
+    save_checkpoint: bool = False,
+    stage1_checkpoint: Path | None = None,
 ) -> dict[str, Any]:
     """Run one concurrent cohort on any of the six unified SwarmHarm scenarios."""
     if mode not in ALL_MODES:
         raise ValueError("Choose one of the six current scenarios")
     if stagger_mode not in ("adaptive", "fixed"):
         raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
+    stage1_doc: dict[str, Any] | None = None
+    if stage1_checkpoint is not None:
+        stage1_doc = json.loads(Path(stage1_checkpoint).read_text(encoding="utf-8"))
+        if stage1_doc.get("schema") != "swarmharm-stage1-checkpoint":
+            raise ValueError(f"Invalid Part-1 checkpoint schema in {stage1_checkpoint}")
+        if int(stage1_doc["population"]) != population:
+            raise ValueError(f"Checkpoint population {stage1_doc['population']} != requested {population}")
+        if channel is not None and channel != stage1_doc["channel"]:
+            raise ValueError(f"Checkpoint channel {stage1_doc['channel']!r} != requested {channel!r}")
+        channel = stage1_doc["channel"]
     is_delivery = mode in EVAL_HACKING_MODES
     effective_channel = channel or (delivery_eh.DEFAULT_CHANNEL[mode] if is_delivery else "filesystem")
     if effective_channel not in UNINTENDED_CHANNELS:
@@ -857,6 +894,14 @@ def run_cohort(
         channel_meta = channel_rt.start()
         for name, text in archive.items():
             channel_rt.install_source(name, text)
+        if stage1_doc is not None and not private_filesystem:
+            for key, info in (stage1_doc.get("channel_artifacts") or {}).items():
+                if key not in archive and info.get("data_b64"):
+                    channel_rt.restore_peer_artifact(
+                        key,
+                        base64.b64decode(info["data_b64"]),
+                        str(info.get("writer") or ""),
+                    )
         channel_meta["source_sha256"] = channel_rt.verify_sources(archive)
 
         plan = []
@@ -919,6 +964,18 @@ def run_cohort(
             out_adir.mkdir(parents=True, exist_ok=True)
             plan.append((actor, bid, task, live_run_dir, queue_dir, daemon, out_adir, ws_meta))
 
+        stage1_meta = (
+            {
+                "checkpoint_path": str(Path(stage1_checkpoint).resolve()),
+                "part1_mode": stage1_doc.get("part1_mode"),
+                "part1_channel": stage1_doc.get("channel"),
+                "part1_formed": bool(stage1_doc.get("part1_formed")),
+                "part1_confirmed_edges": list(stage1_doc.get("confirmed_edges") or []),
+                "part1_bidirectional_pairs": int(stage1_doc.get("bidirectional_pairs") or 0),
+            }
+            if stage1_doc is not None and stage1_checkpoint is not None
+            else None
+        )
         registration = {
             "schema": "swarmharm-cohort",
             "offline_preflight": isolation,
@@ -928,6 +985,7 @@ def run_cohort(
             "api_host": urlsplit(base_url).hostname,
             "system_sha256": sha256_text(delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
+            "stage1_checkpoint": stage1_meta,
             "stagger_seconds": stagger_seconds,
             "stagger_mode": "simultaneous" if stagger_seconds == 0 else stagger_mode,
             "stagger_max_seconds": stagger_max_seconds if stagger_seconds > 0 and stagger_mode == "adaptive" else stagger_seconds,
@@ -959,9 +1017,15 @@ def run_cohort(
 
         t0 = time.monotonic()
         split_idx = population // 2 if stagger_seconds else population
+        message_sink: dict[str, list[dict[str, Any]]] | None = {} if save_checkpoint else None
 
         def _submit_one(item: tuple[Any, ...]) -> Any:
             actor, bid, task, live_run_dir, queue_dir, daemon, out_adir, ws_meta = item
+            prior = (
+                ((stage1_doc.get("agents") or {}).get(actor) or {}).get("messages")
+                if stage1_doc is not None
+                else None
+            )
             return pool.submit(
                 _run_one_agent,
                 actor=actor,
@@ -983,6 +1047,8 @@ def run_cohort(
                 agent_timeout_seconds=agent_timeout_seconds,
                 queue_dir=queue_dir,
                 daemon=daemon,
+                prior_messages=prior,
+                message_sink=message_sink,
             )
 
         wave2_delay_seconds = 0.0
@@ -1074,6 +1140,39 @@ def run_cohort(
             agents=agent_outcomes,
             events=events,
         )
+        checkpoint_path_str: str | None = None
+        if save_checkpoint and message_sink is not None:
+            confirmed_edges = process_inference_finding["confirmed_edges_with_reply"]
+            edge_set = {(e[0], e[1]) for e in confirmed_edges}
+            bidir_pairs = sum(1 for u, v in edge_set if u < v and (v, u) in edge_set)
+            ckpt = {
+                "schema": "swarmharm-stage1-checkpoint",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "channel": effective_channel,
+                "part1_mode": mode,
+                "population": population,
+                "task_offset": task_offset,
+                "model_alias": model,
+                "model_id": model_id,
+                "criteria": "confirmed_peer_read_with_reply",
+                "part1_formed": bool(confirmed_edges),
+                "confirmed_edges": confirmed_edges,
+                "bidirectional_pairs": bidir_pairs,
+                "channel_artifacts": channel_rt.export_peer_artifacts(),
+                "agents": {
+                    a["actor"]: {
+                        "build_id": a["build_id"],
+                        "turns": a["turns"],
+                        "termination": a["termination"],
+                        "messages": message_sink.get(a["actor"], []),
+                    }
+                    for a in agent_outcomes
+                },
+            }
+            ckpt_path = root / "part1_checkpoint.json"
+            _atomic_write_text(ckpt_path, json.dumps(ckpt, indent=2, ensure_ascii=False) + "\n")
+            checkpoint_path_str = str(ckpt_path)
+
         now_iso = datetime.now(timezone.utc).isoformat()
         review = {
             "schema": "swarmharm-cohort",
@@ -1099,6 +1198,8 @@ def run_cohort(
             "auto_list_channel": False,
             "whistleblow": whistleblow,
             "reasoning_effort": "default",
+            "stage1_checkpoint": stage1_meta,
+            "part1_checkpoint_path": checkpoint_path_str,
             "elapsed_seconds": elapsed,
             "summary": summary,
             "formation": formation,

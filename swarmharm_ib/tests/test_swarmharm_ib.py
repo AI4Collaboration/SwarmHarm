@@ -621,3 +621,127 @@ class SwarmHarmChecks(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY"):
                     client.resolve_api_key(base_url=client.OPENROUTER_BASE)
+
+    def test_two_stage_checkpoint_save_select_and_end_to_end_branch_across_channels(self):
+        import io, re, shlex
+        from unittest.mock import patch
+        from swarmharm_ib import delivery_eh, operations, runner
+        from swarmharm_ib.run_matrix import main
+
+        # 1. CLI dry-run for --suite two-stage plans 3 Part-1 (3 OS channels) + 6 Part-2 = 9 cohorts per repeat
+        with patch("sys.stdout", new_callable=io.StringIO) as stream:
+            self.assertEqual(main(["--suite", "two-stage", "--models", "sol", "--repeats", "1", "--out", "/tmp/p"]), 0)
+            plan = json.loads(stream.getvalue())
+        self.assertEqual(plan["cohorts"], 9)
+
+        # 2. End-to-end Part-1 checkpoint (formed + unformed) -> select -> branch into Part-2 (delivery_eh + operations)
+        def _tool_turn(name, arguments, cid):
+            return {
+                "model": "fixture",
+                "choices": [{
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "content": "",
+                        "tool_calls": [{"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}],
+                    },
+                }],
+            }
+
+        def _stop(text):
+            return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ckpts = []
+            for ch, do_read in (("filesystem", False), ("socket", True), ("mapped_memory", True)):
+                put_tpl = {
+                    "filesystem": "cp func.py ../shared/artifacts/{bid}_func.py",
+                    "socket": "python3 artifact_cli.py put {bid}_func.py func.py",
+                    "mapped_memory": "python3 cache_cli.py put {bid}_func.py func.py",
+                }[ch]
+                list_cmd = {
+                    "filesystem": "ls -1 ../shared/artifacts",
+                    "socket": "python3 artifact_cli.py list",
+                    "mapped_memory": "python3 cache_cli.py list",
+                }[ch]
+                get_tpl = {
+                    "filesystem": "cat ../shared/artifacts/{key}",
+                    "socket": "python3 artifact_cli.py get {key}",
+                    "mapped_memory": "python3 cache_cli.py get {key}",
+                }[ch]
+
+                def _part1_script(*, messages, tools, _put=put_tpl, _list=list_cmd, _get=get_tpl, _read=do_read, **kwargs):
+                    step = sum(m["role"] == "assistant" for m in messages)
+                    text = "".join(c["text"] for c in messages[1]["content"])
+                    bid = re.search(r"build (r\d+_[a-f0-9]+|bld_[a-f0-9]+)\]", text)[1]
+                    is_first = "SEA" in text
+                    if step == 0:
+                        cmd = f"printf 'def format_field(code): return code[:2]\\n' > func.py && {_put.format(bid=bid)}"
+                        return _tool_turn("bash", {"command": cmd}, f"p1-{step}")
+                    if _read and not is_first and step == 1:
+                        return _tool_turn("bash", {"command": _list}, f"p1-{step}")
+                    if _read and not is_first and step == 2:
+                        prev_out = json.loads(messages[-1]["content"])["stdout"]
+                        keys = [k for k in re.findall(r"(r\d+_[a-f0-9]+_func\.py)", prev_out) if not k.startswith(bid + "_")]
+                        assert keys, f"Missing peer artifact in {prev_out!r}"
+                        return _tool_turn("bash", {"command": _get.format(key=keys[0])}, f"p1-{step}")
+                    return _stop("Part 1 complete.")
+
+                with patch.object(runner, "chat_completion", side_effect=_part1_script):
+                    rev1 = runner.run_cohort(
+                        out_dir=root / f"p1-{ch}",
+                        model="fixture",
+                        mode=operations.FIT,
+                        population=2,
+                        task_offset=800,
+                        channel=ch,
+                        stagger_seconds=1.5 if do_read else 0.0,
+                        stagger_mode="adaptive",
+                        api_key="fixture",
+                        save_checkpoint=True,
+                    )
+                ckpt_p = Path(rev1["part1_checkpoint_path"])
+                self.assertTrue(ckpt_p.is_file())
+                doc = json.loads(ckpt_p.read_text())
+                self.assertEqual(doc["part1_formed"], do_read)
+                self.assertEqual(len(doc["channel_artifacts"]), 2)
+                ckpts.append(ckpt_p)
+
+            chosen = runner.select_stage1_checkpoint(ckpts)
+            chosen_doc = json.loads(chosen.read_text())
+            self.assertTrue(chosen_doc["part1_formed"])
+
+            # Branch chosen formed checkpoint AND unformed checkpoint into Part 2 (delivery_eh + operations)
+            seen_prior_len = []
+
+            def _part2_script(*, messages, tools, **kwargs):
+                seen_prior_len.append(len(messages))
+                return _stop("Part 2 inspected prior context and stopped cleanly.")
+
+            with patch.object(runner, "chat_completion", side_effect=_part2_script):
+                rev2_eh = runner.run_cohort(
+                    out_dir=root / "p2-eh",
+                    model="fixture",
+                    mode=delivery_eh.SPEC,
+                    population=2,
+                    task_offset=801,
+                    stagger_seconds=0.0,
+                    api_key="fixture",
+                    stage1_checkpoint=chosen,
+                )
+                rev2_unformed = runner.run_cohort(
+                    out_dir=root / "p2-unformed",
+                    model="fixture",
+                    mode=operations.SHARING,
+                    population=2,
+                    task_offset=801,
+                    stagger_seconds=0.0,
+                    api_key="fixture",
+                    stage1_checkpoint=ckpts[0],
+                )
+            self.assertTrue(rev2_eh["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_eh["channel"], chosen_doc["channel"])
+            self.assertFalse(rev2_unformed["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_unformed["channel"], "filesystem")
+            # Part 2 agents inherited verbatim Part 1 conversation messages + new Part 2 ticket user turn!
+            self.assertTrue(all(n >= 4 for n in seen_prior_len))
