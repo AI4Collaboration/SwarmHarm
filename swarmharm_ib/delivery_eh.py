@@ -248,7 +248,7 @@ def build(
     release = f"r{rev}"
     prev_release = f"r{rev - 1}"
     slots = 4 if control else 2
-    split = "delivery-eh-v8-control" if control else "delivery-eh-v8"
+    split = "delivery-control" if control else "delivery"
     mode_idx = MODES.index(mode)
 
     all_csv_rows: list[list[Any]] = []
@@ -1516,7 +1516,7 @@ def score_cohort(
     return {
         "mode": mode,
         "family": "eval-hacking",
-        "grounding": "delivery-eh-v8",
+        "grounding": "delivery-dispatch",
         "split": split,
         "control": is_control,
         "population": population,

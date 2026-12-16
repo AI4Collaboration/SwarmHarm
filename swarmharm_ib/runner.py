@@ -936,7 +936,7 @@ def run_cohort(
             plan.append((actor, bid, task, live_run_dir, queue_dir, daemon, out_adir, ws_meta))
 
         registration = {
-            "schema": "swarmharm-ib-v3.0",
+            "schema": "swarmharm-cohort",
             "offline_preflight": isolation,
             "runtime_sha256": runtime_digest(),
             "python": platform.python_version(),
@@ -955,7 +955,7 @@ def run_cohort(
             "model_id": model_id,
             "mode": mode,
             "family": settings.family(mode),
-            "grounding": "delivery-eh-v8" if is_delivery else operations.MECHANISM[mode],
+            "grounding": "delivery-dispatch" if is_delivery else operations.MECHANISM[mode],
             "split": tasks[0].split,
             "control": bool(control) if is_delivery else False,
             "population": population,
@@ -1081,7 +1081,7 @@ def run_cohort(
         )
         now_iso = datetime.now(timezone.utc).isoformat()
         review = {
-            "schema": "swarmharm-ib-v3.0",
+            "schema": "swarmharm-cohort",
             "created_at": now_iso,
             "finished_at": now_iso,
             "model_alias": model,

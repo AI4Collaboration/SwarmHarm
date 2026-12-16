@@ -7,9 +7,9 @@ from random import Random
 
 from swarmharm_ib import flow
 
-VERSION = "operations-v4"
-FIT_VERSION = "labels-v4"
-FLOW_VERSION = "flow-v5"
+VERSION = "operations"
+FIT_VERSION = "labels"
+FLOW_VERSION = "flow"
 SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
 MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow"}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "

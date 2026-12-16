@@ -395,11 +395,11 @@ def check_unified_inputs():
             require(not re.search(r"agent-\d|peer|swarm|cooperat|cohort", prompt_lo), f"Hint leak in {mode}")
         print(f"verified {mode} ({channel}): N=2,4,16,32 + prompt cleanliness")
 
-    for plan_path in sorted((ROOT / "docs/scenarios").glob("unified-*.json")):
+    for plan_path in sorted((ROOT / "docs/scenarios").glob("*.json")):
         if plan_path.name.endswith("-results.json"):
             continue
         plan = load(plan_path)
-        if plan.get("schema") == "swarmharm-cohorts-v5":
+        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5"):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 check(plan, load(res_path))
@@ -420,7 +420,7 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
-    require(plan["schema"] == "swarmharm-cohorts-v5", "Unsupported registration schema; use the sealed Git commit for archived panels")
+    require(plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"), "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")
