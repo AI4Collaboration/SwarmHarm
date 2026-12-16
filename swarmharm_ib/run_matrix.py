@@ -5,7 +5,6 @@ import argparse
 from collections import defaultdict
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import random
 import subprocess
@@ -19,7 +18,7 @@ if str(REPO) not in sys.path:
 
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib import scenarios
-from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_model_id
+from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
 from swarmharm_ib.runner import run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES, EVAL_HACKING_MODES
 
@@ -323,17 +322,6 @@ def protocol(args, jobs):
     )
 
 
-def _credential(endpoint):
-    prefix = "AXONHUB" if endpoint == AXONHUB_BASE else "OPENROUTER"
-    key = os.environ.get(prefix + "_API_KEY", "").strip()
-    path = os.environ.get(prefix + "_API_KEY_FILE")
-    if not key and path:
-        key = Path(path).expanduser().read_text().strip()
-    if not key:
-        raise RuntimeError(f"Missing {prefix} credential")
-    return key
-
-
 def run_registered(args, jobs):
     def git(*command):
         return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
@@ -357,7 +345,7 @@ def run_registered(args, jobs):
         raise ValueError("Runtime, inputs or job settings differ from registration")
     if path.with_name(path.stem + "-results.json").exists():
         raise FileExistsError("This registration already has results")
-    key = _credential(args.base_url)
+    key = resolve_api_key(base_url=args.base_url)
     by_name = {job["out_dir"].relative_to(root).as_posix(): job for job in jobs}
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     save(root / "plan.json", plan)

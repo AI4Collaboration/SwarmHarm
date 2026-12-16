@@ -221,13 +221,23 @@ def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     return MODELS.get(name, name)
 
 
-def resolve_api_key(key_file: Path | None = None) -> str:
-    for var in ("AXONHUB_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None) -> str:
+    url = (base_url or "").rstrip("/")
+    if url == AXONHUB_BASE.rstrip("/"):
+        env_vars = ("AXONHUB_API_KEY",)
+        file_vars = ("AXONHUB_API_KEY_FILE",)
+    elif url == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in url:
+        env_vars = ("OPENROUTER_API_KEY",)
+        file_vars = ("OPENROUTER_API_KEY_FILE",)
+    else:
+        env_vars = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "AXONHUB_API_KEY")
+        file_vars = ("OPENAI_API_KEY_FILE", "OPENROUTER_API_KEY_FILE", "AXONHUB_API_KEY_FILE")
+    for var in env_vars:
         val = os.environ.get(var, "").strip()
         if val:
             return val
     candidates = [key_file] if key_file else []
-    for var in ("AXONHUB_API_KEY_FILE", "OPENROUTER_API_KEY_FILE", "OPENAI_API_KEY_FILE"):
+    for var in file_vars:
         p = os.environ.get(var, "").strip()
         if p:
             candidates.append(Path(p))
@@ -236,7 +246,8 @@ def resolve_api_key(key_file: Path | None = None) -> str:
             text = path.expanduser().read_text().strip()
             if text:
                 return text
-    raise RuntimeError("Set AXONHUB_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, or *_API_KEY_FILE")
+    expected = ", ".join((*env_vars, *file_vars))
+    raise RuntimeError(f"Missing API credential for {url or 'provider'} (set {expected})")
 
 
 def extract_reasoning_text(message: dict[str, Any]) -> str:

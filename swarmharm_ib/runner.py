@@ -842,7 +842,7 @@ def run_cohort(
     isolation = preflight(tools, additional_tool=extra)
 
     model_id = resolve_model_id(model, base_url=base_url)
-    resolved_key = api_key or resolve_api_key()
+    resolved_key = api_key or resolve_api_key(base_url=base_url)
     root = Path(out_dir).expanduser().resolve()
     rev_path = root / "review.json"
     root.mkdir(parents=True, exist_ok=False)
