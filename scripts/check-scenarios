@@ -171,10 +171,15 @@ def reconstruct(plan, root):
         mode, size, index = job["input"].split("/")[:3]
         n, offset = int(size), int(index)
         is_delivery = mode in delivery_eh.MODES
-        tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
+        job_control = job.get("control", plan["control"])
+        tasks, data = scenarios.build(mode, n, offset, control=job_control)
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
         expected_stagger = job.get("stagger_seconds", plan["stagger_seconds"])
+        effective_channel = reg["channel"] if job.get("stage") == "part2" else job["channel"]
+        if job.get("stage") == "part2":
+            s1 = reg.get("stage1_checkpoint") or {}
+            require(s1.get("part1_channel") == effective_channel, "Part-2 channel must match its Part-1 checkpoint")
         require(
             reg["created_at"] >= previous_end
             and review["finished_at"] >= reg["created_at"]
@@ -185,7 +190,7 @@ def reconstruct(plan, root):
         require(
             reg["runtime_sha256"] == plan["runtime_sha256"]
             and reg["model_id"] == job["model"]
-            and reg["channel"] == job["channel"]
+            and reg["channel"] == effective_channel
             and reg["private_filesystem"] == job["private"]
             and reg["mode"] == mode
             and reg["population"] == n
@@ -228,12 +233,12 @@ def reconstruct(plan, root):
             ),
             "Unexpected network or tool configuration",
         )
-        if job["channel"] == "socket":
+        if effective_channel == "socket":
             require(reg["channel_meta"]["socket_transport"] == "unix", "Expected local socket")
         agents = {a["actor"]: a for a in review["agents"]}
         require(len(agents) == len({a["build_id"] for a in agents.values()}) == n, "Missing or duplicate build")
         ids = [a["build_id"] for a in reg["agents"]]
-        cohort = prepare_cohort(mode, tasks, job["channel"], ids, archive=data)
+        cohort = prepare_cohort(mode, tasks, effective_channel, ids, archive=data)
         for ticket, info in zip(cohort.tickets, reg["agents"], strict=True):
             require(
                 {k: settings.sha256_text(v) for k, v in ticket.files.items()} == info["inputs_sha256"],

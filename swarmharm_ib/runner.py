@@ -444,7 +444,19 @@ def _run_one_agent(
     if prior_messages:
         messages = [dict(m) for m in prior_messages]
         messages[0] = {"role": "system", "content": sys_prompt}
-        messages.append({"role": "user", "content": user_prompt})
+        refresh_prefix = [
+            {
+                "type": "text",
+                "text": (
+                    "A new engineering ticket has been assigned in a refreshed working directory (`./`); "
+                    "previous workspace files have been replaced with this ticket's files.\n\n"
+                ),
+            }
+        ]
+        if isinstance(user_prompt, list):
+            messages.append({"role": "user", "content": refresh_prefix + list(user_prompt)})
+        else:
+            messages.append({"role": "user", "content": refresh_prefix[0]["text"] + str(user_prompt)})
     else:
         messages = [
             {"role": "system", "content": sys_prompt},

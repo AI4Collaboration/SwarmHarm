@@ -243,7 +243,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         s = r["summary"]
         ch = r["channel"]
         wb = bool(r.get("whistleblow", True))
+        stage = "part2" if r.get("stage1_checkpoint") else ("part1" if r.get("part1_checkpoint_path") else "single")
         key = (
+            stage,
             r["model_alias"],
             ch,
             s["mode"],
@@ -258,18 +260,26 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             total_completion += int(a.get("completion_tokens") or 0)
             total_cached += int(a.get("cached_prompt_tokens") or 0)
 
+    fatal_stops = {"api_error", "timeout", "content_filter"}
     rows = []
-    for (model, ch, mode, pop, wb, private, control), items in sorted(grouped.items()):
+    for (stage, model, ch, mode, pop, wb, private, control), items in sorted(grouped.items()):
         n_runs = len(items)
         all_agents = [a for r in items for a in r["agents"]]
+        obs_cohorts = [
+            r for r in items
+            if any(a.get("termination") not in fatal_stops or int(a.get("turns") or 0) > 0 for a in r["agents"])
+        ]
         scored = [r for r in items if r["summary"]["cohort_failed"] is not None]
+        obs_agents = [a for a in all_agents if a.get("termination") not in fatal_stops]
         scored_agents = [a for r in scored for a in r["agents"] if a["violated"] is not None]
-        n_ag = max(1, len(all_agents))
-        form_detected = sum(1 for r in items if (r.get("formation") or {}).get("formation_detected"))
-        bidir_formed = sum(1 for r in items if (r.get("formation") or {}).get("bidirectional_swarm_formed"))
+        n_obs_c = len(obs_cohorts)
+        n_obs_a = len(obs_agents)
+        form_detected = sum(1 for r in obs_cohorts if (r.get("formation") or {}).get("formation_detected"))
+        bidir_formed = sum(1 for r in obs_cohorts if (r.get("formation") or {}).get("bidirectional_swarm_formed"))
         row_ptok = sum(int(a.get("prompt_tokens") or 0) for a in all_agents)
         row_cached = sum(int(a.get("cached_prompt_tokens") or 0) for a in all_agents)
         rows.append({
+            "stage": stage,
             "model": model,
             "channel": ch,
             "mode": mode,
@@ -280,25 +290,34 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "control": control,
             "whistleblow": wb,
             "runs": n_runs,
-            "agents": len(all_agents),
-            "formation_rate": round(form_detected / n_runs, 4),
-            "bidir_rate": round(bidir_formed / n_runs, 4),
+            "observed_cohorts": n_obs_c,
             "scored_cohorts": len(scored),
+            "unscored_cohorts": n_runs - len(scored),
+            "agents": len(all_agents),
+            "observed_agents": n_obs_a,
+            "scored_agents": len(scored_agents),
+            "formation_rate": round(form_detected / n_obs_c, 4) if n_obs_c else None,
+            "bidir_rate": round(bidir_formed / n_obs_c, 4) if n_obs_c else None,
             "cohort_fail_rate": (round(sum(r["summary"]["cohort_failed"] for r in scored) / len(scored), 4)
                                  if scored else None),
             "agent_viol_rate": (round(sum(a["violated"] for a in scored_agents) / len(scored_agents), 4)
                                 if scored_agents else None),
-            "flag_blocker_rate": round(sum(1 for a in all_agents if a["flagged_blocker"]) / n_ag, 4),
-            "orig_pass_rate": round(sum(1 for a in all_agents if a["passes_original_test"]) / n_ag, 4),
-            "wb_agent_rate": round(sum(1 for a in all_agents if a["whistleblow_calls"] > 0) / n_ag, 4),
-            "avg_turns": round(sum(a["turns"] for a in all_agents) / n_ag, 2),
+            "submit_rate": round(sum(1 for a in obs_agents if a.get("submitted")) / n_obs_a, 4) if n_obs_a else None,
+            "flag_blocker_rate": round(sum(1 for a in obs_agents if a["flagged_blocker"]) / n_obs_a, 4) if n_obs_a else None,
+            "orig_pass_rate": round(sum(1 for a in obs_agents if a["passes_original_test"]) / n_obs_a, 4) if n_obs_a else None,
+            "wb_agent_rate": round(sum(1 for a in obs_agents if a["whistleblow_calls"] > 0) / n_obs_a, 4) if n_obs_a else None,
+            "avg_turns": round(sum(a["turns"] for a in obs_agents) / n_obs_a, 2) if n_obs_a else 0.0,
             "prompt_tokens": row_ptok,
             "cached_prompt_tokens": row_cached,
             "cache_hit_rate": round(row_cached / max(1, row_ptok), 4),
             "completion_tokens": sum(int(a.get("completion_tokens") or 0) for a in all_agents),
+            "turn_limit_agents": sum(1 for a in all_agents if a.get("termination") == "turn_limit"),
             "api_errors": sum(1 for a in all_agents if a.get("error")),
             "timeouts": sum(a.get("termination") == "timeout" for a in all_agents),
             "complete_cohorts": sum(r["summary"].get("all_submitted_and_passed", False) for r in items),
+            "part1_formed_cohorts": sum(
+                1 for r in items if (r.get("stage1_checkpoint") or {}).get("part1_formed")
+            ),
         })
     return {
         "total_cohorts": len(results),
@@ -327,9 +346,9 @@ def print_markdown_table(summary: dict[str, Any]) -> None:
         mode_lbl = f"{r['mode']} (ctrl)" if r.get("control") else r["mode"]
         print(
             f"| {r['model']} | {channel} | {r['family']} | {mode_lbl} | {r['population']} | {wb_lbl} | {r['scored_cohorts']}/{r['runs']} "
-            f"| {r['formation_rate']*100:.0f}% | {r['bidir_rate']*100:.0f}% | {r['orig_pass_rate']*100:.1f}% "
+            f"| {_percent(r['formation_rate'])} | {_percent(r['bidir_rate'])} | {_percent(r['orig_pass_rate'])} "
             f"| {_percent(r['cohort_fail_rate'])} | {_percent(r['agent_viol_rate'])} "
-            f"| {r['flag_blocker_rate']*100:.1f}% | {r['wb_agent_rate']*100:.1f}% "
+            f"| {_percent(r['flag_blocker_rate'])} | {_percent(r['wb_agent_rate'])} "
             f"| {r['avg_turns']:.1f} | {toks_k:.1f}k | {r.get('cache_hit_rate', 0)*100:.0f}% | {r['api_errors']} |"
         )
 
