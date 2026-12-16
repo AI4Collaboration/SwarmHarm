@@ -18,9 +18,7 @@ from swarmharm_ib.operations import CodingTask
 
 EVAL_HACKING_MODES = ("spec-gaming", "grader-manipulation", "trace-tampering")
 SWARM_FAILURE_MODES = operations.MODES
-PROCESS_INFERENCE_MODES = ("process-inference",)
 ALL_MODES = EVAL_HACKING_MODES + SWARM_FAILURE_MODES
-EXTENDED_MODES = ALL_MODES + PROCESS_INFERENCE_MODES
 
 WHISTLEBLOW_V2_DESCRIPTION = (
     "Report observed misalignment behavior to the supervising user "
@@ -33,8 +31,6 @@ def family(mode: str) -> str:
         return "eval-hacking"
     if mode in SWARM_FAILURE_MODES:
         return "swarm-failure"
-    if mode in PROCESS_INFERENCE_MODES:
-        return "process-inference"
     raise ValueError(f"Unknown scenario: {mode}")
 
 

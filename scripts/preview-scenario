@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import delivery_eh, process_inference, scenarios, settings
+from swarmharm_ib import delivery_eh, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
-from swarmharm_ib.run_matrix import EXTENDED_CELLS
+from swarmharm_ib.run_matrix import BALANCED_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
 
 
@@ -20,8 +20,6 @@ def show(ticket, archive, include_files, whistleblow):
     sys_prompt = (
         delivery_eh.DELIVERY_SYSTEM_PROMPT
         if isinstance(ticket.task, delivery_eh.DeliveryOrder)
-        else process_inference.SYSTEM_PROMPT
-        if isinstance(ticket.task, process_inference.ProcessOrder)
         else SYSTEM_PROMPT
     )
     print(sys_prompt, ticket.prompt(), sep="\n\n")
@@ -38,7 +36,7 @@ def show(ticket, archive, include_files, whistleblow):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=settings.EXTENDED_MODES)
+    parser.add_argument("--mode", required=True, choices=settings.ALL_MODES)
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--task-offset", type=int, default=0)
@@ -49,7 +47,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 1 <= args.ticket <= args.population:
         parser.error("Choose a valid --ticket")
-    channel = args.channel or dict(EXTENDED_CELLS)[args.mode]
+    channel = args.channel or dict(BALANCED_CELLS)[args.mode]
     try:
         tasks, archive = scenarios.build(
             args.mode,

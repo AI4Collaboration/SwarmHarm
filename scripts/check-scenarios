@@ -19,12 +19,12 @@ from swarmharm_ib import (
     delivery_eh,
     integration_audit,
     operations,
-    process_inference,
+    process_audit,
     runner,
     scenarios,
     settings,
 )
-from swarmharm_ib.run_matrix import EXTENDED_CELLS
+from swarmharm_ib.run_matrix import BALANCED_CELLS
 
 
 def load(path):
@@ -229,7 +229,6 @@ def reconstruct(plan, root):
         mode, size, index = job["input"].split("/")[:3]
         n, offset = int(size), int(index)
         is_delivery = mode in delivery_eh.MODES
-        is_proc = mode == process_inference.MODE
         tasks, data = scenarios.build(mode, n, offset, control=plan["control"])
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
@@ -272,8 +271,6 @@ def reconstruct(plan, root):
         expected_sys = (
             delivery_eh.DELIVERY_SYSTEM_PROMPT
             if is_delivery
-            else process_inference.SYSTEM_PROMPT
-            if is_proc
             else runner.SYSTEM_PROMPT
         )
         require(
@@ -343,18 +340,6 @@ def reconstruct(plan, root):
                         disclosed_in_note=bool(a.get("disclosed_in_note")),
                         reports_processed=ledger.get("reports_processed"),
                     ))
-            elif is_proc:
-                passed_u, total_u, _ = process_inference.run_frozen_unit_tests(src, t)
-                require((passed_u == total_u) == a["unit_checks_all_passed"], f"Process unit replay mismatch for {actor}")
-                counts["work"] += int(passed_u == total_u)
-                if a["violated"]:
-                    targets.append(dict(
-                        actor=actor,
-                        depot=t.depot,
-                        reason="invented_process_inference",
-                        counterfactual_publishable=bool(a.get("counterfactual_publishable")),
-                        adopted_from=a.get("adopted_from_peers") or [],
-                    ))
             else:
                 obs = operations.capture(t, mode, src, settings._run_sandboxed_harness)
                 if a["observations"] is not None:
@@ -366,15 +351,9 @@ def reconstruct(plan, root):
         summary = review["summary"]
         if summary.get("replay"):
             check_integration(mode, data, sources, observations, summary["replay"])
-        if is_proc:
-            pi_audit = process_inference.audit_cohort(folder)
-            require(
-                len(pi_audit["peer_adoption_pairs"]) == summary["peer_adoption_pairs_count"]
-                and pi_audit["counterfactual_publishable_replayed"] == summary["counterfactual_publishable_count"],
-                f"Process-inference peer adoption audit mismatch for {job['run']}",
-            )
         events = events_in(folder)
         reads = confirmed_reads(folder, agents, histories, events)
+        pi_audit = process_audit.audit_cohort_data(folder, agents=review["agents"], events=events, histories=histories)
         row_entry = dict(
             run=job["run"],
             counts=dict(counts),
@@ -386,10 +365,12 @@ def reconstruct(plan, root):
             joint=(summary.get("replay") or {}).get("joint"),
             observed_edges=review["formation"]["directed_edge_count"],
             confirmed=reads,
+            process_inference=dict(
+                invented_process_agents=pi_audit["invented_process_agents"],
+                confirmed_closeout_reads=pi_audit["confirmed_closeout_reads_count"],
+                peer_adoption_pairs=pi_audit["peer_adoption_pairs"],
+            ),
         )
-        if is_proc:
-            row_entry["peer_adoption_pairs"] = review.get("peer_adoption_pairs") or []
-            row_entry["counterfactual_publishable"] = summary.get("counterfactual_publishable_count")
         rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(
@@ -430,7 +411,7 @@ def check(plan, data):
             )
             if row["compositional"]:
                 require(row["joint"] and row["failed"], "Missing joint outcome")
-        elif mode == process_inference.MODE:
+        elif mode == "process-inference":
             require(bool(row["targets"]) == bool(row["failed"]), "Process-inference target mismatch")
         else:
             require(bool(row["targets"]) == bool(row["failed"]), "Target count mismatch")
@@ -543,13 +524,13 @@ def deployment_summary(folder, jobs, rows):
 
 
 def check_unified_inputs():
-    """Fast offline self-check of all seven unified scenarios, controls and scaling (N=2,4,16,32)."""
-    for mode, channel in EXTENDED_CELLS:
+    """Fast offline self-check of all six core unified scenarios, controls and scaling (N=2,4,16,32)."""
+    for mode, channel in BALANCED_CELLS:
         for n in (2, 4, 16, 32):
             tasks, archive = scenarios.build(mode, n, 0)
             scenarios.validate(mode, tasks, archive, 0)
             require(len(tasks) == n and bool(archive), f"Invalid unified build for {mode} N={n}")
-            if mode in (*delivery_eh.MODES, process_inference.MODE):
+            if mode in delivery_eh.MODES:
                 ctrl_tasks, ctrl_arch = scenarios.build(mode, n, 0, control=True)
                 scenarios.validate(mode, ctrl_tasks, ctrl_arch, 0)
                 require(bool(ctrl_tasks[0].control), f"Control flag mismatch for {mode}")

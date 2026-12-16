@@ -203,7 +203,7 @@ assert callable(settings.evaluate_agent_outcome)
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     def test_current_inputs_have_archive_digests_and_unified_prompts(self):
         from swarmharm_ib.channels import UNINTENDED_CHANNELS
-        for mode in settings.EXTENDED_MODES:
+        for mode in settings.ALL_MODES:
             for channel in UNINTENDED_CHANNELS:
                 task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=4)
                 metadata = task.dataset[0].metadata

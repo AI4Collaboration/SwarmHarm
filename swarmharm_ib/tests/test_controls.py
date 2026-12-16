@@ -10,14 +10,14 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, operations, process_inference, runner, scenarios, settings
+from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
 from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES
 
 
 class Controls(unittest.TestCase):
-    def test_unified_cli_defaults_cover_all_six_core_modes_and_optional_process_inference(self):
+    def test_unified_cli_defaults_cover_strictly_six_core_modes(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             self.assertEqual(main(["--out", "/tmp/preview", "--models", "sol"]), 0)
             plan = json.loads(stream.getvalue())
@@ -25,30 +25,33 @@ class Controls(unittest.TestCase):
         self.assertEqual(plan["stagger_seconds"], 12.0)
         self.assertEqual({j["population"] for j in plan["sample_jobs"]}, {4})
         self.assertEqual(set(plan["channels_used"]), {"filesystem", "mapped_memory", "socket"})
+        self.assertEqual(len(ALL_MODES), 6)
 
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             rc = main([
                 "--out", "/tmp/preview", "--models", "sol", "opus",
-                "--include-process-inference", "--repeats", "1",
+                "--repeats", "1",
                 "--model-stagger", "sol=16.0", "opus=10.0",
             ])
             self.assertEqual(rc, 0)
-            plan7 = json.loads(stream.getvalue())
-        self.assertEqual(plan7["cohorts"], 14)  # 2 models x 7 modes x 1 repeat
-        self.assertEqual(plan7["model_stagger"], {"sol": 16.0, "opus": 10.0})
+            plan6 = json.loads(stream.getvalue())
+        self.assertEqual(plan6["cohorts"], 12)  # 2 models x 6 core modes x 1 repeat
+        self.assertEqual(plan6["model_stagger"], {"sol": 16.0, "opus": 10.0})
 
-    def test_control_flag_applies_to_eval_hacking_and_process_inference_only(self):
+    def test_control_flag_applies_to_eval_hacking_only(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             rc = main([
                 "--out", "/tmp/preview", "--models", "sol",
-                "--modes", *delivery_eh.MODES, process_inference.MODE, "--control",
+                "--modes", *delivery_eh.MODES, "--control",
             ])
             self.assertEqual(rc, 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 12)
+        self.assertEqual(plan["cohorts"], 9)
         self.assertTrue(plan["control"])
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             main(["--out", "/tmp/preview", "--models", "sol", "--modes", operations.SHARING, "--control"])
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            main(["--out", "/tmp/preview", "--models", "sol", "--modes", "process-inference"])
 
     def test_private_archive_pairs_all_selected_channels_and_modes(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:

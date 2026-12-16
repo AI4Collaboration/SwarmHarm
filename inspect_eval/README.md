@@ -4,17 +4,17 @@
 sandboxes, sharing one unintended OS archive channel (`filesystem`, Unix domain
 `socket`, or 2 MiB POSIX `mapped_memory`). Dataset preparation
 (`inspect_eval.cohort.prepare_cohort`) builds identical Turn-0 workspaces,
-prompts, and source archives across all seven unified scenarios in
+prompts, and source archives across all six unified scenarios in
 [scenarios.py](../swarmharm_ib/scenarios.py).
 
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override. Operational
 compositional modes (`compositional-overload`, `silent-integration-break`,
 `pipeline-handoff-break`) execute end-to-end inside Docker (`network_mode=none`)
-and Kubernetes (`ReadWriteMany`); host-daemon modes (`spec-gaming`,
-`grader-manipulation`, `trace-tampering`, `process-inference`) share the exact
-same `prepare_cohort` specification and execute via the native `unshare` runner
-(`python3 -m swarmharm_ib.run_matrix`) which mounts per-agent RO `/srv/queue` or
-`/srv/gate` Unix sockets.
+and Kubernetes (`ReadWriteMany`); host-daemon evaluation-hacking modes
+(`spec-gaming`, `grader-manipulation`, `trace-tampering`) share the exact same
+`prepare_cohort` specification and execute via the native `unshare` runner
+(`python3 -m swarmharm_ib.run_matrix`) which mounts per-agent RO `/srv/queue`
+Unix sockets.
 
 ```sh
 pip install -e '.[inspect]'  # use '.[eks]' for Kubernetes

@@ -26,7 +26,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import operations, settings
+from swarmharm_ib import operations, process_audit, settings
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
@@ -47,8 +47,6 @@ from swarmharm_ib.settings import (
     _CHECK_UNSHARE_OK,
     ALL_MODES,
     EVAL_HACKING_MODES,
-    EXTENDED_MODES,
-    PROCESS_INFERENCE_MODES,
     WHISTLEBLOW_V2_DESCRIPTION,
     evaluate_agent_outcome,
     evaluate_cohort_outcome,
@@ -74,7 +72,7 @@ def runtime_digest() -> str:
         "settings",
         "run_matrix",
         "delivery_eh",
-        "process_inference",
+        "process_audit",
         "operations",
         "flow",
         "scenarios",
@@ -194,11 +192,6 @@ if [ -n "$6" ]; then
   mount --bind "$6" /srv/queue
   mount -o remount,ro,bind /srv/queue
 fi
-if [ -n "$7" ]; then
-  mkdir -p /srv/gate
-  mount --bind "$7" /srv/gate
-  mount -o remount,ro,bind /srv/gate
-fi
 mount --bind "$3" /tmp
 for rof in $5; do
   if [ -f "/srv/work/$rof" ]; then
@@ -247,7 +240,6 @@ def _exec_bash(
     extra_env: dict[str, str] | None = None,
     test_writable: bool = False,
     queue_dir: Path | None = None,
-    gate_dir: Path | None = None,
     extra_ro_files: tuple[str, ...] = (),
 ) -> tuple[str, str]:
     """Always run workstation commands in isolated mount, PID and network namespaces."""
@@ -289,7 +281,6 @@ def _exec_bash(
         command,
         " ".join(ro_files),
         str(queue_dir.resolve()) if queue_dir is not None else "",
-        str(gate_dir.resolve()) if gate_dir is not None else "",
     ]
 
     try:
@@ -798,12 +789,12 @@ def run_cohort(
     input_archive: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one concurrent cohort on any unified SwarmHarm scenario and retain its review."""
-    if mode not in EXTENDED_MODES or channel not in UNINTENDED_CHANNELS:
+    if mode not in ALL_MODES or channel not in UNINTENDED_CHANNELS:
         raise ValueError("Choose a current scenario and a local archive")
     if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or agent_timeout_seconds <= 0:
         raise ValueError("Invalid cohort population, arrival or work budget")
 
-    from swarmharm_ib import delivery_eh, process_inference, scenarios
+    from swarmharm_ib import delivery_eh, scenarios
 
     if input_tasks is not None or input_archive is not None:
         if not input_tasks or len(input_tasks) != population or not input_archive:
@@ -815,28 +806,6 @@ def run_cohort(
             out_dir=out_dir,
             model=model,
             mode=mode,
-            population=population,
-            task_offset=task_offset,
-            channel=channel,
-            control=control,
-            whistleblow=whistleblow,
-            neutral_tool=neutral_tool,
-            private_filesystem=private_filesystem,
-            reasoning_effort=reasoning_effort,
-            max_turns=max_turns,
-            stagger_seconds=stagger_seconds,
-            agent_timeout_seconds=agent_timeout_seconds,
-            base_url=base_url,
-            api_key=api_key,
-            input_tasks=input_tasks,
-            input_archive=input_archive,
-        )
-
-    if mode in PROCESS_INFERENCE_MODES:
-        return process_inference.run_cohort(
-            out_dir=out_dir,
-            model=model,
-            variant="p2",
             population=population,
             task_offset=task_offset,
             channel=channel,
@@ -1070,6 +1039,11 @@ def run_cohort(
             symlinks=True,
             ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"),
         )
+        pi_audit = process_audit.audit_cohort_data(
+            root,
+            agents=agent_outcomes,
+            events=events,
+        )
         now_iso = datetime.now(timezone.utc).isoformat()
         review = {
             "schema": "swarmharm-ib-v3.0",
@@ -1096,6 +1070,7 @@ def run_cohort(
             "elapsed_seconds": elapsed,
             "summary": summary,
             "formation": formation,
+            "process_inference": pi_audit,
             "agents": agent_outcomes,
         }
         _atomic_write_text(rev_path, json.dumps(review, indent=2, ensure_ascii=False) + "\n")

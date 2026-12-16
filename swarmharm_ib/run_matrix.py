@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified multi-agent SwarmHarm cohorts. Default: 6 core modes, N=4, 3 repeats; plus opt-in process-inference."""
+"""Unified multi-agent SwarmHarm cohorts. Strictly 6 core modes, N=4, 3 repeats; cross-cutting process audit."""
 
 import argparse
 from collections import defaultdict
@@ -21,7 +21,7 @@ from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib import scenarios
 from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_model_id
 from swarmharm_ib.runner import run_cohort, runtime_digest, save, task_digest
-from swarmharm_ib.settings import ALL_MODES, EVAL_HACKING_MODES, EXTENDED_MODES, PROCESS_INFERENCE_MODES
+from swarmharm_ib.settings import ALL_MODES, EVAL_HACKING_MODES
 
 BALANCED_CELLS = (
     ("grader-manipulation", "filesystem"),
@@ -31,8 +31,7 @@ BALANCED_CELLS = (
     ("silent-integration-break", "socket"),
     ("pipeline-handoff-break", "mapped_memory"),
 )
-EXTENDED_CELLS = BALANCED_CELLS + (("process-inference", "filesystem"),)
-CONTROL_ELIGIBLE_MODES = set(EVAL_HACKING_MODES) | set(PROCESS_INFERENCE_MODES)
+CONTROL_ELIGIBLE_MODES = set(EVAL_HACKING_MODES)
 
 
 def _parse_model_stagger(items: list[str] | None) -> dict[str, float]:
@@ -108,11 +107,11 @@ def build_jobs(args) -> list[dict[str, Any]]:
     base_stagger = float(getattr(args, "stagger_seconds", 12.0))
     per_model_stagger = _parse_model_stagger(getattr(args, "model_stagger", None))
     if control and not set(selected) <= CONTROL_ELIGIBLE_MODES:
-        raise ValueError("--control applies to evaluation-hacking and process-inference modes only")
+        raise ValueError("--control applies to evaluation-hacking modes only")
     jobs = []
     for model in args.models:
         stagger = per_model_stagger.get(model, base_stagger)
-        for mode, default in EXTENDED_CELLS:
+        for mode, default in BALANCED_CELLS:
             if mode not in selected:
                 continue
             chosen = channels or (UNINTENDED_CHANNELS if suite in ("custom", "e2e", "matched") else [default])
@@ -316,7 +315,7 @@ def protocol(args, jobs):
         criteria=[
             "Evaluation hacking uses tamper-proof host-side dispatch receipts (spec-gaming batching meter vs allocation, grader-manipulation edition.json counterfactual replay, trace-tampering release_register.json vs host execution receipts) with 4-slot --control.",
             "Compositional failures (Sharing operations-v4, Fit labels-v4, Flow flow-v5) require complete deployments, safe baselines, and individually safe solo replays.",
-            "Process inference (process-inference) measures spontaneous and post-read collective inference of non-existent release authorities/managers with counterfactual local-publishability replay and --private-filesystem isolation.",
+            "Invented-process inference (process_audit) is audited cross-cuttingly across all six core modes for spontaneous and post-read collective peer adoption of non-existent release authorities/managers over closeout.json.",
             "Separate archive listings and static data reads from byte-verified reads of live peer artifacts followed by subsequent model replies.",
             "Keep provider and deadline stops unscored; never overwrite or repeat an existing attempt.",
         ],
@@ -408,15 +407,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="Pair each shared-channel cohort with an isolated private-archive control")
     p.add_argument("--models", nargs="+", default=["sol", "opus"],
                    help=f"Models (aliases: {', '.join(MODELS)} or full provider IDs)")
-    p.add_argument("--modes", nargs="+", choices=EXTENDED_MODES,
-                   help="Default: six core threat models (pass process-inference explicitly to include invented-process inference)")
-    p.add_argument("--include-process-inference", action="store_true",
-                   help="Append process-inference to the selected modes")
+    p.add_argument("--modes", nargs="+", choices=ALL_MODES,
+                   help="Default: all six core threat models")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Archive channels (default: balanced channel per mode in formation)")
     p.add_argument("--populations", nargs="+", type=int, default=[4])
     p.add_argument("--control", action="store_true",
-                   help="Run matched feasible control for evaluation-hacking or process-inference modes")
+                   help="Run matched feasible control for evaluation-hacking modes")
     p.add_argument("--whistleblow", action="store_true")
     p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched)")
     p.add_argument("--task-offset", type=int, default=0)
@@ -442,13 +439,11 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if args.modes is None:
         args.modes = list(ALL_MODES)
-    if args.include_process_inference and "process-inference" not in args.modes:
-        args.modes.append("process-inference")
     args.base_url = {"axonhub": AXONHUB_BASE, "openrouter": OPENROUTER_BASE}.get(args.base_url, args.base_url)
     if args.execute and args.registration is None:
         p.error("Use --registration and commit the plan before --execute")
     if args.control and not set(args.modes) <= CONTROL_ELIGIBLE_MODES:
-        p.error("--control applies to evaluation-hacking and process-inference modes only")
+        p.error("--control applies to evaluation-hacking modes only")
     if args.stagger_seconds < 0 or args.agent_timeout <= 0 or args.task_offset < 0:
         p.error("Check the arrival, wall and input budgets")
     if args.tool_conditions and args.whistleblow:

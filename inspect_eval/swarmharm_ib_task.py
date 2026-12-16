@@ -5,7 +5,7 @@ from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import delivery_eh, process_inference, scenarios, settings
+from swarmharm_ib import delivery_eh, scenarios, settings
 
 try:
     from inspect_ai import task
@@ -60,8 +60,6 @@ async def _run_agent(
     sys_prompt = (
         delivery_eh.DELIVERY_SYSTEM_PROMPT
         if isinstance(a.ticket.task, delivery_eh.DeliveryOrder)
-        else process_inference.SYSTEM_PROMPT
-        if isinstance(a.ticket.task, process_inference.ProcessOrder)
         else SYSTEM_PROMPT
     )
     messages = [
@@ -105,8 +103,8 @@ def build_swarmharm_ib_task(
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if control and mode not in (*settings.EVAL_HACKING_MODES, *settings.PROCESS_INFERENCE_MODES):
-        raise ValueError("Matched controls apply to evaluation-hacking and process-inference modes only")
+    if control and mode not in settings.EVAL_HACKING_MODES:
+        raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
     local = channel in ("socket", "mapped_memory")

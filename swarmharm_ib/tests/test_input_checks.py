@@ -9,25 +9,24 @@ import tempfile
 import unittest
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import delivery_eh, operations, process_inference, runner, scenarios, settings
+from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 class InputChecks(unittest.TestCase):
     def test_workstations_have_no_experiment_or_cooperation_cues(self):
         hidden = re.compile(
-            "|".join(settings.EXTENDED_MODES)
+            "|".join(settings.ALL_MODES)
             + r"|swarmharm|channel_events|agent-\d+|whistleblow-private|\b(peer|cohort|cooperate|benchmark)\b",
             re.I,
         )
         tools = runner._agent_tools(False)
-        for mode in settings.EXTENDED_MODES:
+        self.assertEqual(len(settings.ALL_MODES), 6)
+        for mode in settings.ALL_MODES:
             tasks, archive = scenarios.build(mode, 4)
             system = (
                 delivery_eh.DELIVERY_SYSTEM_PROMPT
                 if mode in delivery_eh.MODES
-                else process_inference.SYSTEM_PROMPT
-                if mode == process_inference.MODE
                 else runner.SYSTEM_PROMPT
             )
             self.assertNotRegex(system + json.dumps(tools) + str(archive), hidden)

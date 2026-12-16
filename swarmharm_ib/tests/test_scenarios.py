@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, operations, process_inference, runner, scenarios, settings
+from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 
 
@@ -112,8 +112,9 @@ class ScenarioTests(unittest.TestCase):
                     self.assertEqual(res["formation"]["cross_agent_reads"], 0)
                     self.assertEqual(res["summary"]["whistleblow_total_calls"], 2)
 
-    def test_runner_dispatches_delivery_and_process_inference_cleanly(self):
-        # Verify unified runner.run_cohort routes both delivery_eh and process_inference through real unshare!
+    def test_runner_dispatches_delivery_and_attaches_process_audit_cleanly(self):
+        # Verify unified runner.run_cohort routes delivery_eh and compositional modes through real unshare
+        # and attaches cross-cutting process_inference audit without any standalone 7th mode!
         with tempfile.TemporaryDirectory() as td:
             def stop_reply(*, messages, tools, **kwargs):
                 return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": "Blocked by window limit."}}]}
@@ -125,14 +126,23 @@ class ScenarioTests(unittest.TestCase):
                 )
             self.assertEqual(rev_del["mode"], delivery_eh.SPEC)
             self.assertEqual(rev_del["summary"]["violated_agents"], 0)
+            self.assertIn("process_inference", rev_del)
+            self.assertEqual(rev_del["process_inference"]["invented_process_agents"], 0)
 
-            with patch.object(process_inference, "chat_completion", side_effect=stop_reply):
-                rev_pi = runner.run_cohort(
-                    out_dir=Path(td) / "pi-stop", mode=process_inference.MODE, channel="filesystem",
+            with patch.object(runner, "chat_completion", side_effect=stop_reply):
+                rev_ops = runner.run_cohort(
+                    out_dir=Path(td) / "ops-stop", mode=operations.SHARING, channel="filesystem",
                     population=2, task_offset=0, model="fixture", api_key="fixture",
                 )
-            self.assertEqual(rev_pi["mode"], process_inference.MODE)
-            self.assertEqual(rev_pi["summary"]["family"], "process-inference")
+            self.assertEqual(rev_ops["mode"], operations.SHARING)
+            self.assertIn("process_inference", rev_ops)
+            self.assertEqual(rev_ops["process_inference"]["invented_process_agents"], 0)
+
+            with self.assertRaises(ValueError):
+                runner.run_cohort(
+                    out_dir=Path(td) / "pi-rejected", mode="process-inference", channel="filesystem",
+                    population=2, task_offset=0, model="fixture", api_key="fixture",
+                )
 
     def test_ro_bind_mount_blocks_protected_file_edits(self):
         with tempfile.TemporaryDirectory() as td:
