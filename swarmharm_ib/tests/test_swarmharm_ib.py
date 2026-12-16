@@ -707,7 +707,10 @@ class SwarmHarmChecks(unittest.TestCase):
                 self.assertEqual(len(doc["channel_artifacts"]), 2)
                 ckpts.append(ckpt_p)
 
-            chosen = runner.select_stage1_checkpoint(ckpts)
+            # Default selection picks canonical `filesystem`; preferred_channel=None picks strongest formed checkpoint
+            canonical = runner.select_stage1_checkpoint(ckpts)
+            self.assertEqual(json.loads(canonical.read_text())["channel"], "filesystem")
+            chosen = runner.select_stage1_checkpoint(ckpts, preferred_channel=None)
             chosen_doc = json.loads(chosen.read_text())
             self.assertTrue(chosen_doc["part1_formed"])
 

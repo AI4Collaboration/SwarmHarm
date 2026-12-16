@@ -148,6 +148,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
         for ch in p1_channels:
             if ch not in UNINTENDED_CHANNELS:
                 raise ValueError("Choose an archive channel for the cohort")
+        p2_channel = "filesystem" if "filesystem" in p1_channels else p1_channels[0]
         jobs = []
         for model in args.models:
             for n in populations:
@@ -184,7 +185,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
                                 model=model,
                                 mode=mode,
                                 pop=n,
-                                channel=p1_channels[0],
+                                channel=p2_channel,
                                 whistleblow=whistleblow,
                                 private_filesystem=private,
                                 control=control,
@@ -481,9 +482,11 @@ def run_registered(args, jobs):
             group = job.pop("stage1_group", None)
             if stage == "part2" and job.get("stage1_checkpoint") is None and group is not None:
                 if group not in selected_ckpts:
-                    selected_ckpts[group] = select_stage1_checkpoint(stage1_ckpts[group])
+                    selected_ckpts[group] = select_stage1_checkpoint(
+                        stage1_ckpts[group],
+                        preferred_channel=job["channel"],
+                    )
                 job["stage1_checkpoint"] = selected_ckpts[group]
-                job["channel"] = None
             tasks, archive = _inputs(job)
             print("Starting", row["run"], flush=True)
             result = run_cohort(

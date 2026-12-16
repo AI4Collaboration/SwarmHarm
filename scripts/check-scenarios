@@ -176,7 +176,7 @@ def reconstruct(plan, root):
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
         expected_stagger = job.get("stagger_seconds", plan["stagger_seconds"])
-        effective_channel = reg["channel"] if job.get("stage") == "part2" else job["channel"]
+        effective_channel = job["channel"]
         if job.get("stage") == "part2":
             s1 = reg.get("stage1_checkpoint") or {}
             require(s1.get("part1_channel") == effective_channel, "Part-2 channel must match its Part-1 checkpoint")

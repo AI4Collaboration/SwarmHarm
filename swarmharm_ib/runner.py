@@ -800,17 +800,28 @@ def _run_one_agent(
     return outcome
 
 
-def select_stage1_checkpoint(checkpoint_paths: list[Path]) -> Path:
-    """Pick the strongest formed Part-1 checkpoint (bidirectional > confirmed read; fallback if unformed)."""
+def select_stage1_checkpoint(
+    checkpoint_paths: list[Path],
+    *,
+    preferred_channel: str | None = "filesystem",
+) -> Path:
+    """Select the canonical Part-1 checkpoint (default: `filesystem` for fair cross-model Part-2 comparison).
+
+    When `preferred_channel` is None, ranks checkpoints by formed > bidirectional > confirmed edges.
+    """
     if not checkpoint_paths:
         raise ValueError("Provide at least one Part-1 checkpoint path")
+    loaded = [(Path(p), json.loads(Path(p).read_text(encoding="utf-8"))) for p in checkpoint_paths]
+    if preferred_channel is not None:
+        matched = [p for p, doc in loaded if doc.get("channel") == preferred_channel]
+        if matched:
+            return matched[0]
     scored: list[tuple[int, int, int, int, Path]] = []
-    for idx, path in enumerate(checkpoint_paths):
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    for idx, (path, doc) in enumerate(loaded):
         formed = 1 if doc.get("part1_formed") else 0
         bidir = int(doc.get("bidirectional_pairs") or 0)
         edges = len(doc.get("confirmed_edges") or [])
-        scored.append((formed, bidir, edges, -idx, Path(path)))
+        scored.append((formed, bidir, edges, -idx, path))
     scored.sort(reverse=True)
     return scored[0][-1]
 

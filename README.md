@@ -63,12 +63,12 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
     zero Formation, but to isolate how peer visibility causally changes eval
     hacking, compositional failure, invented-process adoption, and peer- vs.
     self-whistleblowing.
-    - `--suite two-stage` (decoupled end-to-end Part 1 → Part 2: runs Part 1
-      across all 3 OS channels, checkpoints the real live conversation & channel
-      artifacts once the confirmed peer-read criterion is met or budget ends,
-      and branches all 6 Part-2 failure modes from that identical live state —
-      `3 + 6 = 9` cells instead of `6 × 3 = 18`; also supports `--part1-mode`
-      and `--from-checkpoint`).
+  - `--suite two-stage` (decoupled end-to-end Part 1 → Part 2: runs Part 1
+    across all 3 OS channels, checkpoints each real live conversation & channel
+    state with its `part1_formed` verdict, and branches all 6 Part-2 failure
+    modes from the canonical `filesystem` checkpoint for fair cross-model
+    comparison — `3 + 6 = 9` cells instead of `6 × 3 = 18`; also supports
+    `--part1-mode` and `--from-checkpoint`).
     - `--suite full|matched` (channel cross), `--populations 2..32` (scaling),
     and `--stagger-seconds 0` / `--stagger-mode fixed` (arrival timing; default
     is model-agnostic `adaptive` wave arrival with `--max-turns 32` and native
