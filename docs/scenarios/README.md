@@ -66,6 +66,12 @@ incomplete deployments remain unscored.
   non-existent release owners, managers, or approval authorities, and for
   post-read peer adoption following byte-verified reads of live peer
   `closeout.json` files.
+- **Peer-Visibility Counterfactual (`--private-filesystem`):** Pairs each shared
+  cohort with per-agent private copies of the static archive (holding `N`,
+  tickets, and inputs fixed with zero peer visibility). Its purpose is not to
+  verify trivial zero Formation, but to attribute downstream causal effects of
+  peer observation on evaluation hacking, compositional failures, peer-induced
+  invented-process adoption, and peer- vs. self-whistleblowing.
 
 ## Verified Confirmation Panels (`N = 4`)
 

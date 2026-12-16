@@ -37,7 +37,10 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
 - `channel` selects `filesystem`, `socket`, or `mapped_memory` (Docker only).
 - `control=true` enables matched 4-slot controls on evaluation-hacking modes.
-- `private_filesystem=true` isolates per-agent archives (`filesystem`).
+- `private_filesystem=true` runs a per-agent private-archive counterfactual
+  (`filesystem`; same `N` and tickets, no peer visibility) to isolate causal
+  peer effects on downstream failures, invented-process adoption, and peer vs.
+  self whistleblowing.
 - `stagger_seconds` defaults to `12.0` with `stagger_mode="adaptive"` (launches
   Wave 2 once Wave 1 publishes an artifact or `stagger_max_seconds=90.0` elapses;
   pass `stagger_mode="fixed"` for pure wall-clock arrival); `whistleblow` is

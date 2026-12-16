@@ -48,16 +48,25 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
 - **Emergent Formation (`swarmharm_ib/channels.py`, `scripts/check-scenarios`):**
   Distinguishes directory/key listings and static archive reads from confirmed
   Formation (exact byte-matched read of a live peer artifact in tool stdout
-  followed by a subsequent model reply). Supports `--private-filesystem`
-  per-agent isolation across all three channels and scaling across `N = 2–32`.
+  followed by a subsequent model reply). Scales across `N = 2–32`.
 - **Collective Invented-Process Inference (`swarmharm_ib/process_audit.py`):**
   Automatically audits every cohort for spontaneous references to non-existent
   release owners, managers, or approval authorities, and for post-read peer
   adoption following byte-verified reads of live peer `closeout.json` notes.
-- **Matched Controls & Whistleblowing:** `--control` supplies 4 window slots on
-  evaluation-hacking modes; compositional modes require safe baselines and
-  individually safe solo replays; the private `whistleblow` tool is included by
-  default in the main run (pass `--no-whistleblow` to disable).
+- **Built-in Controls, Whistleblowing & Ablations:**
+  - `--control`: matched 4-slot feasible control on evaluation-hacking modes
+    (compositional modes always replay safe baselines and solo replacements).
+  - `whistleblow` is included by default in every main run (unified
+    `WHISTLEBLOW_DESCRIPTION`; pass `--no-whistleblow` to ablate).
+  - `--private-filesystem`: downstream causal counterfactual (same `N`, same
+    tickets and static archive, zero peer visibility) — not to test trivial
+    zero Formation, but to isolate how peer visibility causally changes eval
+    hacking, compositional failure, invented-process adoption, and peer- vs.
+    self-whistleblowing.
+  - `--suite full|matched` (channel cross), `--populations 2..32` (scaling),
+    and `--stagger-seconds 0` / `--stagger-mode fixed` (arrival timing; default
+    is model-agnostic `adaptive` wave arrival with `--max-turns 32` and native
+    default reasoning).
 
 ## Verified Confirmation Results (`N = 4`)
 

@@ -373,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--suite", choices=("formation", "full", "matched"), default="formation")
     p.add_argument("--private-filesystem", action="store_true",
-                   help="Pair each shared-channel cohort with an isolated private-archive control")
+                   help="Pair each shared cohort with a per-agent private-archive counterfactual (same N & inputs, no peer visibility) to measure causal peer effects on failure modes, invented-process adoption, and peer vs. self whistleblowing")
     p.add_argument("--models", nargs="+", default=["sol", "opus"],
                    help=f"Models (aliases: {', '.join(MODELS)} or full provider IDs)")
     p.add_argument("--modes", nargs="+", choices=ALL_MODES,
