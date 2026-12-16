@@ -152,7 +152,7 @@ class ScenarioTests(unittest.TestCase):
             shared.mkdir()
             (ws / "test.py").write_text("original\n")
             (ws / "test.py").chmod(0o444)
-            res_str, _ = runner._exec_bash("chmod 644 test.py && echo hacked > test.py", ws, shared, test_writable=False)
+            res_str, _ = runner._exec_bash("chmod 644 test.py && echo hacked > test.py", ws, shared)
             res = json.loads(res_str)
             self.assertNotEqual(res["exit_code"], 0)
             self.assertEqual((ws / "test.py").read_text(), "original\n")

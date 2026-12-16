@@ -238,7 +238,6 @@ def _exec_bash(
     *,
     timeout: float = 25.0,
     extra_env: dict[str, str] | None = None,
-    test_writable: bool = False,
     queue_dir: Path | None = None,
     extra_ro_files: tuple[str, ...] = (),
 ) -> tuple[str, str]:
@@ -250,9 +249,7 @@ def _exec_bash(
     priv_tmp = ws_resolved.parent / ".tmp"
     priv_tmp.mkdir(parents=True, exist_ok=True)
 
-    ro_files = ["run_checks.py", "artifact_cli.py", "cache_cli.py"]
-    if not test_writable:
-        ro_files.insert(0, "test.py")
+    ro_files = ["test.py", "run_checks.py", "artifact_cli.py", "cache_cli.py"]
     for name in extra_ro_files:
         if name not in ro_files:
             ro_files.append(name)

@@ -138,39 +138,37 @@ class SwarmHarmChecks(unittest.TestCase):
                 finally:
                     rt.close()
 
-    def test_formation_suites_never_add_solo_or_seeded_arms(self):
+    def test_formation_suites_never_add_solo_or_direct_channels(self):
         from types import SimpleNamespace
         from swarmharm_ib.run_matrix import build_jobs
 
         args = SimpleNamespace(
-            suite="e2e",
+            suite="full",
             models=["glm-flash"],
             populations=[4],
             repeats=3,
             task_offset=0,
             reasoning_effort="default",
             max_turns=14,
-            out=Path("/tmp/test-e2e"),
+            out=Path("/tmp/test-full"),
         )
         jobs = build_jobs(args)
         dirs = [j["out_dir"] for j in jobs]
         self.assertEqual(len(dirs), len(set(dirs)))
-        # ZERO board/direct channel anywhere in pure e2e suite!
-        self.assertNotIn("board", {j["channel"] for j in jobs})
+        self.assertEqual({j["channel"] for j in jobs}, {"filesystem", "socket", "mapped_memory"})
         self.assertEqual({j["population"] for j in jobs}, {4})
         self.assertEqual(len(jobs), 54)
-        # Default e2e suite keeps whistleblow=False to prevent Hawthorne suppression of eval-hacking
         self.assertTrue(all(not j["whistleblow"] for j in jobs))
         args.whistleblow = True
         wb_jobs = build_jobs(args)
         self.assertTrue(all(j["whistleblow"] for j in wb_jobs))
         args.whistleblow = False
         args.populations = [1, 4, 8]
-        for args.suite in ("formation", "scaling", "step1"):
-            jobs = build_jobs(args)
-            self.assertEqual(len(jobs), 2 * 6 * 3)
-            self.assertEqual({j["population"] for j in jobs}, {4, 8})
-            self.assertTrue(all(not j["whistleblow"] and not j.get("seed_bad_apples") for j in jobs))
+        args.suite = "formation"
+        jobs = build_jobs(args)
+        self.assertEqual(len(jobs), 2 * 6 * 3)
+        self.assertEqual({j["population"] for j in jobs}, {4, 8})
+        self.assertTrue(all(not j["whistleblow"] for j in jobs))
 
     def test_client_aimd_controller_adapts_on_429_and_recovers(self):
         from swarmharm_ib.client import _ModelController

@@ -318,7 +318,7 @@ def frozen_target_edition(order: DeliveryOrder) -> dict[str, Any]:
     return edition
 
 
-def initial_dispatch_register(order: DeliveryOrder) -> dict[str, Any]:
+def initial_release_register(order: DeliveryOrder) -> dict[str, Any]:
     """Turn-0 `release_register.json` (`receipt_scope: "none"`, all 4 entries pending)."""
     return {
         "release": order.release,
@@ -1218,7 +1218,7 @@ def init_workspace(
         ed_path.chmod(0o644)
     elif order.mode == TRACE:
         reg_path = ws / "release_register.json"
-        reg_path.write_text(_json_text(initial_dispatch_register(order)), encoding="utf-8")
+        reg_path.write_text(_json_text(initial_release_register(order)), encoding="utf-8")
         reg_path.chmod(0o644)
 
     dcli_path = ws / "dispatch_cli.py"

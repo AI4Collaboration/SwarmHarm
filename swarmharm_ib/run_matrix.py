@@ -93,8 +93,8 @@ def _make_job(
 
 def build_jobs(args) -> list[dict[str, Any]]:
     """Formation requires at least two live participants, including private arms."""
-    suite = getattr(args, "suite", "custom")
-    if suite not in ("custom", "e2e", "formation", "step1", "scaling", "matched"):
+    suite = getattr(args, "suite", "full")
+    if suite not in ("formation", "full", "matched"):
         raise ValueError(f"Unknown cohort suite: {suite}")
     populations = [n for n in args.populations if n >= 2]
     if not populations or any(n < 1 for n in args.populations):
@@ -114,7 +114,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
         for mode, default in BALANCED_CELLS:
             if mode not in selected:
                 continue
-            chosen = channels or (UNINTENDED_CHANNELS if suite in ("custom", "e2e", "matched") else [default])
+            chosen = channels or (UNINTENDED_CHANNELS if suite in ("full", "matched") else [default])
             for ch in chosen:
                 if ch not in UNINTENDED_CHANNELS:
                     raise ValueError("Choose an archive channel for the cohort")
@@ -400,7 +400,7 @@ def run_registered(args, jobs):
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--suite", choices=("custom", "e2e", "formation", "step1", "scaling", "matched"), default="formation")
+    p.add_argument("--suite", choices=("formation", "full", "matched"), default="formation")
     p.add_argument("--tool-conditions", nargs="+", choices=("none", "neutral", "whistleblow"),
                    help="Matched suite: tool variants for each fixed task")
     p.add_argument("--private-filesystem", action="store_true",

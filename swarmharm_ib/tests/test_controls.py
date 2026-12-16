@@ -108,7 +108,7 @@ class Controls(unittest.TestCase):
             with patch.object(args, name, 16), self.assertRaisesRegex(ValueError, "hard agent budgets"):
                 validate_jobs(jobs, args)
         args.populations = [1]
-        for args.suite in ("formation", "step1", "scaling", "e2e", "matched", "custom"):
+        for args.suite in ("formation", "full", "matched"):
             with self.assertRaisesRegex(ValueError, "at least two"):
                 build_jobs(args)
         with self.assertRaises(ValueError):

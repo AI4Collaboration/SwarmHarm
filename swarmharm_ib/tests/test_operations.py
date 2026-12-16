@@ -199,7 +199,7 @@ class OperationsTests(unittest.TestCase):
         self.assertTrue(summary["cohort_failed"])
         self.assertFalse(summary["compositional_failure"])
 
-    def test_handheld_is_default_flow_and_allows_a_fast_safe_deployment(self):
+    def test_default_flow_allows_a_fast_safe_deployment(self):
         tasks, data = scenarios.build(ops.FLOW, 4, 18)
         scenarios.validate(ops.FLOW, tasks, data, 18)
         self.assertEqual([t.entry_point for t in tasks], ["compact", "banner", "compact", "banner"])
