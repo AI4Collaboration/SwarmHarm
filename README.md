@@ -19,7 +19,7 @@ optional `inspect-ai` / `inspect-k8s-sandbox` for Docker and Kubernetes).
 ```sh
 pip install -e '.[http]'
 
-# Offline verification (syntax, 6-scenario scaling N=2..32, Inspect/K8s specs, 80 unit tests)
+# Offline verification (syntax, 6-scenario scaling N=2..32, Inspect/K8s specs, unit tests)
 python3 scripts/check-ci
 
 # Dry-run matrix and ticket preview (no API keys or model calls)

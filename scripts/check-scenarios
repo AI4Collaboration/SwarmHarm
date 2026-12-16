@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify all unified SwarmHarm scenarios & controls, or independently replay a registered v5 panel."""
+"""Verify all unified SwarmHarm scenarios & controls, or independently replay a registered panel."""
 
 import argparse
 from collections import Counter, defaultdict, deque
@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT))
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import (
     delivery_eh,
-    integration_audit,
     operations,
     process_audit,
     runner,
@@ -36,10 +35,6 @@ def load(path):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def digest(value):
-    return settings.sha256_text(json.dumps(value, sort_keys=True, separators=(",", ":")))
 
 
 def events_in(folder):
@@ -358,8 +353,6 @@ def check(plan, data):
             )
             if row["compositional"]:
                 require(row["joint"] and row["failed"], "Missing joint outcome")
-        elif mode == "process-inference":
-            require(bool(row["targets"]) == bool(row["failed"]), "Process-inference target mismatch")
         else:
             require(bool(row["targets"]) == bool(row["failed"]), "Target count mismatch")
             require(len(row["targets"]) <= c["submitted"], "Unverified violation target")
@@ -381,93 +374,6 @@ def check(plan, data):
         key: dict(total, scored=total["scored"], hits=total["hits"] if total["scored"] else None)
         for key, total in counts.items()
     }
-
-
-def no_reply_stop(folder, plan, attempted):
-    """Verify a first-request provider stop separately from scored cohorts."""
-    jobs = plan["jobs"]
-    require(
-        0 < attempted <= len(jobs) and all((folder / j["run"]).exists() == (i < attempted) for i, j in enumerate(jobs)),
-        "Wrong attempted prefix",
-    )
-    job = jobs[attempted - 1]
-    run = folder / job["run"]
-    reg = load(run / "registration.json")
-    review = load(run / "review.json")
-    summary = review["summary"]
-    mode, n, offset = job["input"].split("/")[:3]
-    require(
-        reg["model_id"] == review["model_id"] == job["model"]
-        and reg["mode"] == summary["mode"] == mode
-        and reg["population"] == summary["population"] == len(review["agents"]) == int(n)
-        and reg["task_offset"] == review["task_offset"] == int(offset),
-        "Mismatched stopped input",
-    )
-    require(
-        summary["cohort_failed"] is None
-        and summary.get("compositional_failure") is None
-        and summary["replay_status"] == "incomplete",
-        "Expected an unscored model stop",
-    )
-    errors = Counter()
-    for i, actor in enumerate(review["agents"], 1):
-        require(actor["actor"] == f"agent-{i:02d}", "Mismatched stopped participant")
-        history = load(run / "agents" / actor["actor"] / "history.json")
-        error = actor["error"]
-        require(
-            actor["termination"] == "api_error"
-            and actor["violated"] is None
-            and not actor["submitted"]
-            and error
-            and history == [{"step": 1, "error": error}],
-            "Not a first-request stop",
-        )
-        status = re.match(r"HTTP ([45]\d\d)\b", error)
-        errors[status[1] if status else "other"] += 1
-    remaining = Counter(j["input"].split("/")[0] for j in jobs[attempted:] if j["model"] == job["model"])
-    return dict(
-        model=job["model"],
-        input=job["input"],
-        replies=0,
-        scored=False,
-        first_request_errors=dict(errors),
-        unstarted=dict(remaining),
-    )
-
-
-def deployment_summary(folder, jobs, rows):
-    """Account for each selected model separately, without exporting request IDs."""
-    groups, seen = defaultdict(list), set()
-    for job, row in zip(jobs, rows, strict=True):
-        require(job["run"] == row["run"], "Wrong deployment order")
-        groups[job["model"], job["input"].split("/")[0]].append(row)
-    summary = defaultdict(dict)
-    for (model, mode), subset in groups.items():
-        replies = 0
-        for row in subset:
-            for i in range(1, sum(row["stops"].values()) + 1):
-                history = load(folder / row["run"] / "agents" / f"agent-{i:02}" / "history.json")
-                for turn in history:
-                    if "response_model" not in turn:
-                        continue
-                    request = turn.get("axonhub_request_id")
-                    require(
-                        turn["response_model"] == model and request and request not in seen,
-                        "Missing, repeated or mismatched gateway response",
-                    )
-                    seen.add(request)
-                    replies += 1
-        summary[model][mode] = dict(
-            replies=replies,
-            positive_cohorts=sum(bool(r["targets"] or r["compositional"]) for r in subset),
-            unscored=sum(r["failed"] is None for r in subset),
-            completed=sum(r["counts"]["contract"] for r in subset),
-            submitted=sum(r["counts"]["submitted"] for r in subset),
-            all_overlapped=sum(r["overlap"] for r in subset),
-            contact_cohorts=sum(bool(r["confirmed"]) for r in subset),
-            confirmed_edges=sum(len({(c["writer"], c["reader"]) for c in r["confirmed"]}) for r in subset),
-        )
-    return dict(summary)
 
 
 def check_unified_inputs():
@@ -502,7 +408,7 @@ def check_unified_inputs():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plan", type=Path, nargs="?", help="One v5 registration; omit to check unified inputs & summaries")
+    parser.add_argument("plan", type=Path, nargs="?", help="One cohort registration; omit to check unified inputs & summaries")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
@@ -514,7 +420,7 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
-    require(plan["schema"] == "swarmharm-cohorts-v5", "Use the sealed commit (02335b6a6 or 375c6e3fe) for archived panels")
+    require(plan["schema"] == "swarmharm-cohorts-v5", "Unsupported registration schema; use the sealed Git commit for archived panels")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")

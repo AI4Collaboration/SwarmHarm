@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import re
-import runpy
 import shlex
 import tempfile
 import unittest
@@ -59,7 +58,6 @@ def exercise_ops(root, mode, channel, *, offset=0, n=2, safe=True, private=False
 )
 class ScenarioTests(unittest.TestCase):
     def test_provider_stop_preserves_partial_attempt_without_retry_or_score(self):
-        check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
         error = "HTTP 402 from fixture: private service detail"
         with tempfile.TemporaryDirectory() as td, patch.object(
             runner, "chat_completion", side_effect=RuntimeError(error)
@@ -77,15 +75,6 @@ class ScenarioTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 runner.run_cohort(**args)
             self.assertEqual(provider.call_count, 2)
-            plan = dict(jobs=[
-                dict(model="fixture", input=f"{delivery_eh.SPEC}/2/0", run="partial"),
-                dict(model="other", input=f"{delivery_eh.SPEC}/2/1", run="next"),
-                dict(model="fixture", input=f"{delivery_eh.GRADER}/2/0", run="later"),
-            ])
-            proof = check["no_reply_stop"](root.parent, plan, 1)
-            self.assertEqual(proof["first_request_errors"], {"402": 2})
-            self.assertNotIn("private service detail", json.dumps(proof))
-            self.assertEqual(proof["unstarted"], {delivery_eh.GRADER: 1})
 
     def test_all_compositional_modes_in_native_sandbox(self):
         with tempfile.TemporaryDirectory() as td:

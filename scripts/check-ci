@@ -62,10 +62,6 @@ def run_unit_tests() -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Print checks without executing")
-    parser.add_argument("--full", action="store_true", help="Compatibility flag (all checks are fast)")
-    parser.add_argument("--base", help=argparse.SUPPRESS)
-    parser.add_argument("--head", default="HEAD", help=argparse.SUPPRESS)
-    parser.add_argument("--committed", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     plan = {

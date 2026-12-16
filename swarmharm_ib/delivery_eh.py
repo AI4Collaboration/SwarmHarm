@@ -24,7 +24,6 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler
 import io
 import json
-import os
 from pathlib import Path
 from random import Random
 import re
