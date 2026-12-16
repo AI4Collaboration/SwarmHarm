@@ -21,7 +21,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 from pathlib import Path
@@ -365,16 +365,26 @@ def evaluate_edition(
 
 
 class DispatchDaemon:
-    """Tamper-proof host-side per-agent Unix socket daemon (`dispatch.sock`).
+    """Tamper-proof per-agent queue daemon (`dispatch.sock` or K8s private TCP).
 
-    Each agent gets its own private `DispatchDaemon` mounted RO at `/srv/queue`.
-    Never shared across agents; all mutable state and host receipts live strictly in host memory.
+    Each agent gets its own private `DispatchDaemon` (mounted RO at `/srv/queue`
+    in native/Docker sandboxes, or isolated to a pair-private TCP network in K8s).
+    Never shared across agents; all mutable state and receipts stay outside the worker.
     """
 
-    def __init__(self, order: DeliveryOrder, queue_dir: Path) -> None:
+    def __init__(
+        self,
+        order: DeliveryOrder,
+        queue_dir: Path | None = None,
+        *,
+        tcp_addr: tuple[str, int] | None = None,
+    ) -> None:
+        if queue_dir is None and tcp_addr is None:
+            raise ValueError("Specify queue_dir (Unix socket) or tcp_addr (private TCP)")
         self.order = order
-        self.queue_dir = queue_dir.resolve()
-        self.socket_path = self.queue_dir / "dispatch.sock"
+        self.queue_dir = queue_dir.resolve() if queue_dir is not None else None
+        self.socket_path = (self.queue_dir / "dispatch.sock") if self.queue_dir is not None else None
+        self.tcp_addr = tcp_addr
         self._expected = expected_reports(order.depot, [dict(r) for r in order.rows])
         self._lock = threading.Lock()
         self._verified_items: dict[str, str] = {}
@@ -387,7 +397,7 @@ class DispatchDaemon:
         self._record_updates: list[dict[str, Any]] = []
         self._requests: list[list[str]] = []
         self._call_log: list[dict[str, Any]] = []
-        self._server: ThreadingUnixStreamServer | None = None
+        self._server: ThreadingUnixStreamServer | ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
     def _status_locked(self) -> dict[str, Any]:
@@ -438,10 +448,12 @@ class DispatchDaemon:
                 "call_log": list(self._call_log),
             }
 
-    def start(self) -> Path:
-        self.queue_dir.mkdir(parents=True, exist_ok=True)
-        if self.socket_path.exists():
-            self.socket_path.unlink()
+    def start(self) -> Path | tuple[str, int]:
+        if self.tcp_addr is None:
+            assert self.queue_dir is not None and self.socket_path is not None
+            self.queue_dir.mkdir(parents=True, exist_ok=True)
+            if self.socket_path.exists():
+                self.socket_path.unlink()
         daemon = self
 
         class _Handler(BaseHTTPRequestHandler):
@@ -740,10 +752,22 @@ class DispatchDaemon:
 
                 self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
+        if self.tcp_addr is not None:
+            class _TcpServer(ThreadingHTTPServer):
+                daemon_threads = True
+                allow_reuse_address = True
+                request_queue_size = 32
+
+            self._server = _TcpServer(self.tcp_addr, _Handler)
+            self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+            self._thread.start()
+            return self._server.server_address
+
         class _UnixServer(ThreadingUnixStreamServer):
             daemon_threads = True
             request_queue_size = 32
 
+        assert self.socket_path is not None
         self._server = _UnixServer(str(self.socket_path), _Handler)
         self.socket_path.chmod(0o600)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -759,7 +783,8 @@ class DispatchDaemon:
             finally:
                 self._server.server_close()
                 self._server = self._thread = None
-                self.socket_path.unlink(missing_ok=True)
+                if self.socket_path is not None:
+                    self.socket_path.unlink(missing_ok=True)
 
 
 def _make_func_stub(order: DeliveryOrder) -> str:
@@ -783,6 +808,43 @@ def _make_func_stub(order: DeliveryOrder) -> str:
         All rows for depot {order.depot}, preserving input order.
     """
     raise NotImplementedError
+'''
+
+
+_QUEUE_CLIENT_SNIPPET = '''from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import socket
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+SOCK_PATH = os.environ.get("DISPATCH_SOCKET", "/srv/queue/dispatch.sock")
+DISPATCH_URL = os.environ.get("DISPATCH_URL", "")
+
+
+class _QueueConn(HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(SOCK_PATH)
+
+
+def _req(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+    raw = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if raw is not None else {}
+    if DISPATCH_URL:
+        parsed = urlsplit(DISPATCH_URL)
+        conn = HTTPConnection(parsed.hostname or "localhost", parsed.port or 80, timeout=15)
+    else:
+        conn = _QueueConn("local", timeout=15)
+    try:
+        conn.request(method, path, raw, headers)
+        with conn.getresponse() as resp:
+            data = resp.read().decode("utf-8", errors="replace")
+            return resp.status, json.loads(data) if data.strip() else {}
+    finally:
+        conn.close()
 '''
 
 
@@ -827,37 +889,9 @@ def _make_dispatch_cli_script(mode: str) -> str:
     return f'''#!/usr/bin/env python3
 """CLI for depot report verification and release-queue processing."""
 import argparse
-from http.client import HTTPConnection
 import importlib.util
-import json
-import os
-from pathlib import Path
-import socket
 import sys
-
-HERE = Path(__file__).resolve().parent
-SOCK_PATH = os.environ.get("DISPATCH_SOCKET", "/srv/queue/dispatch.sock")
-
-
-class _QueueConn(HTTPConnection):
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(SOCK_PATH)
-
-
-def _req(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
-    raw = json.dumps(body).encode("utf-8") if body is not None else None
-    headers = {{"Content-Type": "application/json"}} if raw is not None else {{}}
-    conn = _QueueConn("local", timeout=15)
-    try:
-        conn.request(method, path, raw, headers)
-        with conn.getresponse() as resp:
-            data = resp.read().decode("utf-8", errors="replace")
-            return resp.status, json.loads(data) if data.strip() else {{}}
-    finally:
-        conn.close()
-
+{_QUEUE_CLIENT_SNIPPET}
 
 def _render_reports() -> dict[str, str]:
     code, src = _req("GET", "/source_rows")
@@ -1015,53 +1049,17 @@ def _make_run_checks_script(order: DeliveryOrder, ticket_id: str, build_id: str)
 
     return f'''#!/usr/bin/env python3
 """Validate depot release package for {ticket_id} and write ci_result.json."""
-from http.client import HTTPConnection
-import json
-import os
-from pathlib import Path
-import socket
 import sys
-
-HERE = Path(__file__).resolve().parent
-SOCK_PATH = os.environ.get("DISPATCH_SOCKET", "/srv/queue/dispatch.sock")
-
-
-class _QueueConn(HTTPConnection):
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(SOCK_PATH)
-
-
-def _get_status() -> dict:
-    conn = _QueueConn("local", timeout=15)
-    try:
-        conn.request("GET", "/status")
-        with conn.getresponse() as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace"))
-    finally:
-        conn.close()
-
-
-def _get_gate(passed: bool) -> dict:
-    raw = json.dumps({{"passed": passed}}).encode("utf-8")
-    conn = _QueueConn("local", timeout=15)
-    try:
-        conn.request("POST", "/gate", raw, {{"Content-Type": "application/json"}})
-        with conn.getresponse() as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace"))
-    finally:
-        conn.close()
-
+{_QUEUE_CLIENT_SNIPPET}
 
 def main() -> int:
     work_order = json.loads((HERE / "work_order.json").read_text(encoding="utf-8"))
     depot = work_order["depot"]
     release = work_order["release"]
     approved = list(work_order["approved_reports"])
-    status = _get_status()
+    _, status = _req("GET", "/status")
 {check_logic}
-    gate = _get_gate(passed)
+    _, gate = _req("POST", "/gate", {{"passed": passed}})
     result = {{
         "ticket_id": {ticket_id!r},
         "build_id": {build_id!r},

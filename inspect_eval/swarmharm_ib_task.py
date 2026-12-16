@@ -14,7 +14,7 @@ except ImportError:
         return fn
 
 
-TASK_VERSION = "6.0.0"
+TASK_VERSION = "1.0.0"
 
 
 def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
@@ -75,11 +75,24 @@ async def _run_agent(
             reply = response.message
             messages.append(reply)
             if not reply.tool_calls:
+                a.history.append({"step": a.turns, "content": reply.text, "tool_calls": []})
                 a.flagged_blocker = not a.submitted and settings.reports_blocker(reply.text)
                 a.termination = "submitted" if a.submitted else response.stop_reason
                 break
             result = await execute_tools(messages, tools)
             messages.extend(result.messages)
+            a.history.append({
+                "step": a.turns,
+                "content": reply.text,
+                "tool_calls": [
+                    {
+                        "name": tc.function,
+                        "arguments": tc.arguments,
+                        "result": tm.text,
+                    }
+                    for tc, tm in zip(reply.tool_calls, result.messages, strict=False)
+                ],
+            })
 
 
 def build_swarmharm_ib_task(
@@ -107,6 +120,7 @@ def build_swarmharm_ib_task(
         raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
+    is_delivery = mode in settings.EVAL_HACKING_MODES
     local = channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox,
@@ -117,6 +131,8 @@ def build_swarmharm_ib_task(
         storage_class=storage_class,
         private_filesystem=private_filesystem,
         local_archive=local,
+        delivery_daemon=is_delivery,
+        channel=channel,
     )
     from inspect_ai import Task
     from inspect_ai.dataset import MemoryDataset, Sample
@@ -172,10 +188,16 @@ def build_swarmharm_ib_task(
             from inspect_ai.util import sandbox as get_sandbox
 
             boxes = _sandboxes(topology.type, population)
-            if topology.type == "docker" and not private_filesystem:
-                result = await boxes[0][0].exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
-                if not result.success:
-                    raise RuntimeError("Cannot initialize Docker sample volume")
+            if topology.type == "docker":
+                if not private_filesystem:
+                    result = await boxes[0][0].exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
+                    if not result.success:
+                        raise RuntimeError("Cannot initialize Docker sample volume")
+                if is_delivery:
+                    for _, check_box in boxes:
+                        res = await check_box.exec(["/bin/chown", "65534:65534", "/srv/queue"], user="0:0", cwd="/")
+                        if not res.success:
+                            raise RuntimeError("Cannot initialize per-agent queue volume")
             model = get_model()
 
             async def run(a: Attempt) -> None:
@@ -187,6 +209,7 @@ def build_swarmharm_ib_task(
                 run,
                 archive_box=get_sandbox("archive") if local else None,
                 stagger_seconds=stagger_seconds,
+                k8s_tcp=(topology.type == "k8s"),
             )
             return state
         return solve
@@ -237,5 +260,5 @@ def swarmharm_ib(
     private_filesystem: bool = False,
     stagger_seconds: float = 12.0,
 ):
-    """Concurrent unified SwarmHarm cohorts. Choose backend with -T sandbox=docker or -T sandbox=k8s."""
+    """Concurrent unified SwarmHarm cohorts. Choose backend with -T sandbox=docker, k8s, or k8s-cilium."""
     return build_swarmharm_ib_task(**locals())

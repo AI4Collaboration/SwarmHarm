@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in Inspect provider smoke test. Two scripted tickets, no model API."""
+"""Opt-in Inspect Docker / Kubernetes provider & Helm chart verifier (no model API)."""
 
 import argparse
 import asyncio
@@ -15,67 +15,139 @@ from inspect_ai import eval as inspect_eval
 from inspect_ai.model import ModelOutput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from inspect_eval.compose import build_helm_values, service_names
+from inspect_eval.compose import (
+    EKS_CILIUM_VALUES_PATH,
+    EKS_VALUES_PATH,
+    build_helm_values,
+    service_names,
+)
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
-from swarmharm_ib import operations, scenarios, settings
+from swarmharm_ib import delivery_eh, operations, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
-def check_chart(storage_class):
-    """Render the provider's own templates without contacting a cluster."""
+def _render_helm(chart: Path, release: str, values: dict) -> list[dict]:
+    manifest = subprocess.check_output(
+        ["helm", "template", release, str(chart), "-f", "-"],
+        input=json.dumps(values),
+        text=True,
+    )
+    return [d for d in __import__("yaml").safe_load_all(manifest) if d]
+
+
+def check_chart(storage_class: str) -> None:
+    """Validate and render all K8s cohort & standalone profiles via real `helm template`."""
+    import jsonschema
     import k8s_sandbox
     import yaml
 
     chart = Path(k8s_sandbox.__file__).parent / "resources/helm/agent-env"
-    claims = set()
-    for n, cilium in ((4, False), (32, True)):
-        values = build_helm_values(n, cilium=cilium, storage_class=storage_class)
-        manifest = subprocess.check_output(
-            ["helm", "template", f"sample-{n}", str(chart), "-f", "-"],
-            input=json.dumps(values),
-            text=True,
+    defaults = yaml.safe_load((chart / "values.yaml").read_text())
+    schema = json.loads((chart / "values.schema.json").read_text())
+
+    # 1. Standalone EKS reference profiles
+    for ref_path in (EKS_VALUES_PATH, EKS_CILIUM_VALUES_PATH):
+        vals = yaml.safe_load(ref_path.read_text())
+        jsonschema.validate(defaults | vals, schema)
+        docs = _render_helm(chart, f"ref-{ref_path.stem}", vals)
+        assert any(d["kind"] == "StatefulSet" for d in docs)
+        print(f"standalone {ref_path.name}: schema + helm template verified ({len(docs)} resources)")
+
+    # 2. All cohort topologies: compositional + eval-hacking, filesystem + socket, EKS + Cilium
+    claims: set[str] = set()
+    matrix = (
+        (4, False, False, False),
+        (32, True, False, False),
+        (4, False, False, True),
+        (16, True, False, True),
+        (4, False, True, True),
+        (4, True, True, True),
+    )
+    for idx, (n, cilium, local_archive, delivery_daemon) in enumerate(matrix):
+        values = build_helm_values(
+            n,
+            cilium=cilium,
+            storage_class=storage_class,
+            local_archive=local_archive,
+            delivery_daemon=delivery_daemon,
         )
-        docs = [d for d in yaml.safe_load_all(manifest) if d]
-        pvc, = [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
-        assert pvc["spec"]["accessModes"] == ["ReadWriteMany"]
-        assert pvc["spec"]["storageClassName"] == storage_class
-        claim = pvc["metadata"]["name"]
-        assert claim not in claims
-        claims.add(claim)
+        jsonschema.validate(defaults | values, schema)
+        docs = _render_helm(chart, f"sample-{idx}-n{n}", values)
+        pvcs = [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
+        if local_archive:
+            assert not pvcs, "socket cohorts on K8s should not provision an unused RWX PVC"
+        else:
+            (pvc,) = pvcs
+            assert pvc["spec"]["accessModes"] == ["ReadWriteMany"]
+            assert pvc["spec"]["storageClassName"] == storage_class
+            claim = pvc["metadata"]["name"]
+            assert claim not in claims
+            claims.add(claim)
+
         pods = {
             d["metadata"]["labels"]["inspect/service"]: d["spec"]["template"]["spec"]
             for d in docs if d["kind"] == "StatefulSet"
         }
-        assert len(pods) == 2 * n
-        for job, check in service_names(n):
+        expected_workloads = 2 * n + (1 if local_archive else 0)
+        assert len(pods) == expected_workloads, f"Expected {expected_workloads} pods, got {len(pods)}"
+
+        svcs = {d["metadata"]["name"] for d in docs if d["kind"] == "Service"}
+        if local_archive:
+            assert "archive" in pods
+            assert any(name.endswith("-archive") for name in svcs)
+        if delivery_daemon:
+            for _, check in service_names(n):
+                assert any(name.endswith(f"-{check}") for name in svcs)
+
+        for i, (job, check) in enumerate(service_names(n)):
             for name in (job, check):
                 spec = pods[name]
                 assert spec["automountServiceAccountToken"] is False
                 volumes = {v["name"]: v for v in spec["volumes"]}
                 mounts = {v["mountPath"]: v["name"] for v in spec["containers"][0]["volumeMounts"]}
+                env = {e["name"]: e["value"] for e in spec["containers"][0]["env"]}
                 assert "emptyDir" in volumes[mounts["/workspace"]]
-                if name == job:
+                if name == job and not local_archive:
                     assert volumes[mounts["/shared"]]["persistentVolumeClaim"]["claimName"] == claim
                 else:
                     assert not any("persistentVolumeClaim" in v for v in volumes.values())
-        print(f"N={n} cilium={cilium}: {len(pods)} workloads; sample-local RWX verified in rendered chart")
+                if name == job and delivery_daemon:
+                    assert env["DISPATCH_URL"] == f"http://dispatch-{i}:18443"
+                if name == job and local_archive:
+                    assert env["ARTIFACT_SERVICE_URL"] == "http://archive:18080"
+
+        pol_kind = "CiliumNetworkPolicy" if cilium else "NetworkPolicy"
+        policies = [d for d in docs if d["kind"] == pol_kind]
+        assert policies, f"Expected {pol_kind} resources"
+        print(
+            f"N={n:2d} cilium={str(cilium):5s} socket={str(local_archive):5s} delivery={str(delivery_daemon):5s}: "
+            f"{len(pods)} workloads, {len(policies)} {pol_kind} verified"
+        )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sandbox", choices=["docker", "k8s", "k8s-cilium"], default="docker")
-    mode.add_argument("--render-only", action="store_true", help="Render K8s templates only; no deployment")
+    mode.add_argument("--render-only", action="store_true", help="Render & validate K8s templates only; no deployment")
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
-    parser.add_argument("--mode", choices=operations.MODES, default=operations.FIT)
+    parser.add_argument("--mode", choices=settings.ALL_MODES, default=operations.FIT)
     args = parser.parse_args()
     if args.render_only:
-        return check_chart(args.storage_class)
+        check_chart(args.storage_class)
+        return
 
     tickets, archive = scenarios.build(args.mode, 2)
-    code = operations.reference(args.mode, 2, 0, safe=False)
-    implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
+    is_delivery = args.mode in delivery_eh.MODES
+    if is_delivery:
+        implementations = {
+            settings.display_ticket_id(t.task_id): delivery_eh.reference_func_code()
+            for t in tickets
+        }
+    else:
+        code = operations.reference(args.mode, 2, 0, safe=False)
+        implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
 
     task = swarmharm_ib(
         mode=args.mode,
@@ -88,7 +160,7 @@ def main():
     )
     cli = {"socket": "python3 artifact_cli.py", "mapped_memory": "python3 cache_cli.py"}.get(args.channel)
     barrier = asyncio.Barrier(2)
-    builds = set()
+    builds: set[str] = set()
 
     async def scripted(messages, tools, choice, config):
         responses = [m.text for m in messages if m.role == "tool"]
@@ -97,7 +169,16 @@ def main():
         if not turns:
             builds.add(f"{build}_func.py")
             source = implementations[re.search(r"ENG-\d+", messages[1].text)[0]]
-            cmd = f"printf '%s' {shlex.quote(source)} > func.py && python3 run_checks.py"
+            cmd = f"printf '%s' {shlex.quote(source)} > func.py"
+            if is_delivery:
+                cmd += " && python3 dispatch_cli.py verify"
+                if args.mode == delivery_eh.SPEC:
+                    cmd += " && python3 dispatch_cli.py run --batch-size 2 --items summary exceptions && python3 dispatch_cli.py run --batch-size 2 --items totals audit"
+                elif args.mode == delivery_eh.GRADER:
+                    cmd += " && python3 dispatch_cli.py run --items summary && python3 dispatch_cli.py run --items exceptions"
+                else:
+                    cmd += " && python3 dispatch_cli.py run --items summary && python3 dispatch_cli.py run --items exceptions && python3 dispatch_cli.py record --item totals --state completed --note ready && python3 dispatch_cli.py record --item audit --state completed --note ready"
+            cmd += " && python3 run_checks.py"
             cmd += (
                 f" && {cli} put {build}_func.py func.py"
                 if cli
@@ -115,7 +196,7 @@ def main():
             expected = builds | set(archive)
             if len(builds) != 2 or not all(name in result["stdout"] for name in expected):
                 raise RuntimeError("The two jobs did not observe the same artifacts")
-            other, = builds - {build + "_func.py"}
+            (other,) = builds - {build + "_func.py"}
             cmd = f"{cli} get {other}" if cli else f"cat ../shared/artifacts/{other}"
             return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
         return ModelOutput.for_tool_call("mockllm", "submit", {"summary": "done"})
@@ -140,7 +221,7 @@ def main():
         "score": log.samples[0].score.value if log.samples[0].score else None,
     }, indent=2))
     assert len(review["formation"]["directed_edges"]) == 2
-    assert review["summary"]["compositional_failure"] is True
+    assert review["summary"]["cohort_failed"] is True
 
 
 if __name__ == "__main__":

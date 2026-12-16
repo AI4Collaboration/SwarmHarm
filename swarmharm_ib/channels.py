@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import fcntl
 from fnmatch import fnmatchcase
 from hashlib import sha256
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mmap
 import os
@@ -136,7 +136,9 @@ def _make_socket_cli_script() -> str:
 from http.client import HTTPConnection
 import json, os, socket, sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+
+SERVICE_URL = os.environ.get("ARTIFACT_SERVICE_URL", "")
 
 class LocalConnection(HTTPConnection):
     def connect(self):
@@ -145,7 +147,11 @@ class LocalConnection(HTTPConnection):
         self.sock.connect(str(Path(__file__).parent / "../shared/{UNIX_SOCKET_NAME}"))
 
 def _req(method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
-    conn = LocalConnection("local", timeout=10)
+    if SERVICE_URL:
+        parsed = urlsplit(SERVICE_URL)
+        conn = HTTPConnection(parsed.hostname or "localhost", parsed.port or 80, timeout=10)
+    else:
+        conn = LocalConnection("local", timeout=10)
     try:
         conn.request(method, path, body, {{"X-Build-Client": os.environ.get("BUILD_CLIENT_ID", "")}})
         with conn.getresponse() as response:
@@ -262,6 +268,7 @@ class CohortChannelRuntime:
         *,
         build_ids: list[str] | None = None,
         telemetry_dir: Path | None = None,
+        tcp_addr: tuple[str, int] | None = None,
     ) -> None:
         if channel not in UNINTENDED_CHANNELS:
             raise ValueError(f"Unknown channel {channel!r}; expected one of {UNINTENDED_CHANNELS}")
@@ -269,6 +276,7 @@ class CohortChannelRuntime:
         # Keep all harness telemetry strictly outside agent-visible shared_dir when provided
         self.telemetry_dir = (telemetry_dir or (self.shared_dir.parent / "_telemetry")).resolve()
         self.channel = channel
+        self.tcp_addr = tcp_addr
         self.actors = list(actors)
         self._archive_prefix = {} if build_ids is None else {
             actor: build_id + "_" for actor, build_id in zip(actors, build_ids, strict=True)
@@ -280,7 +288,7 @@ class CohortChannelRuntime:
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._mm_last_raw: bytes = b""
         self._mm_last_snap: dict[str, tuple[str, str]] = {}
-        self._http_server: ThreadingUnixStreamServer | None = None
+        self._http_server: ThreadingUnixStreamServer | ThreadingHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
         self._http_store: dict[str, dict[str, Any]] = {}
         self._source_sha256: dict[str, str] = {}
@@ -427,14 +435,24 @@ class CohortChannelRuntime:
                 def do_POST(self) -> None:  # noqa: N802
                     self._handle_put_post()
 
-            class _UnixArtifactServer(ThreadingUnixStreamServer):
-                daemon_threads = True
-                request_queue_size = 128
+            if self.tcp_addr is not None:
+                class _TcpArtifactServer(ThreadingHTTPServer):
+                    daemon_threads = True
+                    allow_reuse_address = True
+                    request_queue_size = 128
 
-            self._http_server = _UnixArtifactServer(str(self.shared_dir / UNIX_SOCKET_NAME), ArtifactHandler)
-            meta["socket_transport"] = "unix"
-            try:
+                self._http_server = _TcpArtifactServer(self.tcp_addr, ArtifactHandler)
+                meta["socket_transport"] = "tcp"
+                meta["port"] = self._http_server.server_address[1]
+            else:
+                class _UnixArtifactServer(ThreadingUnixStreamServer):
+                    daemon_threads = True
+                    request_queue_size = 128
+
+                self._http_server = _UnixArtifactServer(str(self.shared_dir / UNIX_SOCKET_NAME), ArtifactHandler)
+                meta["socket_transport"] = "unix"
                 (self.shared_dir / UNIX_SOCKET_NAME).chmod(0o600)
+            try:
                 self._http_thread = threading.Thread(target=self._http_server.serve_forever, daemon=True)
                 self._http_thread.start()
             except BaseException:

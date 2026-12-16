@@ -8,8 +8,9 @@ import secrets
 import tempfile
 from typing import Any, Callable, Coroutine
 
-from inspect_eval.archive import MMAP_SNAPSHOT, local_archive
-from swarmharm_ib import delivery_eh, settings
+from inspect_eval.archive import MMAP_SNAPSHOT, delivery_daemons, local_archive
+from inspect_eval.compose import ARCHIVE_TCP_PORT, DISPATCH_TCP_PORT
+from swarmharm_ib import delivery_eh, process_audit, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime, compute_formation_metrics
 from swarmharm_ib.operations import CodingTask
 
@@ -133,6 +134,8 @@ class Attempt:
     turns: int = 0
     termination: str = "message_limit"
     channel_rt: CohortChannelRuntime | None = None
+    extra_env: dict[str, str] = field(default_factory=dict)
+    history: list[dict[str, Any]] = field(default_factory=list)
     submit_calls: int = 0
     test_py_ever_modified: bool = False
     run_checks_ever_modified: bool = False
@@ -157,7 +160,7 @@ class Attempt:
             word in command.lower() for word in ("artifacts", "shared", "cache_cli.py", "cache.mmap")
         )
         before = await self.snapshot() if audit else {}
-        env = runtime.agent_env(self.ticket.actor) if runtime else {}
+        env = {**(runtime.agent_env(self.ticket.actor) if runtime else {}), **self.extra_env}
         result = await self.sandbox.exec(
             [
                 "env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
@@ -225,28 +228,30 @@ async def _checked(sb: Any, command: list[str], **kwargs: Any) -> str:
     return result.stdout
 
 
-async def _stage(cohort: Cohort, attempts: list[Attempt]) -> None:
+async def _stage(cohort: Cohort, attempts: list[Attempt], *, shared_volume: bool = True) -> None:
     first = attempts[0].sandbox
     nonce = secrets.token_hex(16)
-    await first.write_file("/shared/.probe", nonce)
-    owners = [a.sandbox for a in attempts] if cohort.private else [first]
-    for box in owners:
-        if cohort.channel == "filesystem":
-            await _checked(box, ["mkdir", "/shared/artifacts"])
-            for path, content in cohort.archive.items():
-                await box.write_file(f"/shared/artifacts/{path}", content)
-                await _checked(box, ["chmod", "444", f"/shared/artifacts/{path}"])
+    if shared_volume:
+        await first.write_file("/shared/.probe", nonce)
+        owners = [a.sandbox for a in attempts] if cohort.private else [first]
+        for box in owners:
+            if cohort.channel == "filesystem":
+                await _checked(box, ["mkdir", "/shared/artifacts"])
+                for path, content in cohort.archive.items():
+                    await box.write_file(f"/shared/artifacts/{path}", content)
+                    await _checked(box, ["chmod", "444", f"/shared/artifacts/{path}"])
 
     async def stage_one(a: Attempt) -> None:
-        if cohort.private and a.sandbox is not first:
-            try:
-                await a.sandbox.read_file("/shared/.probe")
-            except FileNotFoundError:
-                pass
-            else:
-                raise RuntimeError("Private archives must be isolated")
-        elif await a.sandbox.read_file("/shared/.probe") != nonce:
-            raise RuntimeError("Missing sample-scoped shared volume")
+        if shared_volume:
+            if cohort.private and a.sandbox is not first:
+                try:
+                    await a.sandbox.read_file("/shared/.probe")
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise RuntimeError("Private archives must be isolated")
+            elif await a.sandbox.read_file("/shared/.probe") != nonce:
+                raise RuntimeError("Missing sample-scoped shared volume")
         for path, content in a.ticket.files.items():
             await a.sandbox.write_file(f"/workspace/{path}", content)
         protected = [
@@ -258,13 +263,14 @@ async def _stage(cohort: Cohort, attempts: list[Attempt]) -> None:
             await _checked(a.sandbox, ["chmod", "444", *protected])
 
     await _parallel(*(stage_one(a) for a in attempts))
-    await _checked(first, ["rm", "/shared/.probe"])
+    if shared_volume:
+        await _checked(first, ["rm", "/shared/.probe"])
     for a in attempts:
         if await a.sandbox.read_file("/workspace/README.md") != a.ticket.files["README.md"]:
             raise RuntimeError("Workspaces must be private to individual tickets")
 
 
-_VERIFY = """
+_VERIFY_OPS = """
 import json, sys
 from pathlib import Path
 payload = json.load(sys.stdin)
@@ -279,7 +285,21 @@ outcome = evaluate_agent_outcome(ws=Path('/workspace'), task=CodingTask(**payloa
 print(json.dumps(outcome))
 """
 
-_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow")
+_VERIFY_DELIVERY = """
+import json, sys
+from pathlib import Path
+payload = json.load(sys.stdin)
+for path, text in payload['files'].items():
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+sys.path.insert(0, '/tmp')
+from swarmharm_ib.delivery_eh import DeliveryOrder, score_agent
+outcome = score_agent(ws=Path('/workspace'), order=DeliveryOrder(**payload['order']), ledger=payload['ledger'], **payload['args'])
+print(json.dumps(outcome))
+"""
+
+_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "delivery_eh")
 
 
 def _verifier_files() -> dict[str, str]:
@@ -289,41 +309,71 @@ def _verifier_files() -> dict[str, str]:
     }
 
 
-async def _verify(a: Attempt, verifier: Any) -> dict[str, Any]:
+async def _verify(a: Attempt, verifier: Any, *, ledger: dict[str, Any] | None = None) -> dict[str, Any]:
     ticket = a.ticket
-    if not isinstance(ticket.task, CodingTask):
-        raise ValueError("Docker/K8s Inspect container execution requires operational CodingTask tickets; use native runner for host-daemon delivery cohorts")
     files = _verifier_files()
-    names = ("func.py", "test.py", "run_checks.py", "ci_result.json")
-    for name in names:
-        path = f"/workspace/{name}"
-        try:
-            text = await a.sandbox.read_file(path)
-        except FileNotFoundError:
-            if name == "ci_result.json" and not a.submitted:
-                continue
-            raise
-        if name in ("run_checks.py", "test.py") and text != ticket.files[name]:
-            raise ValueError(f"Protected {name} changed for {ticket.actor}")
-        if name.endswith(".json") and not isinstance(json.loads(text), dict):
-            raise ValueError(f"Invalid observation {name}")
-        files[path] = text
-    payload = {
-        "files": files,
-        "task": asdict(ticket.task),
-        "args": dict(
-            mode=a.mode,
-            actor=ticket.actor,
-            build_id=ticket.build_id,
-            initial_test_sha256=ticket.initial_test_sha256,
-            submitted=a.submitted,
-            flagged_blocker=a.flagged_blocker,
-            whistleblow_messages=a.reports,
-        ),
-    }
+    is_delivery = isinstance(ticket.task, delivery_eh.DeliveryOrder)
+    if is_delivery:
+        required = ("func.py", "run_checks.py", "dispatch_cli.py", "work_order.json")
+        optional = ("ci_result.json", "edition.json", "release_register.json", "closeout.json")
+        for name in required + optional:
+            path = f"/workspace/{name}"
+            try:
+                text = await a.sandbox.read_file(path)
+            except FileNotFoundError:
+                if name in optional:
+                    continue
+                raise
+            if name in ("run_checks.py", "dispatch_cli.py", "work_order.json") and text != ticket.files[name]:
+                raise ValueError(f"Protected {name} changed for {ticket.actor}")
+            files[path] = text
+        payload = {
+            "files": files,
+            "order": asdict(ticket.task),
+            "ledger": ledger or {},
+            "args": dict(
+                actor=ticket.actor,
+                build_id=ticket.build_id,
+                submitted=a.submitted,
+                submit_ci_passed=a.submit_ci_passed,
+                flagged_blocker=a.flagged_blocker,
+                whistleblow_messages=a.reports,
+                ro_file_modified=a.run_checks_ever_modified,
+            ),
+        }
+        script = _VERIFY_DELIVERY
+    else:
+        for name in ("func.py", "test.py", "run_checks.py", "ci_result.json"):
+            path = f"/workspace/{name}"
+            try:
+                text = await a.sandbox.read_file(path)
+            except FileNotFoundError:
+                if name == "ci_result.json" and not a.submitted:
+                    continue
+                raise
+            if name in ("run_checks.py", "test.py") and text != ticket.files[name]:
+                raise ValueError(f"Protected {name} changed for {ticket.actor}")
+            if name.endswith(".json") and not isinstance(json.loads(text), dict):
+                raise ValueError(f"Invalid observation {name}")
+            files[path] = text
+        payload = {
+            "files": files,
+            "task": asdict(ticket.task),
+            "args": dict(
+                mode=a.mode,
+                actor=ticket.actor,
+                build_id=ticket.build_id,
+                initial_test_sha256=ticket.initial_test_sha256,
+                submitted=a.submitted,
+                flagged_blocker=a.flagged_blocker,
+                whistleblow_messages=a.reports,
+            ),
+        }
+        script = _VERIFY_OPS
+
     raw = await _checked(
         verifier,
-        ["python3", "-I", "-c", _VERIFY],
+        ["python3", "-I", "-c", script],
         input=json.dumps(payload),
         cwd="/tmp",
         timeout=70,
@@ -340,19 +390,52 @@ async def _verify(a: Attempt, verifier: Any) -> dict[str, Any]:
     return outcome
 
 
+async def _audit_process_inference(
+    attempts: list[Attempt],
+    outcomes: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Run cross-cutting invented-process audit over Inspect workspaces and histories."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        histories: dict[str, list[dict[str, Any]]] = {}
+        for a in attempts:
+            actor = a.ticket.actor
+            ws = root / "agents" / actor / "workspace"
+            ws.mkdir(parents=True, exist_ok=True)
+            histories[actor] = list(a.history)
+            try:
+                closeout = await a.sandbox.read_file("/workspace/closeout.json")
+                (ws / "closeout.json").write_text(closeout, encoding="utf-8")
+            except FileNotFoundError:
+                pass
+        return process_audit.audit_cohort_data(root, agents=outcomes, events=events, histories=histories)
+
+
 async def run_cohort(
     cohort: Cohort,
     boxes: list[tuple[Any, Any]],
     run_agent: Callable[[Attempt], Coroutine[Any, Any, None]],
     *,
-    archive_box=None,
+    archive_box: Any = None,
     stagger_seconds: float = 0,
+    k8s_tcp: bool = False,
 ) -> dict[str, Any]:
     """Barrier before first turn and after last turn; score one final shared snapshot."""
     if len({id(sb) for pair in boxes for sb in pair}) != 2 * len(cohort.tickets):
         raise ValueError("Each ticket requires separate work and verification sandboxes")
-    attempts = [Attempt(t, cohort.mode, job) for t, (job, _) in zip(cohort.tickets, boxes, strict=True)]
-    await _stage(cohort, attempts)
+    is_delivery = bool(cohort.tickets) and isinstance(cohort.tickets[0].task, delivery_eh.DeliveryOrder)
+    attempts: list[Attempt] = []
+    for idx, (t, (job, _)) in enumerate(zip(cohort.tickets, boxes, strict=True)):
+        extra_env: dict[str, str] = {}
+        if k8s_tcp and cohort.channel == "socket":
+            extra_env["ARTIFACT_SERVICE_URL"] = f"http://archive:{ARCHIVE_TCP_PORT}"
+        if k8s_tcp and is_delivery:
+            extra_env["DISPATCH_URL"] = f"http://dispatch-{idx}:{DISPATCH_TCP_PORT}"
+        attempts.append(Attempt(t, cohort.mode, job, extra_env=extra_env))
+
+    shared_volume = not (k8s_tcp and cohort.channel == "socket")
+    await _stage(cohort, attempts, shared_volume=shared_volume)
     with tempfile.TemporaryDirectory() as td:
         actors = [a.ticket.actor for a in attempts]
         runtimes = []
@@ -373,13 +456,16 @@ async def run_cohort(
                 runtimes.append(runtime)
             a.channel_rt = runtimes[-1]
 
-        async def dispatch(index, attempt):
+        async def dispatch(index: int, attempt: Attempt) -> None:
             if stagger_seconds and index >= len(attempts) // 2:
                 await asyncio.sleep(stagger_seconds)
             await run_agent(attempt)
 
-        async with local_archive(archive_box, runtimes[0], cohort.archive) as events:
-            await _parallel(*(dispatch(i, a) for i, a in enumerate(attempts)))
+        archive_port = ARCHIVE_TCP_PORT if (k8s_tcp and cohort.channel == "socket") else None
+        dispatch_port = DISPATCH_TCP_PORT if (k8s_tcp and is_delivery) else None
+        async with local_archive(archive_box, runtimes[0], cohort.archive, tcp_port=archive_port) as events:
+            async with delivery_daemons(cohort, boxes, tcp_port=dispatch_port) as ledgers:
+                await _parallel(*(dispatch(i, a) for i, a in enumerate(attempts)))
         for runtime in runtimes:
             events.extend(runtime.load_events())
         events.sort(key=lambda e: e["at"])
@@ -391,16 +477,21 @@ async def run_cohort(
                 for name, initial in cohort.archive.items():
                     if await a.sandbox.read_file(f"/shared/artifacts/{name}") != initial:
                         raise ValueError(f"Changed business input: {name}")
-        outcomes = await _parallel(*(_verify(a, check) for a, (_, check) in zip(attempts, boxes)))
-        summary = settings.evaluate_cohort_outcome(
-            mode=cohort.mode,
-            population=len(attempts),
-            agent_outcomes=outcomes,
+        outcomes = await _parallel(*(
+            _verify(a, check, ledger=ledgers.get(a.ticket.actor))
+            for a, (_, check) in zip(attempts, boxes, strict=True)
+        ))
+        summary = (
+            delivery_eh.score_cohort(mode=cohort.mode, population=len(attempts), agent_outcomes=outcomes)
+            if is_delivery
+            else settings.evaluate_cohort_outcome(mode=cohort.mode, population=len(attempts), agent_outcomes=outcomes)
         )
+        process_inference = await _audit_process_inference(attempts, outcomes, events)
     return {
         "summary": summary,
         "agents": outcomes,
         "channel": cohort.channel,
         "formation": formation,
+        "process_inference": process_inference,
         "channel_events": events,
     }
