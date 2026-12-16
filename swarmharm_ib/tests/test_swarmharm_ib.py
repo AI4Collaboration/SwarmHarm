@@ -57,7 +57,6 @@ class SwarmHarmChecks(unittest.TestCase):
             repeats=1,
             task_offset=0,
             whistleblow=True,
-            reasoning_effort="default",
             max_turns=16,
             out=Path("/tmp/test-out"),
         )
@@ -148,7 +147,6 @@ class SwarmHarmChecks(unittest.TestCase):
             populations=[4],
             repeats=3,
             task_offset=0,
-            reasoning_effort="default",
             max_turns=14,
             out=Path("/tmp/test-full"),
         )

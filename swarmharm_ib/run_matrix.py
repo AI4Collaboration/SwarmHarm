@@ -43,7 +43,6 @@ def _make_job(
     whistleblow: bool,
     rep: int,
     offset: int,
-    reasoning_effort: str,
     max_turns: int,
     stagger_seconds: float,
     stagger_mode: str = "adaptive",
@@ -69,7 +68,6 @@ def _make_job(
         "control": control,
         "whistleblow": whistleblow,
         "private_filesystem": private_filesystem,
-        "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
         "stagger_seconds": stagger_seconds,
         "stagger_mode": stagger_mode,
@@ -122,7 +120,6 @@ def build_jobs(args) -> list[dict[str, Any]]:
                                 control=control,
                                 rep=rep,
                                 offset=offset,
-                                reasoning_effort=args.reasoning_effort,
                                 max_turns=args.max_turns,
                                 stagger_seconds=stagger,
                                 stagger_mode=stagger_mode,
@@ -291,7 +288,7 @@ def protocol(args, jobs):
         control=args.control,
         order_seed=args.order_seed,
         max_turns=args.max_turns,
-        reasoning_effort=args.reasoning_effort,
+        reasoning_effort="default",
         agent_timeout_seconds=args.agent_timeout,
         stagger_seconds=args.stagger_seconds,
         stagger_mode=getattr(args, "stagger_mode", "adaptive"),
@@ -390,8 +387,6 @@ def main(argv: list[str] | None = None) -> int:
                    help="Include private whistleblow tool in the main run (default: on; pass --no-whistleblow to disable)")
     p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched)")
     p.add_argument("--task-offset", type=int, default=0)
-    p.add_argument("--reasoning-effort", choices=("default", "none", "low", "medium", "high"), default="default",
-                   help="Model reasoning effort ('default' omits override so each model uses its native default)")
     p.add_argument("--max-turns", type=int, default=32)
     p.add_argument("--order-seed", type=int, default=20261215)
     p.add_argument("--stagger-seconds", type=float, default=12.0,

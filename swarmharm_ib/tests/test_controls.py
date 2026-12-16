@@ -95,7 +95,7 @@ class Controls(unittest.TestCase):
             populations=[1, 2, 4, 16, 32], channels=None, modes=ALL_MODES,
             whistleblow=True, private_filesystem=True,
             control=False, stagger_seconds=12.0,
-            repeats=3, task_offset=7, max_turns=32, reasoning_effort="default",
+            repeats=3, task_offset=7, max_turns=32,
         )
         jobs = build_jobs(args)
         self.assertEqual(len(jobs), 6 * 3 * 4 * 3 * 2)
