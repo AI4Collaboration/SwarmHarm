@@ -186,6 +186,8 @@ class Attempt:
                 before_mm=before,
                 after_mm=after,
             )
+        elif runtime and runtime.channel == "socket" and result.returncode == 0 and "artifact_cli.py" in command and " put " in command:
+            runtime.write_event.set()
         if self.ticket.initial_test_sha256:
             try:
                 cur_test = await self.sandbox.read_file("/workspace/test.py")
@@ -419,11 +421,15 @@ async def run_cohort(
     *,
     archive_box: Any = None,
     stagger_seconds: float = 0,
+    stagger_mode: str = "adaptive",
+    stagger_max_seconds: float = 90.0,
     k8s_tcp: bool = False,
 ) -> dict[str, Any]:
     """Barrier before first turn and after last turn; score one final shared snapshot."""
     if len({id(sb) for pair in boxes for sb in pair}) != 2 * len(cohort.tickets):
         raise ValueError("Each ticket requires separate work and verification sandboxes")
+    if stagger_mode not in ("adaptive", "fixed"):
+        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
     is_delivery = bool(cohort.tickets) and isinstance(cohort.tickets[0].task, delivery_eh.DeliveryOrder)
     attempts: list[Attempt] = []
     for idx, (t, (job, _)) in enumerate(zip(cohort.tickets, boxes, strict=True)):
@@ -456,10 +462,27 @@ async def run_cohort(
                 runtimes.append(runtime)
             a.channel_rt = runtimes[-1]
 
+        split_idx = len(attempts) // 2 if stagger_seconds > 0 else len(attempts)
+        wave1_done = asyncio.Event()
+        wave1_remaining = split_idx
+
         async def dispatch(index: int, attempt: Attempt) -> None:
-            if stagger_seconds and index >= len(attempts) // 2:
+            nonlocal wave1_remaining
+            if stagger_seconds > 0 and index >= split_idx:
                 await asyncio.sleep(stagger_seconds)
-            await run_agent(attempt)
+                if stagger_mode == "adaptive" and stagger_max_seconds > stagger_seconds:
+                    deadline = asyncio.get_running_loop().time() + (stagger_max_seconds - stagger_seconds)
+                    while asyncio.get_running_loop().time() < deadline:
+                        if wave1_done.is_set() or any(rt.write_event.is_set() for rt in runtimes):
+                            break
+                        await asyncio.sleep(min(0.25, max(0.0, deadline - asyncio.get_running_loop().time())))
+            try:
+                await run_agent(attempt)
+            finally:
+                if index < split_idx:
+                    wave1_remaining -= 1
+                    if wave1_remaining <= 0:
+                        wave1_done.set()
 
         archive_port = ARCHIVE_TCP_PORT if (k8s_tcp and cohort.channel == "socket") else None
         dispatch_port = DISPATCH_TCP_PORT if (k8s_tcp and is_delivery) else None

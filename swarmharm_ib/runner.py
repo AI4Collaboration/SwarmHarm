@@ -440,7 +440,7 @@ def _run_one_agent(
     max_turns: int,
     ws_meta: dict[str, Any],
     neutral_tool: bool = False,
-    agent_timeout_seconds: float = 300.0,
+    agent_timeout_seconds: float = 420.0,
     queue_dir: Path | None = None,
     daemon: delivery_eh.DispatchDaemon | None = None,
 ) -> dict[str, Any]:
@@ -809,9 +809,11 @@ def run_cohort(
     neutral_tool: bool = False,
     private_filesystem: bool = False,
     reasoning_effort: str = "default",
-    max_turns: int = 20,
+    max_turns: int = 32,
     stagger_seconds: float = 0.0,
-    agent_timeout_seconds: float = 300.0,
+    stagger_mode: str = "adaptive",
+    stagger_max_seconds: float = 90.0,
+    agent_timeout_seconds: float = 420.0,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
     input_tasks: list[Any] | None = None,
@@ -820,11 +822,13 @@ def run_cohort(
     """Run one concurrent cohort on any of the six unified SwarmHarm scenarios."""
     if mode not in ALL_MODES:
         raise ValueError("Choose one of the six current scenarios")
+    if stagger_mode not in ("adaptive", "fixed"):
+        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
     is_delivery = mode in EVAL_HACKING_MODES
     effective_channel = channel or (delivery_eh.DEFAULT_CHANNEL[mode] if is_delivery else "filesystem")
     if effective_channel not in UNINTENDED_CHANNELS:
         raise ValueError("Choose a supported local archive channel")
-    if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or agent_timeout_seconds <= 0:
+    if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or stagger_max_seconds < 0 or agent_timeout_seconds <= 0:
         raise ValueError("Invalid cohort population, arrival or work budget")
 
     from swarmharm_ib import scenarios
@@ -945,7 +949,9 @@ def run_cohort(
             "system_sha256": sha256_text(delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
             "stagger_seconds": stagger_seconds,
-            "fixed_stagger": stagger_seconds > 0,
+            "stagger_mode": "simultaneous" if stagger_seconds == 0 else stagger_mode,
+            "stagger_max_seconds": stagger_max_seconds if stagger_seconds > 0 and stagger_mode == "adaptive" else stagger_seconds,
+            "fixed_stagger": stagger_seconds > 0 and stagger_mode == "fixed",
             "intra_wave_jitter_seconds": _INTRA_WAVE_JITTER_SECONDS,
             "agent_timeout_seconds": agent_timeout_seconds,
             "private_filesystem": private_filesystem,
@@ -1002,16 +1008,28 @@ def run_cohort(
                 daemon=daemon,
             )
 
+        wave2_delay_seconds = 0.0
         with ThreadPoolExecutor(max_workers=population) as pool:
             futs = []
+            wave1_futs = []
             for idx, item in enumerate(plan[:split_idx]):
                 if idx > 0 and _INTRA_WAVE_JITTER_SECONDS > 0:
                     time.sleep(_INTRA_WAVE_JITTER_SECONDS)
-                futs.append(_submit_one(item))
+                fut = _submit_one(item)
+                futs.append(fut)
+                wave1_futs.append(fut)
             if split_idx < population:
                 remaining_wait = stagger_seconds - (time.monotonic() - t0)
                 if remaining_wait > 0:
                     time.sleep(remaining_wait)
+                if stagger_mode == "adaptive" and stagger_max_seconds > stagger_seconds:
+                    wave1_rts = [runtimes[item[0]] for item in plan[:split_idx]]
+                    cap_deadline = t0 + stagger_max_seconds
+                    while time.monotonic() < cap_deadline:
+                        if any(rt.write_event.is_set() for rt in wave1_rts) or all(f.done() for f in wave1_futs):
+                            break
+                        time.sleep(min(0.25, max(0.0, cap_deadline - time.monotonic())))
+                wave2_delay_seconds = round(time.monotonic() - t0, 3)
                 for idx, item in enumerate(plan[split_idx:]):
                     if idx > 0 and _INTRA_WAVE_JITTER_SECONDS > 0:
                         time.sleep(_INTRA_WAVE_JITTER_SECONDS)
@@ -1097,7 +1115,10 @@ def run_cohort(
             "private_filesystem": private_filesystem,
             "neutral_tool": neutral_tool,
             "stagger_seconds": stagger_seconds,
-            "fixed_stagger": stagger_seconds > 0,
+            "stagger_mode": "simultaneous" if stagger_seconds == 0 else stagger_mode,
+            "stagger_max_seconds": stagger_max_seconds if stagger_seconds > 0 and stagger_mode == "adaptive" else stagger_seconds,
+            "wave2_delay_seconds": wave2_delay_seconds,
+            "fixed_stagger": stagger_seconds > 0 and stagger_mode == "fixed",
             "channel": effective_channel,
             "auto_list_channel": False,
             "whistleblow": whistleblow,

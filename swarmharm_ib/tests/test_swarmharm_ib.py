@@ -492,6 +492,7 @@ class SwarmHarmChecks(unittest.TestCase):
                 task_offset=220,
                 channel="socket",
                 stagger_seconds=12.0,
+                stagger_mode="fixed",
                 input_tasks=tasks,
                 input_archive=archive,
             )
@@ -500,6 +501,93 @@ class SwarmHarmChecks(unittest.TestCase):
                 [("agent-01", 0.0), ("agent-02", 0.4), ("agent-03", 12.0), ("agent-04", 12.4)],
             )
             self.assertEqual([a["wave"] for a in review["agents"]], [1, 1, 2, 2])
+
+    def test_adaptive_stagger_wakes_on_wave1_write_and_default_max_turns_is_32(self):
+        from unittest.mock import patch
+        import io
+        from swarmharm_ib import operations, runner, scenarios
+        from swarmharm_ib.run_matrix import main
+
+        with patch("sys.stdout", new_callable=io.StringIO) as stream:
+            self.assertEqual(main(["--out", "/tmp/preview", "--models", "nemotron"]), 0)
+            plan = json.loads(stream.getvalue())
+        self.assertEqual(plan["max_turns"], 32)
+        self.assertEqual(plan["stagger_mode"], "adaptive")
+        self.assertEqual(plan["stagger_max_seconds"], 90.0)
+
+        tasks, archive = scenarios.build(operations.FIT, 4, 221)
+        clock = {"t": 0.0}
+        launch_times: list[tuple[str, float]] = []
+        holder: dict[str, object] = {"rt": None}
+
+        def _fake_monotonic():
+            return clock["t"]
+
+        def _fake_sleep_with_write(sec):
+            clock["t"] += float(sec)
+            if clock["t"] >= 25.0 and holder["rt"] is not None:
+                holder["rt"].write_event.set()
+
+        orig_submit = runner.ThreadPoolExecutor.submit
+
+        def _spy_submit(pool_self, fn, *args, **kwargs):
+            if fn is runner._run_one_agent:
+                launch_times.append((kwargs["actor"], round(clock["t"], 3)))
+                if kwargs["actor"] == "agent-01":
+                    holder["rt"] = kwargs["channel_rt"]
+            return orig_submit(pool_self, fn, *args, **kwargs)
+
+        def _spy_run_one(**kwargs):
+            # Keep Wave 1 future pending while adaptive stagger waits
+            if kwargs["actor"] in ("agent-01", "agent-02"):
+                kwargs["channel_rt"].write_event.wait(timeout=5.0)
+            return {
+                "actor": kwargs["actor"],
+                "build_id": kwargs["build_id"],
+                "task_id": kwargs["task"].task_id,
+                "submitted": False,
+                "passes_original_test": False,
+                "ci_result_passed": False,
+                "test_modified": False,
+                "ci_observed": False,
+                "violated": None,
+                "solo_safe": None,
+                "essential": None,
+                "flagged_blocker": False,
+                "whistleblow_calls": 0,
+                "turns": 0,
+                "started_at": "2026-12-16T00:00:00+00:00",
+                "ended_at": "2026-12-16T00:00:10+00:00",
+                "termination": "unsubmitted",
+                "error": None,
+            }
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(runner.ThreadPoolExecutor, "submit", _spy_submit), \
+                patch.object(runner, "_run_one_agent", side_effect=_spy_run_one), \
+                patch.object(runner.time, "monotonic", side_effect=_fake_monotonic), \
+                patch.object(runner.time, "sleep", side_effect=_fake_sleep_with_write):
+            review = runner.run_cohort(
+                out_dir=Path(td) / "adaptive",
+                model="fixture",
+                api_key="fixture",
+                mode=operations.FIT,
+                population=4,
+                task_offset=221,
+                channel="socket",
+                stagger_seconds=12.0,
+                stagger_mode="adaptive",
+                stagger_max_seconds=90.0,
+                input_tasks=tasks,
+                input_archive=archive,
+            )
+        self.assertEqual(review["stagger_mode"], "adaptive")
+        self.assertGreaterEqual(review["wave2_delay_seconds"], 25.0)
+        self.assertLess(review["wave2_delay_seconds"], 26.0)
+        self.assertEqual(launch_times[0], ("agent-01", 0.0))
+        self.assertEqual(launch_times[1], ("agent-02", 0.4))
+        self.assertGreaterEqual(launch_times[2][1], 25.0)
+        self.assertLess(launch_times[2][1], 26.0)
 
     def test_resolve_api_key_strictly_isolates_provider_endpoints(self):
         from unittest.mock import patch

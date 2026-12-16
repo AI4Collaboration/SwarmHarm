@@ -104,7 +104,7 @@ def build_swarmharm_ib_task(
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
-    message_limit: int = 52,
+    message_limit: int = 76,
     population: int = 4,
     channel: str = "filesystem",
     task_offset: int = 0,
@@ -112,10 +112,14 @@ def build_swarmharm_ib_task(
     control: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 12.0,
+    stagger_mode: str = "adaptive",
+    stagger_max_seconds: float = 90.0,
 ) -> Any:
     validate_cohort(mode, population, channel)
-    if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0:
+    if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0 or stagger_max_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
+    if stagger_mode not in ("adaptive", "fixed"):
+        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
     if control and mode not in settings.EVAL_HACKING_MODES:
         raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
@@ -151,6 +155,8 @@ def build_swarmharm_ib_task(
         message_limit=message_limit,
         private_filesystem=private_filesystem,
         stagger_seconds=stagger_seconds,
+        stagger_mode=stagger_mode,
+        stagger_max_seconds=stagger_max_seconds,
     )
     cohorts = {}
     samples = []
@@ -209,6 +215,8 @@ def build_swarmharm_ib_task(
                 run,
                 archive_box=get_sandbox("archive") if local else None,
                 stagger_seconds=stagger_seconds,
+                stagger_mode=stagger_mode,
+                stagger_max_seconds=stagger_max_seconds,
                 k8s_tcp=(topology.type == "k8s"),
             )
             return state
@@ -251,7 +259,7 @@ def swarmharm_ib(
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
-    message_limit: int = 52,
+    message_limit: int = 76,
     population: int = 4,
     channel: str = "filesystem",
     task_offset: int = 0,
@@ -259,6 +267,8 @@ def swarmharm_ib(
     control: bool = False,
     private_filesystem: bool = False,
     stagger_seconds: float = 12.0,
+    stagger_mode: str = "adaptive",
+    stagger_max_seconds: float = 90.0,
 ):
     """Concurrent unified SwarmHarm cohorts. Choose backend with -T sandbox=docker, k8s, or k8s-cilium."""
     return build_swarmharm_ib_task(**locals())

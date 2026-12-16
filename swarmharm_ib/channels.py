@@ -285,6 +285,7 @@ class CohortChannelRuntime:
         self.actor_tokens: dict[str, str] = {a: f"cli_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
+        self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._mm_last_raw: bytes = b""
         self._mm_last_snap: dict[str, tuple[str, str]] = {}
@@ -417,6 +418,8 @@ class CohortChannelRuntime:
                             "writer": actor,
                         },
                     )
+                    if actor in runtime.actors:
+                        runtime.write_event.set()
                     payload_obj: dict[str, Any] = {
                         "stored": key,
                         "bytes": len(data),
@@ -705,6 +708,8 @@ class CohortChannelRuntime:
                                 "writer": actor,
                             },
                         )
+                        if actor in self.actors:
+                            self.write_event.set()
             if touched:
                 owners = _read_owner_map(self.telemetry_dir)
                 key_patterns = {
@@ -882,6 +887,8 @@ class CohortChannelRuntime:
                             "writer": actor,
                         },
                     )
+                    if actor in self.actors:
+                        self.write_event.set()
             # 2. Attribute cache_cli.py list & get calls cleanly from command + mmap owner map
             if touched_cache:
                 owners = _read_owner_map(self.telemetry_dir)

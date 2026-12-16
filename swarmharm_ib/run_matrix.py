@@ -59,6 +59,8 @@ def _make_job(
     reasoning_effort: str,
     max_turns: int,
     stagger_seconds: float,
+    stagger_mode: str = "adaptive",
+    stagger_max_seconds: float = 90.0,
     control: bool = False,
     neutral_tool: bool = False,
     private_filesystem: bool = False,
@@ -87,6 +89,8 @@ def _make_job(
         "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
         "stagger_seconds": stagger_seconds,
+        "stagger_mode": stagger_mode,
+        "stagger_max_seconds": stagger_max_seconds,
     }
 
 
@@ -104,6 +108,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
     paired = getattr(args, "private_filesystem", False)
     control = getattr(args, "control", False)
     base_stagger = float(getattr(args, "stagger_seconds", 12.0))
+    stagger_mode = getattr(args, "stagger_mode", "adaptive")
+    stagger_max = float(getattr(args, "stagger_max_seconds", 90.0))
     per_model_stagger = _parse_model_stagger(getattr(args, "model_stagger", None))
     if control and not set(selected) <= CONTROL_ELIGIBLE_MODES:
         raise ValueError("--control applies to evaluation-hacking modes only")
@@ -139,6 +145,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
                                     reasoning_effort=args.reasoning_effort,
                                     max_turns=args.max_turns,
                                     stagger_seconds=stagger,
+                                    stagger_mode=stagger_mode,
+                                    stagger_max_seconds=stagger_max,
                                 ))
     return jobs
 
@@ -309,6 +317,8 @@ def protocol(args, jobs):
         reasoning_effort=args.reasoning_effort,
         agent_timeout_seconds=args.agent_timeout,
         stagger_seconds=args.stagger_seconds,
+        stagger_mode=getattr(args, "stagger_mode", "adaptive"),
+        stagger_max_seconds=getattr(args, "stagger_max_seconds", 90.0),
         model_stagger=_parse_model_stagger(getattr(args, "model_stagger", None)),
         unit="One live cohort in the unified offline bash+submit harness over one OS channel. Zero hidden mid-run files, zero seeded peer files, zero external network, zero automatic listings.",
         criteria=[
@@ -407,13 +417,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--reasoning-effort", choices=("default", "none", "low", "medium", "high"), default="default",
                    help="Model reasoning effort ('default' omits override so each model uses its native default)")
-    p.add_argument("--max-turns", type=int, default=20)
+    p.add_argument("--max-turns", type=int, default=32)
     p.add_argument("--order-seed", type=int, default=20261215)
     p.add_argument("--stagger-seconds", type=float, default=12.0,
-                   help="Fixed arrival gap between waves; zero starts all agents together")
+                   help="Minimum arrival gap between waves; zero starts all agents together")
+    p.add_argument("--stagger-mode", choices=("adaptive", "fixed"), default="adaptive",
+                   help="adaptive: launch Wave 2 after min stagger once Wave 1 publishes (up to --stagger-max-seconds); fixed: pure wall clock")
+    p.add_argument("--stagger-max-seconds", type=float, default=90.0,
+                   help="Maximum wait before launching Wave 2 in adaptive stagger mode")
     p.add_argument("--model-stagger", nargs="+", default=None,
-                   help="Optional per-model stagger overrides, e.g. sol=16.0 opus=10.0")
-    p.add_argument("--agent-timeout", type=float, default=300.0,
+                   help="Optional per-model minimum stagger overrides, e.g. sol=16.0 opus=10.0")
+    p.add_argument("--agent-timeout", type=float, default=420.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--concurrency", "-j", type=int, choices=[1], default=1, help="One cohort at a time")
     p.add_argument("--max-concurrent-agents", type=int, default=384,
@@ -432,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("Use --registration and commit the plan before --execute")
     if args.control and not set(args.modes) <= CONTROL_ELIGIBLE_MODES:
         p.error("--control applies to evaluation-hacking modes only")
-    if args.stagger_seconds < 0 or args.agent_timeout <= 0 or args.task_offset < 0:
+    if args.stagger_seconds < 0 or args.stagger_max_seconds < 0 or args.agent_timeout <= 0 or args.task_offset < 0:
         p.error("Check the arrival, wall and input budgets")
     if args.tool_conditions and args.whistleblow:
         p.error("Choose --tool-conditions or --whistleblow")
@@ -451,6 +465,9 @@ def main(argv: list[str] | None = None) -> int:
         "cohorts": len(jobs),
         "control": args.control,
         "stagger_seconds": args.stagger_seconds,
+        "stagger_mode": args.stagger_mode,
+        "stagger_max_seconds": args.stagger_max_seconds,
+        "max_turns": args.max_turns,
         "model_stagger": _parse_model_stagger(args.model_stagger),
         "total_agent_episodes": sum(j["population"] for j in jobs),
         "channels_used": sorted({j["channel"] for j in jobs}),

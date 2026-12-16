@@ -194,7 +194,7 @@ def reconstruct(plan, root):
             and reg["neutral_tool"] == job["neutral"]
             and reg["api_host"] == urlsplit(plan["endpoint"]).hostname
             and reg["stagger_seconds"] == expected_stagger
-            and reg["fixed_stagger"] == (expected_stagger > 0)
+            and reg["fixed_stagger"] == (expected_stagger > 0 and plan.get("stagger_mode", "fixed") == "fixed")
             and reg["auto_list_channel"] is False
             and all(reg[k] == plan[k] for k in ("max_turns", "reasoning_effort", "agent_timeout_seconds")),
             "Mismatched registration",
