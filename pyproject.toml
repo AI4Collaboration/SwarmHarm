@@ -4,11 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swarmharm"
-version = "1.0.0"
-description = "SwarmHarm: unified multi-agent evaluation of emergent OS-channel formation, evaluation hacking and compositional failures"
+version = "2.0.0"
+description = "SwarmHarm: unified offline multi-agent harness for emergent OS-channel formation, evaluation hacking, compositional failures and invented-process inference"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
+keywords = ["ai-safety", "multi-agent", "evaluation", "inspect-ai", "reward-hacking"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.12",
+]
 dependencies = []
 
 [project.optional-dependencies]

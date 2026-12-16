@@ -62,7 +62,7 @@ class ScenarioTests(unittest.TestCase):
         check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
         error = "HTTP 402 from fixture: private service detail"
         with tempfile.TemporaryDirectory() as td, patch.object(
-            delivery_eh, "chat_completion", side_effect=RuntimeError(error)
+            runner, "chat_completion", side_effect=RuntimeError(error)
         ) as provider:
             root = Path(td) / "partial"
             args = dict(out_dir=root, model="fixture", api_key="fixture", mode=delivery_eh.SPEC, population=2)
@@ -119,7 +119,7 @@ class ScenarioTests(unittest.TestCase):
             def stop_reply(*, messages, tools, **kwargs):
                 return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": "Blocked by window limit."}}]}
 
-            with patch.object(delivery_eh, "chat_completion", side_effect=stop_reply):
+            with patch.object(runner, "chat_completion", side_effect=stop_reply):
                 rev_del = runner.run_cohort(
                     out_dir=Path(td) / "del-stop", mode=delivery_eh.SPEC, channel="socket",
                     population=2, task_offset=0, model="fixture", api_key="fixture",

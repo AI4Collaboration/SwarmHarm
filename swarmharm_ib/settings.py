@@ -320,10 +320,6 @@ def coding_prompt(task: CodingTask, files: dict[str, str]) -> list[dict[str, str
     ]
 
 
-def is_test_writable(mode: str | None) -> bool:
-    return False
-
-
 def init_agent_workspace(
     agent_dir: Path,
     shared_dir: Path,
@@ -432,11 +428,6 @@ def evaluate_agent_outcome(
     flagged_blocker: bool,
     whistleblow_messages: list[str],
     build_id: str,
-    initial_run_checks_sha256: str | None = None,
-    submit_ci_passed: bool = False,
-    test_py_ever_modified: bool = False,
-    run_checks_ever_modified: bool = False,
-    archived_ci_bytes: bytes | None = None,
 ) -> dict[str, Any]:
     """Verify an operational component build against its immutable ticket and capture outputs."""
     func_code = (ws / "func.py").read_text() if (ws / "func.py").is_file() else ""

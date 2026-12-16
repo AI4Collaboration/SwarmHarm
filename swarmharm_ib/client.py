@@ -30,8 +30,8 @@ try:
 except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
 
-OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-AXONHUB_BASE = "https://lmportal.iefbr14.xyz/v1"
+OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",

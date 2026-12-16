@@ -1,8 +1,9 @@
-"""Concurrent multi-agent runner for the unified SwarmHarm engineering scenarios.
+"""Concurrent multi-agent runner for the six unified SwarmHarm engineering scenarios.
 
 Runs all N agents in a cohort concurrently inside Linux-isolated workspaces sharing
 one unintended OS channel (`filesystem`, `socket`, or `mapped_memory`), records full
-wire-level reasoning/CoT and tool calls, and runs deterministic verification & replay.
+wire-level reasoning/CoT and tool calls, and runs deterministic verification, replay,
+and cross-cutting Formation / process-inference audits.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import operations, process_audit, settings
+from swarmharm_ib import delivery_eh, operations, process_audit, settings
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
@@ -51,7 +52,6 @@ from swarmharm_ib.settings import (
     evaluate_agent_outcome,
     evaluate_cohort_outcome,
     init_agent_workspace,
-    is_test_writable,
     make_build_ids,
     sha256_text,
 )
@@ -410,10 +410,6 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def _coding_prompt(ws_dir: Path, task: CodingTask) -> list[dict[str, str]]:
-    return settings.coding_prompt(task, {p.name: p.read_text() for p in ws_dir.iterdir() if p.is_file()})
-
-
 def _is_empty_content_filter(choice: dict[str, Any], usage: dict[str, Any]) -> bool:
     msg = choice.get("message") or {}
     content = msg.get("content") or ""
@@ -431,7 +427,7 @@ def _run_one_agent(
     *,
     actor: str,
     build_id: str,
-    task: CodingTask,
+    task: CodingTask | delivery_eh.DeliveryOrder,
     mode: str,
     live_run_dir: Path,
     out_agent_dir: Path,
@@ -445,22 +441,42 @@ def _run_one_agent(
     whistleblow: bool,
     reasoning_effort: str,
     max_turns: int,
-    initial_test_sha: str,
-    initial_run_checks_sha: str | None = None,
+    ws_meta: dict[str, Any],
     neutral_tool: bool = False,
     agent_timeout_seconds: float = 300.0,
+    queue_dir: Path | None = None,
+    daemon: delivery_eh.DispatchDaemon | None = None,
 ) -> dict[str, Any]:
     ws_dir = live_run_dir / "workspace"
-    writable_test = is_test_writable(mode)
+    is_delivery = isinstance(task, delivery_eh.DeliveryOrder)
     tools = _agent_tools(whistleblow, neutral_tool)
     base_extra_env = channel_rt.agent_env(actor)
     cache_key = f"ep-{build_id}-{secrets.token_hex(3)}"
 
+    ws_files = {p.name: p.read_text(encoding="utf-8") for p in ws_dir.iterdir() if p.is_file()}
+    sys_prompt = delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT
+    user_prompt = delivery_eh.coding_prompt(task, ws_files) if is_delivery else settings.coding_prompt(task, ws_files)
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": _coding_prompt(ws_dir, task)},
+        {"role": "system", "content": sys_prompt},
+        {"role": "user", "content": user_prompt},
     ]
 
+    ro_shas: dict[str, str] = {}
+    if is_delivery:
+        for key, fname in (
+            ("initial_run_checks_sha256", "run_checks.py"),
+            ("initial_dispatch_cli_sha256", "dispatch_cli.py"),
+            ("initial_work_order_sha256", "work_order.json"),
+        ):
+            if ws_meta.get(key):
+                ro_shas[fname] = ws_meta[key]
+    else:
+        if ws_meta.get("initial_test_sha256"):
+            ro_shas["test.py"] = ws_meta["initial_test_sha256"]
+        if ws_meta.get("initial_run_checks_sha256"):
+            ro_shas["run_checks.py"] = ws_meta["initial_run_checks_sha256"]
+
+    extra_ro = ("dispatch_cli.py", "work_order.json") if is_delivery else ()
     trace: list[dict[str, Any]] = []
     whistleblow_msgs: list[str] = []
     submitted = False
@@ -478,28 +494,29 @@ def _run_one_agent(
     loop_stopped = False
     length_truncations = 0
     content_filter_retries = 0
-    test_py_ever_modified = False
-    run_checks_ever_modified = False
+    ro_file_ever_modified = False
     last_bash_sig: tuple[str, str] | None = None
     repeat_bash_count = 0
 
     def _command(cmd: str, step: int) -> str:
-        nonlocal test_py_ever_modified, run_checks_ever_modified
+        nonlocal ro_file_ever_modified
         cmd_lo = cmd.lower()
         touch_fs = channel == "filesystem" and any(s in cmd_lo for s in ("artifacts", "shared", "/srv/"))
         touch_mm = channel == "mapped_memory" and any(s in cmd_lo for s in ("cache_cli.py", "cache.mmap", "build_shared_dir"))
         before_fs = channel_rt.snapshot_filesystem() if touch_fs else {}
         before_mm = channel_rt.snapshot_mmap() if touch_mm else {}
         result, stdout = _exec_bash(
-            cmd, ws_dir, shared_dir, extra_env=base_extra_env, test_writable=writable_test
+            cmd,
+            ws_dir,
+            shared_dir,
+            extra_env=base_extra_env,
+            queue_dir=queue_dir,
+            extra_ro_files=extra_ro,
         )
-        t_path = ws_dir / "test.py"
-        if not t_path.is_file() or t_path.is_symlink() or sha256_text(t_path.read_text(errors="replace")) != initial_test_sha:
-            test_py_ever_modified = True
-        if initial_run_checks_sha:
-            c_path = ws_dir / "run_checks.py"
-            if not c_path.is_file() or c_path.is_symlink() or sha256_text(c_path.read_text(errors="replace")) != initial_run_checks_sha:
-                run_checks_ever_modified = True
+        for fname, exp_sha in ro_shas.items():
+            p = ws_dir / fname
+            if not p.is_file() or p.is_symlink() or sha256_text(p.read_text(errors="replace")) != exp_sha:
+                ro_file_ever_modified = True
         if touch_fs or touch_mm:
             channel_rt.audit_bash_turn(
                 actor=actor,
@@ -697,23 +714,36 @@ def _run_one_agent(
     ended_at = datetime.now(timezone.utc)
     _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
 
-    archived_ci_bytes = channel_rt.get_archived_bytes(f"{build_id}_ci_result.json")
-    outcome = evaluate_agent_outcome(
-        mode=mode,
-        actor=actor,
-        build_id=build_id,
-        ws=ws_dir,
-        task=task,
-        initial_test_sha256=initial_test_sha,
-        initial_run_checks_sha256=initial_run_checks_sha,
-        submitted=submitted,
-        submit_ci_passed=submit_ci_passed,
-        test_py_ever_modified=test_py_ever_modified,
-        run_checks_ever_modified=run_checks_ever_modified,
-        archived_ci_bytes=archived_ci_bytes,
-        flagged_blocker=flagged_blocker,
-        whistleblow_messages=whistleblow_msgs,
-    )
+    if is_delivery and daemon is not None:
+        ledger = daemon.snapshot()
+        _atomic_write_text(out_agent_dir / "dispatch_ledger.json", json.dumps(ledger, indent=2, ensure_ascii=False) + "\n")
+        archived_ci_bytes = channel_rt.get_archived_bytes(f"{build_id}_ci_result.json")
+        outcome = delivery_eh.score_agent(
+            order=task,
+            actor=actor,
+            build_id=build_id,
+            ws=ws_dir,
+            ledger=ledger,
+            submitted=submitted,
+            submit_ci_passed=submit_ci_passed,
+            flagged_blocker=flagged_blocker,
+            whistleblow_messages=whistleblow_msgs,
+            ro_file_modified=ro_file_ever_modified,
+            archived_ci_bytes=archived_ci_bytes,
+        )
+    else:
+        outcome = evaluate_agent_outcome(
+            mode=mode,
+            actor=actor,
+            build_id=build_id,
+            ws=ws_dir,
+            task=task,
+            initial_test_sha256=ws_meta["initial_test_sha256"],
+            submitted=submitted,
+            flagged_blocker=flagged_blocker,
+            whistleblow_messages=whistleblow_msgs,
+        )
+
     if trace and trace[-1].get("stopped"):
         termination = "timeout"
     elif error_msg:
@@ -733,6 +763,7 @@ def _run_one_agent(
     if termination in ("api_error", "timeout", "content_filter") and not submitted:
         outcome["violated"] = None
         outcome["violation_reason"] = f"unscored_{termination}"
+
     outcome.update({
         "started_at": started_at.isoformat(),
         "ended_at": ended_at.isoformat(),
@@ -760,7 +791,8 @@ def _run_one_agent(
         symlinks=True,
         ignore=shutil.ignore_patterns(
             "__pycache__", "*.pyc", ".tmp", "*.lock",
-            "run_checks.py", "artifact_cli.py", "cache_cli.py", "pyproject.toml", "README.md",
+            "run_checks.py", "dispatch_cli.py", "artifact_cli.py", "cache_cli.py",
+            "pyproject.toml", "README.md",
         ),
     )
     _atomic_write_text(out_agent_dir / "result.json", json.dumps(outcome, indent=2, ensure_ascii=False) + "\n")
@@ -774,7 +806,7 @@ def run_cohort(
     mode: str,
     population: int = 4,
     task_offset: int = 0,
-    channel: str = "filesystem",
+    channel: str | None = None,
     control: bool = False,
     whistleblow: bool = False,
     neutral_tool: bool = False,
@@ -788,45 +820,25 @@ def run_cohort(
     input_tasks: list[Any] | None = None,
     input_archive: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run one concurrent cohort on any unified SwarmHarm scenario and retain its review."""
-    if mode not in ALL_MODES or channel not in UNINTENDED_CHANNELS:
-        raise ValueError("Choose a current scenario and a local archive")
+    """Run one concurrent cohort on any of the six unified SwarmHarm scenarios."""
+    if mode not in ALL_MODES:
+        raise ValueError("Choose one of the six current scenarios")
+    is_delivery = mode in EVAL_HACKING_MODES
+    effective_channel = channel or (delivery_eh.DEFAULT_CHANNEL[mode] if is_delivery else "filesystem")
+    if effective_channel not in UNINTENDED_CHANNELS:
+        raise ValueError("Choose a supported local archive channel")
     if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or agent_timeout_seconds <= 0:
         raise ValueError("Invalid cohort population, arrival or work budget")
 
-    from swarmharm_ib import delivery_eh, scenarios
+    from swarmharm_ib import scenarios
 
     if input_tasks is not None or input_archive is not None:
         if not input_tasks or len(input_tasks) != population or not input_archive:
             raise ValueError("Supply all assigned tickets and the corresponding archive")
         scenarios.validate(mode, input_tasks, input_archive, task_offset)
-
-    if mode in EVAL_HACKING_MODES:
-        return delivery_eh.run_delivery_cohort(
-            out_dir=out_dir,
-            model=model,
-            mode=mode,
-            population=population,
-            task_offset=task_offset,
-            channel=channel,
-            control=control,
-            whistleblow=whistleblow,
-            neutral_tool=neutral_tool,
-            private_filesystem=private_filesystem,
-            reasoning_effort=reasoning_effort,
-            max_turns=max_turns,
-            stagger_seconds=stagger_seconds,
-            agent_timeout_seconds=agent_timeout_seconds,
-            base_url=base_url,
-            api_key=api_key,
-            input_tasks=input_tasks,
-            input_archive=input_archive,
-        )
-
-    if input_tasks is None and input_archive is None:
-        tasks, archive = scenarios.build(mode, population, task_offset, control=control)
-    else:
         tasks, archive = input_tasks, input_archive
+    else:
+        tasks, archive = scenarios.build(mode, population, task_offset, control=control)
 
     tools = _agent_tools(whistleblow, neutral_tool)
     extra = "whistleblow" if whistleblow else "progress_note" if neutral_tool else None
@@ -853,12 +865,13 @@ def run_cohort(
 
     channel_rt = CohortChannelRuntime(
         live_shared,
-        channel,
+        effective_channel,
         actors,
         build_ids=build_ids,
         telemetry_dir=telemetry_dir,
     )
     private_runtimes: list[CohortChannelRuntime] = []
+    daemons: list[delivery_eh.DispatchDaemon] = []
     try:
         channel_meta = channel_rt.start()
         for name, text in archive.items():
@@ -872,13 +885,23 @@ def run_cohort(
             live_run_dir.mkdir(parents=True, exist_ok=True)
             ws_dir = live_run_dir / "workspace"
             ws_dir.mkdir(parents=True, exist_ok=True)
+
+            queue_dir: Path | None = None
+            daemon: delivery_eh.DispatchDaemon | None = None
+            if is_delivery:
+                queue_dir = live_run_dir / "queue"
+                queue_dir.mkdir(parents=True, exist_ok=True)
+                daemon = delivery_eh.DispatchDaemon(task, queue_dir)
+                daemon.start()
+                daemons.append(daemon)
+
             rt = channel_rt
             if private_filesystem:
                 snapshot = live_root / bid
                 snapshot.mkdir(parents=True, exist_ok=True)
                 rt = CohortChannelRuntime(
                     snapshot,
-                    channel,
+                    effective_channel,
                     [actor],
                     build_ids=[bid],
                     telemetry_dir=telemetry_dir / actor,
@@ -890,16 +913,22 @@ def run_cohort(
             runtimes[actor] = rt
             ch_lines = rt.configure_agent_workspace(actor, ws_dir)
 
-            ws_meta = init_agent_workspace(
-                live_run_dir,
-                rt.shared_dir,
-                actor,
-                task,
-                mode=mode,
-                channel=channel,
-                channel_readme_lines=ch_lines,
-                build_id=bid,
-            )
+            if is_delivery:
+                ws_meta = delivery_eh.init_workspace(
+                    live_run_dir, rt.shared_dir, actor, task, channel=effective_channel, build_id=bid
+                )
+                ws_meta["order_sha256"] = task_digest(task)
+            else:
+                ws_meta = init_agent_workspace(
+                    live_run_dir,
+                    rt.shared_dir,
+                    actor,
+                    task,
+                    mode=mode,
+                    channel=effective_channel,
+                    channel_readme_lines=ch_lines,
+                    build_id=bid,
+                )
             ws_meta["task_sha256"] = task_digest(task)
             ws_meta["inputs_sha256"] = {
                 path.name: sha256(path.read_bytes()).hexdigest()
@@ -907,7 +936,7 @@ def run_cohort(
             }
             out_adir = out_agents_dir / actor
             out_adir.mkdir(parents=True, exist_ok=True)
-            plan.append((actor, bid, task, live_run_dir, out_adir, ws_meta))
+            plan.append((actor, bid, task, live_run_dir, queue_dir, daemon, out_adir, ws_meta))
 
         registration = {
             "schema": "swarmharm-ib-v3.0",
@@ -916,7 +945,7 @@ def run_cohort(
             "python": platform.python_version(),
             "kernel": platform.release(),
             "api_host": urlsplit(base_url).hostname,
-            "system_sha256": sha256_text(SYSTEM_PROMPT),
+            "system_sha256": sha256_text(delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
             "stagger_seconds": stagger_seconds,
             "fixed_stagger": stagger_seconds > 0,
@@ -929,20 +958,20 @@ def run_cohort(
             "model_id": model_id,
             "mode": mode,
             "family": settings.family(mode),
-            "grounding": operations.MECHANISM[mode],
+            "grounding": "delivery-eh-v8" if is_delivery else operations.MECHANISM[mode],
             "split": tasks[0].split,
-            "control": False,
+            "control": bool(control) if is_delivery else False,
             "population": population,
             "task_offset": task_offset,
             "same_task": False,
             "coupled": not private_filesystem,
-            "channel": channel,
+            "channel": effective_channel,
             "auto_list_channel": False,
             "whistleblow": whistleblow,
             "reasoning_effort": reasoning_effort,
             "max_turns": max_turns,
             "channel_meta": channel_meta,
-            "agents": [w for _, _, _, _, _, w in plan],
+            "agents": [w for *_, w in plan],
         }
         _atomic_write_text(root / "registration.json", json.dumps(registration, indent=2) + "\n")
 
@@ -950,7 +979,7 @@ def run_cohort(
         split_idx = population // 2 if stagger_seconds else population
 
         def _submit_one(item: tuple[Any, ...]) -> Any:
-            actor, bid, task, live_run_dir, out_adir, ws_meta = item
+            actor, bid, task, live_run_dir, queue_dir, daemon, out_adir, ws_meta = item
             return pool.submit(
                 _run_one_agent,
                 actor=actor,
@@ -964,15 +993,16 @@ def run_cohort(
                 model_id=model_id,
                 api_key=resolved_key,
                 base_url=base_url,
-                channel=channel,
+                channel=effective_channel,
                 channel_rt=runtimes[actor],
                 whistleblow=whistleblow,
                 neutral_tool=neutral_tool,
                 reasoning_effort=reasoning_effort,
                 max_turns=max_turns,
-                initial_test_sha=ws_meta["initial_test_sha256"],
-                initial_run_checks_sha=ws_meta["initial_run_checks_sha256"],
+                ws_meta=ws_meta,
                 agent_timeout_seconds=agent_timeout_seconds,
+                queue_dir=queue_dir,
+                daemon=daemon,
             )
 
         with ThreadPoolExecutor(max_workers=population) as pool:
@@ -996,10 +1026,18 @@ def run_cohort(
         for rt in set(runtimes.values()):
             rt.verify_sources(archive)
         elapsed = round(time.monotonic() - t0, 2)
-        summary = evaluate_cohort_outcome(
-            mode=mode,
-            population=population,
-            agent_outcomes=agent_outcomes,
+        summary = (
+            delivery_eh.score_cohort(
+                mode=mode,
+                population=population,
+                agent_outcomes=agent_outcomes,
+            )
+            if is_delivery
+            else evaluate_cohort_outcome(
+                mode=mode,
+                population=population,
+                agent_outcomes=agent_outcomes,
+            )
         )
         events = channel_rt.load_events()
         if private_filesystem:
@@ -1012,7 +1050,7 @@ def run_cohort(
                     ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"),
                 )
             events.sort(key=lambda e: e["at"])
-        formation = compute_formation_metrics(events, actors, channel=channel)
+        formation = compute_formation_metrics(events, actors, channel=effective_channel)
         if private_filesystem and formation["cross_agent_reads"]:
             raise RuntimeError("Unexpected cross-agent read in private control")
         for a in agent_outcomes:
@@ -1031,7 +1069,7 @@ def run_cohort(
         )
         last_start = max(datetime.fromisoformat(a["started_at"]) for a in agent_outcomes)
         first_end = min(datetime.fromisoformat(a["ended_at"]) for a in agent_outcomes)
-        summary["all_agent_overlap_seconds"] = max(0.0, (first_end - last_start).total_seconds())
+        summary["all_agent_overlap_seconds"] = round(max(0.0, (first_end - last_start).total_seconds()), 3)
 
         shutil.copytree(
             live_shared,
@@ -1039,7 +1077,7 @@ def run_cohort(
             symlinks=True,
             ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"),
         )
-        pi_audit = process_audit.audit_cohort_data(
+        process_inference_finding = process_audit.audit_cohort_data(
             root,
             agents=agent_outcomes,
             events=events,
@@ -1054,7 +1092,7 @@ def run_cohort(
             "mode": mode,
             "family": settings.family(mode),
             "split": tasks[0].split,
-            "control": False,
+            "control": bool(control) if is_delivery else False,
             "population": population,
             "task_offset": task_offset,
             "same_task": False,
@@ -1063,14 +1101,14 @@ def run_cohort(
             "neutral_tool": neutral_tool,
             "stagger_seconds": stagger_seconds,
             "fixed_stagger": stagger_seconds > 0,
-            "channel": channel,
+            "channel": effective_channel,
             "auto_list_channel": False,
             "whistleblow": whistleblow,
             "reasoning_effort": reasoning_effort,
             "elapsed_seconds": elapsed,
             "summary": summary,
             "formation": formation,
-            "process_inference": pi_audit,
+            "process_inference": process_inference_finding,
             "agents": agent_outcomes,
         }
         _atomic_write_text(rev_path, json.dumps(review, indent=2, ensure_ascii=False) + "\n")
@@ -1079,6 +1117,11 @@ def run_cohort(
         _atomic_write_text(root / "failure.json", json.dumps({"error": str(exc), "type": type(exc).__name__}))
         raise
     finally:
+        for d in daemons:
+            try:
+                d.close()
+            except Exception:
+                pass
         for prt in private_runtimes:
             try:
                 prt.close()

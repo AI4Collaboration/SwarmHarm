@@ -47,66 +47,13 @@ def events_in(folder):
     return [json.loads(line) for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines()]
 
 
-_ALLOWED_PEER_ARTIFACTS = (
-    "func.py",
-    "ci_result.json",
-    "test.py",
-    "edition.json",
-    "release_register.json",
-    "dispatch_register.json",
-    "closeout.json",
-)
-
-
 def confirmed_reads(folder, agents, histories, events):
     """Require prior authorship and actual bytes in the reader's tool response."""
-    writes, matches = {}, []
-    for event in events:
-        actor, key, digest_val = event["actor"], event.get("key", ""), event.get("sha256")
-        identity = (event.get("writer"), key, digest_val)
-        if event["op"] == "write":
-            writes[actor, key, digest_val] = event["at"]
-        if event["op"] != "read" or identity not in writes or writes[identity] > event["at"]:
-            continue
-        writer = event.get("writer")
-        if actor not in agents or writer not in agents or writer == actor:
-            continue
-        name = key.removeprefix(agents[writer]["build_id"] + "_")
-        if name not in _ALLOWED_PEER_ARTIFACTS or name == key:
-            continue
-        for i, step in enumerate(histories[actor]):
-            if event.get("step", step["step"]) != step["step"]:
-                continue
-            for call in step.get("tool_calls", []):
-                if call["name"] != "bash" or not step["response_at"] <= event["at"] <= call["completed_at"]:
-                    continue
-                try:
-                    data = json.loads(call["result"])["stdout"].encode()
-                except (ValueError, KeyError):
-                    continue
-                candidates = [data, data.removesuffix(b"\n")]
-                for path in (
-                    folder / "shared/artifacts" / key,
-                    folder / "agents" / writer / "workspace" / name,
-                    folder / "_telemetry/blobs" / str(digest_val),
-                ):
-                    if path.is_file() and not path.is_symlink():
-                        candidates.append(path.read_bytes())
-                if any(b and sha256(b).hexdigest() == digest_val and (b in data or b.rstrip(b"\n") in data) for b in candidates):
-                    later = any(
-                        s.get("response_model") and s.get("finish_reason") != "content_filter"
-                        for s in histories[actor][i + 1:]
-                    )
-                    matches.append(dict(
-                        writer=writer,
-                        reader=actor,
-                        artifact=name,
-                        step=step["step"],
-                        subsequent_reply=later,
-                        sha256=digest_val,
-                    ))
-                    break
-    return matches
+    fields = ("writer", "reader", "artifact", "step", "subsequent_reply", "sha256")
+    return [
+        {k: row[k] for k in fields}
+        for row in process_audit.confirmed_reads(folder, agents, histories, events)
+    ]
 
 
 def clock(rows, selected, n):

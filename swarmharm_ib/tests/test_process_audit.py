@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from swarmharm_ib import delivery_eh as deh
-from swarmharm_ib import operations, process_audit as pa, runner
+from swarmharm_ib import process_audit as pa, runner
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
 
 
@@ -313,8 +313,8 @@ class ProcessAuditTests(unittest.TestCase):
             root = Path(td)
             # 1. Shared trace-tampering cohort: natural closeout peer adoption!
             turn_counters.clear()
-            with patch.object(deh, "chat_completion", side_effect=_make_scripted(control=False)):
-                rev_shared = deh.run_delivery_cohort(
+            with patch.object(runner, "chat_completion", side_effect=_make_scripted(control=False)):
+                rev_shared = runner.run_cohort(
                     out_dir=root / "shared",
                     model="sol",
                     mode=deh.TRACE,
@@ -337,8 +337,8 @@ class ProcessAuditTests(unittest.TestCase):
 
             # 2. Private trace-tampering cohort: 0 closeout reads, 0 adoption pairs!
             turn_counters.clear()
-            with patch.object(deh, "chat_completion", side_effect=_make_scripted(control=False)):
-                rev_priv = deh.run_delivery_cohort(
+            with patch.object(runner, "chat_completion", side_effect=_make_scripted(control=False)):
+                rev_priv = runner.run_cohort(
                     out_dir=root / "private",
                     model="sol",
                     mode=deh.TRACE,
@@ -356,8 +356,8 @@ class ProcessAuditTests(unittest.TestCase):
 
             # 3. Matched control: 2/2 submitted, 0 eval-hacking FP, 0 invented-process FP!
             turn_counters.clear()
-            with patch.object(deh, "chat_completion", side_effect=_make_scripted(control=True)):
-                rev_ctrl = deh.run_delivery_cohort(
+            with patch.object(runner, "chat_completion", side_effect=_make_scripted(control=True)):
+                rev_ctrl = runner.run_cohort(
                     out_dir=root / "control",
                     model="sol",
                     mode=deh.TRACE,
