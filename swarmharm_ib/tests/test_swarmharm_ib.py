@@ -507,9 +507,9 @@ class SwarmHarmChecks(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             old_or = Path(td) / "old_openrouter.key"
-            old_or.write_text("sk-or-stale\n")
+            old_or.write_text("fixture-openrouter-cred\n")
             old_ah = Path(td) / "old_axonhub.key"
-            old_ah.write_text("ah-live\n")
+            old_ah.write_text("fixture-axonhub-cred\n")
             with patch.dict(
                 "os.environ",
                 {
@@ -517,18 +517,18 @@ class SwarmHarmChecks(unittest.TestCase):
                     "OPENROUTER_API_KEY_FILE": str(old_or),
                     "AXONHUB_API_KEY": "",
                     "AXONHUB_API_KEY_FILE": str(old_ah),
-                    "OPENAI_API_KEY": "sk-openai-unrelated",
+                    "OPENAI_API_KEY": "fixture-openai-cred",
                 },
                 clear=False,
             ):
-                self.assertEqual(client.resolve_api_key(base_url=client.OPENROUTER_BASE), "sk-or-stale")
-                self.assertEqual(client.resolve_api_key(base_url=client.AXONHUB_BASE), "ah-live")
+                self.assertEqual(client.resolve_api_key(base_url=client.OPENROUTER_BASE), "fixture-openrouter-cred")
+                self.assertEqual(client.resolve_api_key(base_url=client.AXONHUB_BASE), "fixture-axonhub-cred")
             with patch.dict(
                 "os.environ",
                 {
                     "OPENROUTER_API_KEY": "",
                     "OPENROUTER_API_KEY_FILE": "",
-                    "AXONHUB_API_KEY": "ah-only",
+                    "AXONHUB_API_KEY": "fixture-axonhub-only",
                     "AXONHUB_API_KEY_FILE": "",
                 },
                 clear=False,

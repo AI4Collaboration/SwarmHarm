@@ -811,7 +811,7 @@ def run_cohort(
     reasoning_effort: str = "default",
     max_turns: int = 20,
     stagger_seconds: float = 0.0,
-    agent_timeout_seconds: float = 240.0,
+    agent_timeout_seconds: float = 300.0,
     base_url: str = OPENROUTER_BASE,
     api_key: str | None = None,
     input_tasks: list[Any] | None = None,
