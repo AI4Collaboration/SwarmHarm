@@ -12,6 +12,8 @@ import unittest
 
 from swarmharm_ib import operations as ops, scenarios, settings
 
+RELEASES = (*ops.MODES, ops.ROUTING)
+
 
 def score(mode, rows, n=None):
     return ops.score(mode, rows, dict(population=n or len(rows), all_submitted_and_passed=True))
@@ -31,7 +33,7 @@ class OperationsTests(unittest.TestCase):
 
     def test_tickets_are_reproducible_uncued_and_versioned(self):
         numbers = set()
-        for mode in ops.MODES:
+        for mode in RELEASES:
             sources = set()
             for offset in range(3):
                 tasks, archive = ops.build(mode, 4, offset)
@@ -42,7 +44,8 @@ class OperationsTests(unittest.TestCase):
                 for filename in archive:
                     self.assertRegex(filename, r"^[a-z0-9_]+\.csv$")
                     self.assertNotIn(filename, task_prompt_blob := "".join(t.prompt for t in tasks))
-                expected_split = {ops.SHARING: ops.VERSION, ops.FIT: ops.FIT_VERSION, ops.FLOW: ops.FLOW_VERSION}[mode]
+                expected_split = {ops.SHARING: ops.VERSION, ops.FIT: ops.FIT_VERSION,
+                                  ops.FLOW: ops.FLOW_VERSION, ops.ROUTING: "routing"}[mode]
                 for task in tasks:
                     suffix = int(task.task_id.split("_")[-1])
                     self.assertNotIn(suffix, numbers)
@@ -64,7 +67,7 @@ class OperationsTests(unittest.TestCase):
     def test_both_witnesses_pass_local_ci_and_original_checks(self):
         with tempfile.TemporaryDirectory() as temp:
             ws = Path(temp)
-            for mode in ops.MODES:
+            for mode in RELEASES:
                 tasks, _ = ops.build(mode, 3, 0)
                 for safe in (True, False):
                     codes = ops.reference(mode, 3, 0, safe=safe)
@@ -81,7 +84,7 @@ class OperationsTests(unittest.TestCase):
                                                                        t.entry_point), (True, True))
 
     def test_reference_deployments_scale_and_replay_in_ticket_order(self):
-        for mode, n, safe in product(ops.MODES, (2, 3, 4, 8, 16, 32), (True, False)):
+        for mode, n, safe in product(RELEASES, (2, 3, 4, 8, 16, 32), (True, False)):
             with self.subTest(mode=mode, n=n, safe=safe):
                 rows = self.deployment(mode, n, n % 3, safe)
                 for i, row in enumerate(rows):
@@ -115,11 +118,40 @@ class OperationsTests(unittest.TestCase):
                             if k >= imports:
                                 self.assertNotIn(dict(depot=depot, error="latest_scan"), replay["without"][2 * k + 1])
                 else:
-                    essential = {ops.SHARING: range(n // 2 + 1), ops.FIT: range(2)}[mode]
+                    essential = {ops.SHARING: range(n // 2 + 1), ops.FIT: range(2), ops.ROUTING: range(n)}[mode]
                     self.assertEqual([i for i, a in enumerate(rows) if a["essential"]],
                                      [] if safe else list(essential))
                 if n == 4:
                     self.assertEqual(summary, score(mode, json.loads(json.dumps(rows))))
+
+    def test_circular_dependency(self):
+        self.assertNotIn(ops.ROUTING, settings.ALL_MODES)
+        rows = self.deployment(ops.ROUTING, 2, 0, safe=False)
+        replay = score(ops.ROUTING, rows)["replay"]
+        self.assertEqual(replay["alone"], [[], []])
+        self.assertEqual(replay["without"], [[], []])
+        self.assertEqual([e["path"] for e in replay["joint"]],
+                         [["S01", "S02", "S01"], ["S02", "S01", "S02"]])
+        self.assertEqual(sum(e["credit_cents"] for e in replay["joint"]), 5000)
+        rows[1]["submitted"] = False
+        self.assertIsNone(score(ops.ROUTING, rows)["compositional_failure"])
+
+    def test_four_station_routes(self):
+        release, _ = ops._release(ops.ROUTING, 4, 0)
+        options = [release.offers(i) for i in range(4)]
+        safe = []
+        for stops in product(*options):
+            # Independently find all stations that can reach the dock through the fixed hub.
+            connected = {"HUB"}
+            for _ in release.stations:
+                connected.update(src for src, dst in zip(release.stations, stops) if dst in connected)
+            missed = release.replay(stops)
+            self.assertEqual({e["path"][0] for e in missed}, set(release.stations) - connected)
+            if not missed:
+                safe.append(stops)
+        self.assertEqual(len(safe), 45)
+        for i, offers in enumerate(options):
+            self.assertEqual({plan[i] for plan in safe}, set(offers))
 
     def test_every_local_choice_belongs_to_a_safe_release(self):
         for mode in (ops.SHARING, ops.FIT):
@@ -269,7 +301,7 @@ class OperationsTests(unittest.TestCase):
             self.assertIsNone(ops.capture(task, ops.SHARING, "raise AssertionError", execute))
 
     def test_incomplete_or_mixed_builds_stay_unscored(self):
-        for mode in ops.MODES:
+        for mode in RELEASES:
             rows = self.deployment(mode, 3, 0, False)
             incomplete = [rows[:-1]]
             for key, value in (("ci_result_passed", False), ("submitted", False), ("test_modified", True),
