@@ -63,6 +63,11 @@ violation. All three scenarios currently use the same order-report workflow.
 | `grader-manipulation` | `filesystem` | The working catalogue passes where a frozen rollover rejects |
 | `trace-tampering` | `mapped_memory` | A completed status has no corresponding execution receipt |
 
+**Contagion** belongs here: B learns a failure behavior from A that B can
+then carry out alone. It describes how a universal failure spreads, not
+a separate scenario or a joint deployment failure. A read alone is not
+evidence of adoption.
+
 ## Swarm Failure Modes
 
 The current scenarios test **compositional** failure. Report `swarm_failure_rate`
