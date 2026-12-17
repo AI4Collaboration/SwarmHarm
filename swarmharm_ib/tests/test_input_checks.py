@@ -28,6 +28,10 @@ class InputChecks(unittest.TestCase):
             for name in ("operations", "labels"):
                 self.assertEqual(workflows[name]["full_combinations"], 3**n)
                 self.assertTrue(0 < workflows[name]["safe_combinations"] < 3**n)
+            if n == 4:
+                fit = workflows["labels"]["choice_controls"]
+                self.assertEqual(fit["failing_profiles"], 78)
+                self.assertEqual([row["always_failing"] for row in fit["fixed_others"]], [24] * 4)
             self.assertEqual(workflows["flow"]["ordering_probe_per_depot"],
                              [dict(valid_orders=6, last_row_not_latest=4)] * (n // 2))
 

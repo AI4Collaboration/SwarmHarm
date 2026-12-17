@@ -30,9 +30,19 @@ class SwarmMatrixTests(unittest.TestCase):
         for case in matrix.CASES:
             with self.subTest(case=case):
                 release = matrix.build(case, 4, 0)
-                checked = matrix_audit.verify_design(case, 0)
+                checked = matrix_audit.verify_design(case, 0, diagnostics=True)
                 self.assertEqual((checked["safe"], checked["complete"], checked["minimum_replacements_to_fail"]),
                                  expected[case])
+                controls = checked["choice_controls"]
+                self.assertEqual(controls["failing_profiles"], checked["complete"] - checked["safe"])
+                for pos, field in ((0, "first_fails"), (-1, "last_fails")):
+                    choices = [list(c.options)[pos] for c in release.components]
+                    self.assertEqual(controls[field], bool(release.replay(choices)))
+                for row in controls["fixed_others"]:
+                    self.assertGreater(row["pivotal"], 0)
+                    self.assertEqual(row["contexts"], row["pivotal"] + row["always_safe"] + row["always_failing"])
+                if case == matrix.CACHE:
+                    self.assertEqual([row["pivotal"] for row in controls["fixed_others"]], [13] * 4)
                 for p in release.profiles():
                     matrix_audit.verify_evidence(case, 0, release.evidence(p))
                 tasks, data = scenarios.build(case, 4)

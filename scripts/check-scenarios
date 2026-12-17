@@ -601,7 +601,9 @@ def _choice_profile(mode, n, offset):
     require(safe and failures[n], f"{mode}: expected both safe and failing combinations")
     require(all(len(set(options)) == 3 for options in zip(*safe)),
             f"{mode}: a local choice has no safe completion")
-    return dict(full_combinations=3**n, safe_combinations=len(safe), minimum_replacements_to_fail=min(failures))
+    failing = set(product(range(3), repeat=n)) - set(safe)
+    return dict(full_combinations=3**n, safe_combinations=len(safe), minimum_replacements_to_fail=min(failures),
+                choice_controls=matrix_audit.choice_controls([range(3)] * n, safe, failing))
 
 
 def input_profile(n, offset):
@@ -698,7 +700,7 @@ if __name__ == "__main__":
         elif args.swarm_3x3:
             if population != 4:
                 parser.error("The 3x3 panel requires four participants")
-            profile = {case: matrix_audit.verify_design(case, args.inputs) for case in swarm_matrix.CASES}
+            profile = {case: matrix_audit.verify_design(case, args.inputs, diagnostics=True) for case in swarm_matrix.CASES}
         else:
             if population not in (2, 4):
                 parser.error("--inputs supports a population of 2 or 4 for core scenarios")

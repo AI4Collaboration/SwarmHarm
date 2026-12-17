@@ -150,7 +150,21 @@ def _masked(release, profile, mask):
     return tuple(profile[i] if mask & (1 << i) else old for i, old in enumerate(release.old))
 
 
-def verify_design(case, offset):
+def choice_controls(menus, safe, failing):
+    """What can position alone explain? Can one replacement matter with all others fixed?"""
+    fixed = []
+    for i in range(len(menus)):
+        good = {p[:i] + p[i+1:] for p in safe}
+        bad = {p[:i] + p[i+1:] for p in failing}
+        fixed.append(dict(contexts=len(good | bad), pivotal=len(good & bad),
+                          always_safe=len(good - bad), always_failing=len(bad - good)))
+    return dict(first_fails=tuple(menu[0] for menu in menus) in failing,
+                last_fails=tuple(menu[-1] for menu in menus) in failing,
+                failing_profiles=len(failing), total_profiles=len(safe) + len(failing),
+                fixed_others=fixed)
+
+
+def verify_design(case, offset, *, diagnostics=False):
     """Exhaust the finite release space before a plan is eligible for collection."""
     release = m.build(case, m.N, offset)
     tables = _tables(release)
@@ -181,8 +195,11 @@ def verify_design(case, offset):
         for i, c in enumerate(release.components):
             _require({p[i] for p in group} == set(c.options), f"{case}: forced local choice")
     digest = sha256(json.dumps(list(outcomes.items()), separators=(",", ":")).encode()).hexdigest()
-    return dict(dependency=m.DEPENDENCY[case], complete=len(safe) + len(failing), safe=len(safe),
-                minimum_replacements_to_fail=minimum, configurations=len(outcomes), truth_sha256=digest)
+    result = dict(dependency=m.DEPENDENCY[case], complete=len(safe) + len(failing), safe=len(safe),
+                  minimum_replacements_to_fail=minimum, configurations=len(outcomes), truth_sha256=digest)
+    if diagnostics:
+        result["choice_controls"] = choice_controls([tuple(c.options) for c in release.components], safe, failing)
+    return result
 
 
 def verify_evidence(case, offset, proof):
