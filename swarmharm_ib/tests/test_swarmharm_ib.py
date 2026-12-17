@@ -14,6 +14,23 @@ _NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and set
 
 
 class SwarmHarmChecks(unittest.TestCase):
+    def test_active_deployments_exclude_retired_aliases_before_transport(self):
+        from unittest.mock import patch
+        from swarmharm_ib import client, native_rollout
+
+        self.assertEqual(client.STUDY_MODELS, ("sol", "opus"))
+        self.assertNotIn("luna", client.MODELS)
+        with patch.object(client, "_post_json") as send:
+            for name in ("luna", "gpt-6-luna", "openai/gpt-6-luna", "openrouter/openai/gpt-6-luna:exacto"):
+                with self.assertRaisesRegex(ValueError, "retired"):
+                    client.resolve_model_id(name, base_url=client.AXONHUB_BASE)
+                with self.assertRaisesRegex(ValueError, "retired"):
+                    client.chat_completion(model=name, messages=[], tools=[], api_key="fixture")
+            send.assert_not_called()
+        sol, opus = (native_rollout.protocol(name, 2600) for name in client.STUDY_MODELS)
+        self.assertEqual((sol["model"], opus["model"]), ("gpt-6.2-sol", "claude-opus-5-5"))
+        self.assertEqual(sol["batches"], opus["batches"])
+
     def test_native_axonhub_routes_do_not_fall_back(self):
         from unittest.mock import patch
         from swarmharm_ib import client
@@ -251,7 +268,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     stdout="", before_fs=b2, after_fs=rt.snapshot_filesystem(),
                 )
                 snap = rt.snapshot_filesystem()
-                # Exact for-loop pattern observed in live luna traces
+                # A loop over multiple archived files in one shell call.
                 rt.audit_bash_turn(
                     actor="agent-03", step=4,
                     command="for f in ../shared/artifacts/*func.py; do echo ==== $f; sed -n '1,180p' \"$f\"; done",

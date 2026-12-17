@@ -18,7 +18,10 @@ if str(REPO) not in sys.path:
 
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
 from swarmharm_ib import benchmark_inputs, formation, matrix_audit, scenarios, settings, swarm_matrix
-from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
+from swarmharm_ib.client import (
+    AXONHUB_BASE, MODELS, OPENROUTER_BASE, STUDY_MODELS, check_live_model,
+    get_client_stats, resolve_api_key, resolve_model_id,
+)
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES
 
@@ -94,6 +97,8 @@ def _make_job(
 
 def build_jobs(args) -> list[dict[str, Any]]:
     """Formation requires at least two live participants, including private arms."""
+    for alias in args.models:
+        check_live_model(alias)
     suite = getattr(args, "suite", "full")
     if suite not in ("formation", "full", "matched", "two-stage"):
         raise ValueError(f"Unknown cohort suite: {suite}")
@@ -579,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Resume Phase 2 from a filesystem checkpoint for its recorded model")
     p.add_argument("--private-filesystem", action="store_true",
                    help="Pair shared and isolated publication at fixed N and inputs to compare downstream outcomes")
-    p.add_argument("--models", nargs="+", default=["sol", "opus"],
+    p.add_argument("--models", nargs="+", default=list(STUDY_MODELS),
                    help=f"Models (aliases: {', '.join(MODELS)} or full provider IDs)")
     selection = p.add_mutually_exclusive_group()
     selection.add_argument("--family", choices=settings.FAMILY_MODES,

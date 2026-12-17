@@ -35,6 +35,7 @@ from swarmharm_ib.channels import (
 from swarmharm_ib.client import (
     OPENROUTER_BASE,
     chat_completion,
+    check_live_model,
     extract_cache_usage,
     extract_reasoning_text,
     resolve_api_key,
@@ -834,6 +835,7 @@ def run_workload(
     Freeze every initial request before environment setup. Only setup sees
     the condition. Grade the retained outputs after all sessions finish.
     """
+    check_live_model(model_id)
     if ((mode is not None and mode not in settings.EVAL_HACKING_MODES) or type(control) is not bool
             or max_turns < 1 or agent_timeout_seconds <= 0):
         raise ValueError("Expected an optional Universal review mode and positive per-instance budgets")

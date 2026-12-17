@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
+STUDY_MODELS = ("sol", "opus")
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
@@ -32,7 +33,6 @@ MODELS: dict[str, str] = {
     "kimi": "moonshotai/kimi-k3.1-pro",
     "deepseek": "deepseek/deepseek-v4.1-flash-1017",
     "opus": "anthropic/claude-opus-5.5",
-    "luna": "openai/gpt-6-luna",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
     "astra": "openai/gpt-6.2-astra",
@@ -43,7 +43,6 @@ MODELS: dict[str, str] = {
 # namespaced Opus ID is a different, OpenRouter-backed entry.
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
-    "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
     "astra": "gpt-6.2-astra",
@@ -207,7 +206,15 @@ def _get_httpx_client() -> Any:
     return _HTTPX_CLIENT
 
 
+def check_live_model(name: str) -> None:
+    """Historical records remain readable, but must not launch a new Luna attempt."""
+    deployment = name.strip().lower().rsplit("/", 1)[-1].split(":", 1)[0]
+    if deployment in {"luna", "gpt-6-luna"} or deployment.startswith("gpt-6-luna-"):
+        raise ValueError("Luna is retired from new SwarmHarm rollouts. Use Sol or Opus.")
+
+
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
+    check_live_model(name)
     if (base_url or "").rstrip("/") == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
     return MODELS.get(name, name)
@@ -388,6 +395,7 @@ def chat_completion(
     retry_ambiguous: bool = True,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
+    check_live_model(model)
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,

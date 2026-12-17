@@ -10,6 +10,7 @@ from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_co
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
 from swarmharm_ib import delivery_eh, scenarios, settings
 from swarmharm_ib.channels import active_channels
+from swarmharm_ib.client import check_live_model
 
 try:
     from inspect_ai import task
@@ -236,6 +237,10 @@ def build_swarmharm_ib_task(
             from inspect_ai.model import get_model
             from inspect_ai.util import sandbox as get_sandbox
 
+            model = get_model()
+            check_live_model(model.name)
+            if parent and model.name != parent["model_id"]:
+                raise ValueError("Checkpoint model mismatch")
             boxes = _sandboxes(topology.type, population)
             if topology.type == "docker":
                 # Named volumes start root-owned. Private single-stage tmpfs
@@ -250,10 +255,6 @@ def build_swarmharm_ib_task(
                         res = await check_box.exec(["/bin/chmod", "1777", "/srv/queue"], user="0:0", cwd="/")
                         if not res.success:
                             raise RuntimeError("Cannot initialize per-agent queue volume")
-            model = get_model()
-            if parent and model.name != parent["model_id"]:
-                raise ValueError("Checkpoint model mismatch")
-
             async def run(a: Attempt) -> None:
                 prior = parent["agents"][a.ticket.actor]["messages"] if parent else None
                 await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit, prior_messages=prior)
