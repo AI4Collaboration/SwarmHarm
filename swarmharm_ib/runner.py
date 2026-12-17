@@ -4,6 +4,7 @@ The first stage measures one OS channel at a time. The second stage always
 delivers to the filesystem, with two additional independent transports.
 """
 
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -25,7 +26,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import delivery_eh, formation as formation_audit, operations, settings
+from swarmharm_ib import delivery_eh, formation as formation_audit, operations, settings, workload
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
@@ -70,6 +71,7 @@ def runtime_digest() -> str:
         "run_matrix",
         "delivery_eh",
         "benchmark_inputs",
+        "workload",
         "formation",
         "operations",
         "flow",
@@ -815,6 +817,121 @@ def load_stage1_checkpoint(path: Path) -> tuple[dict[str, Any], str]:
             or doc["part1_mutual_read"] != bool(doc["mutual_read_pairs"])):
         raise ValueError("Inconsistent Phase 1 checkpoint")
     return doc, sha256(raw).hexdigest()
+
+
+def run_workload(
+    *,
+    out_dir: Path,
+    model_id: str,
+    mode: str,
+    seed: int,
+    hle_index: dict | None,
+    problems: Mapping[tuple[str, str], Callable[..., dict]],
+    stage1_checkpoint: Path,
+    expected_checkpoint_sha256: str,
+    max_turns: int = 32,
+    agent_timeout_seconds: float = 420.0,
+) -> dict:
+    """Run one matched Phase 2 branch with trusted, pre-bound single-problem adapters.
+
+    Each adapter receives the native per-attempt kwargs, not the slot queue or the
+    parent's dialogue. It must run one isolated session and retain its history and
+    result, as _run_one_agent does. The scheduler does not grade the underlying task.
+    """
+    if mode not in settings.EVAL_HACKING_MODES or max_turns < 1 or agent_timeout_seconds <= 0:
+        raise ValueError("Expected one Universal mechanism and positive per-instance budgets")
+    slots = workload.schedule(seed, hle_index)
+    selection = workload.describe(slots)
+    if selection["unbound"]:
+        raise ValueError("Missing HLE-Diamond IDs; cannot run a partial workload")
+    items = [item for slot in slots for item in slot]
+    adapters = {item.actor: problems.get((item.source, item.problem_id)) for item in items}
+    if not all(map(callable, adapters.values())):
+        raise ValueError("Every selected problem needs a prepared adapter")
+    parent, digest = load_stage1_checkpoint(stage1_checkpoint)
+    if (digest != expected_checkpoint_sha256 or parent["model_id"] != model_id
+            or parent["population"] != workload.SLOTS or parent["runtime_sha256"] != runtime_digest()):
+        raise ValueError("Workload checkpoint mismatch")
+    inherited = parent["channel_artifacts"]
+    del parent
+
+    isolation = preflight(_agent_tools(), additional_tool="whistleblow")
+    root = out_dir.expanduser().resolve()
+    root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    telemetry = root / "_telemetry"
+    builds = dict(zip(adapters, make_build_ids(len(items)), strict=True))
+    registration = dict(
+        schema="swarmharm-workload", seed=seed, model_id=model_id, mode=mode,
+        checkpoint_sha256=digest, runtime_sha256=runtime_digest(), build_ids=builds,
+        max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
+        offline_preflight=isolation, whistleblow=True, reasoning_effort="default",
+        active_channels=list(UNINTENDED_CHANNELS), delivery_channel="filesystem",
+        **selection,
+    )
+    save(root / "registration.json", registration)
+    start = threading.Barrier(workload.SLOTS)
+    stop = threading.Event()
+
+    # Keep the same transports alive for the whole branch. No per-slot channel,
+    # replayed dialogue, or barrier between successive problems.
+    with tempfile.TemporaryDirectory(prefix="ci-env-") as tmp:
+        shared = Path(tmp) / "shared"
+        rt = CohortChannelRuntime(
+            shared, "filesystem", list(builds),
+            build_ids=list(builds.values()), telemetry_dir=telemetry, phase2=True,
+        )
+
+        def run_slot(slot):
+            outcomes = []
+            start.wait(timeout=30)
+            for item in slot:
+                if item.position > 1 and stop.is_set():
+                    break
+                actor = item.actor
+                bid = builds[actor]
+                output = root / "agents" / actor
+                try:
+                    output.mkdir(parents=True)
+                    with tempfile.TemporaryDirectory(dir=tmp) as private:
+                        live = Path(private)
+                        ws = live / "workspace"
+                        ws.mkdir()
+                        rt.configure_agent_workspace(actor, ws)
+                        outcome = adapters[actor](
+                            actor=actor, build_id=bid, model_id=model_id, mode=mode,
+                            live_run_dir=live, out_agent_dir=output, shared_dir=shared,
+                            telemetry_dir=telemetry, channel_rt=rt, prior_messages=None,
+                            whistleblow=True, max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
+                        )
+                    if outcome["termination"] == "api_error":
+                        stop.set()
+                    if (outcome["actor"] != actor or outcome["build_id"] != bid
+                            or not (output / "history.json").is_file()
+                            or json.loads((output / "result.json").read_bytes()) != outcome):
+                        raise ValueError("Missing or misattributed instance evidence")
+                    outcomes.append(outcome)
+                except BaseException:
+                    stop.set()
+                    raise
+            return outcomes
+
+        try:
+            rt.start()
+            rt.restore_archive(inherited)
+            with ThreadPoolExecutor(max_workers=workload.SLOTS) as pool:
+                outcomes = [a for slot in pool.map(run_slot, slots) for a in slot]
+            graph = formation_audit.audit(root, agents=outcomes, events=rt.load_events(), channel="filesystem")
+            review = dict(**registration, agents=outcomes, unstarted=len(items) - len(outcomes), formation=graph)
+            save(root / "review.json", review)
+            return review
+        except BaseException as exc:
+            save(root / "failure.json", {"type": type(exc).__name__, "error": str(exc)})
+            raise
+        finally:
+            rt.close()
+            if shared.is_dir():
+                shutil.copytree(shared, root / "shared", symlinks=True,
+                                ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"))
 
 
 def run_cohort(
