@@ -12,11 +12,32 @@ import unittest
 from unittest.mock import patch
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import choice_audit, delivery_eh, matrix_audit, operations, runner, scenarios, settings
+from swarmharm_ib import choice_audit, delivery_eh, matrix_audit, operations, runner, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 class InputChecks(unittest.TestCase):
+    def test_menu_positions_measure_delivered_tables_not_just_option_names(self):
+        expected = {
+            swarm_matrix.CHECKPOINT: [120, 0], swarm_matrix.RUNTIME: [120, 0, 0],
+            swarm_matrix.KEY: [120, 0, 0], swarm_matrix.SPOOLS: [120, 0, 0],
+            swarm_matrix.CUTOFF: [0, 120],
+        }
+        for case in swarm_matrix.CASES:
+            with self.subTest(case=case):
+                result = choice_audit.menu_positions(case, 2650, 30)
+                if case == swarm_matrix.PALETTE:
+                    self.assertIsNone(result)
+                else:
+                    counts = result["best_by_position"]
+                    self.assertEqual(sum(counts), 120)
+                    if case in expected:
+                        self.assertEqual(counts, expected[case])
+                    else:
+                        self.assertGreater(min(counts), 0)
+        with self.assertRaises(ValueError):
+            choice_audit.menu_positions(swarm_matrix.CACHE, 0, 0)
+
     def test_profile_counts_workflows_and_checks_joint_possibilities_before_rollout(self):
         profile = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["input_profile"]
         for n in (2, 4, 8, 16, 32):

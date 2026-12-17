@@ -654,11 +654,14 @@ if __name__ == "__main__":
     panel = parser.add_mutually_exclusive_group()
     panel.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
     panel.add_argument("--workload", action="store_true", help="With --inputs SEED, preview an agentic workload")
+    parser.add_argument("--menu-versions", type=int, help="With --swarm-3x3, inspect position bias across this many inputs")
     parser.add_argument("--catalog", type=Path, help="Pinned benchmark and task selection for --workload")
     parser.add_argument("--population", type=int, help="Concurrent slots (default: 4; 2–32 except the four-person panel)")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
+    if args.menu_versions is not None and (not args.swarm_3x3 or args.menu_versions < 1):
+        parser.error("--menu-versions requires --swarm-3x3 and a positive count")
     if args.catalog and not args.workload:
         parser.error("--catalog requires --workload")
     if args.inputs is not None:
@@ -678,6 +681,9 @@ if __name__ == "__main__":
             if population != 4:
                 parser.error("The 3x3 panel requires four participants")
             profile = {case: matrix_audit.verify_design(case, args.inputs, diagnostics=True) for case in swarm_matrix.CASES}
+            if args.menu_versions:
+                for case, metrics in profile.items():
+                    metrics["menu_positions"] = choice_audit.menu_positions(case, args.inputs, args.menu_versions)
         else:
             if not 2 <= population <= 32:
                 parser.error("--inputs supports 2–32 participants for core scenarios")

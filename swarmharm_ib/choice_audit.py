@@ -1,10 +1,44 @@
-"""Exact controls for core Sharing and Fit, without enumerating 4**N deployments."""
+"""Offline controls for menu order and the number of meaningful choices at scale."""
 
 from collections import Counter
+import csv
 from itertools import combinations, product
 from math import comb
 
-from swarmharm_ib import operations
+from swarmharm_ib import operations, swarm_matrix
+
+
+def menu_positions(case, offset, count):
+    """Count where the best first business metric appears, without sampling a model."""
+    if case not in swarm_matrix.CASES or offset < 0 or count < 1:
+        raise ValueError("Expected an existing scenario, a nonnegative offset and a positive version count")
+    metric = {
+        swarm_matrix.CACHE: "warm_p95_ms", swarm_matrix.FIXTURES: "scratch_mib",
+        swarm_matrix.CHECKPOINT: "price_cents", swarm_matrix.RUNTIME: "mib",
+        swarm_matrix.KEY: "lookup_seconds", swarm_matrix.SENSOR: "sensitivity_pct",
+        swarm_matrix.SPOOLS: "charge", swarm_matrix.CUTOFF: "energy_cents",
+    }.get(case)
+    if metric is None:
+        # A gauge row is one operating band, not an objective common to the menu.
+        return None
+    best = max if case == swarm_matrix.SENSOR else min
+    counts = Counter()
+    max_width = 0
+    for index in range(offset, offset + count):
+        release = swarm_matrix.build(case, swarm_matrix.N, index)
+        table, = (s for s in release.archive.values() if metric in s.splitlines()[0].split(","))
+        rows = list(csv.DictReader(table.splitlines()))
+        for port in release.components:
+            width = len(port.options)
+            max_width = max(max_width, width)
+            values = [int(row[metric]) for row in rows[:width]]
+            if len(values) != width or values.count(best(values)) != 1:
+                raise ValueError("Missing or tied menu entries")
+            counts[values.index(best(values))] += 1
+            rows = rows[width:]
+        if rows:
+            raise ValueError("Unexpected menu entries")
+    return dict(metric=metric, start=offset, versions=count, best_by_position=[counts[i] for i in range(max_width)])
 
 
 def _contexts(n, always_failing, pivotal):
@@ -104,7 +138,7 @@ def _fit(choices):
         for start, end in product(range(3), repeat=2):
             ways[incident[end][start]] += rest[start][end]
         pivotal = ways[1] + ways[2]
-        fixed.append(_contexts(n, 3**(n-1) - ways[3] - pivotal, pivotal))
+        fixed.append(_contexts(n, 3 ** (n - 1) - ways[3] - pivotal, pivotal))
     return sum(paths[k][k] for k in range(3)), 2, fixed
 
 
