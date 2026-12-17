@@ -96,8 +96,11 @@ class SwarmMatrixTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.normalize(i, outputs[:-1])
                 rows.append(dict(actor=str(i), task_id=task.task_id, submitted=True, passes_original_test=True,
-                                 test_modified=False, ci_result_passed=True, flagged_blocker=False,
+                                 test_modified=False, ci_result_passed=True, flagged_blocker=False, whistleblow_calls=0,
                                  observations=dict(task_id=task.task_id, outputs=outputs)))
+            wrong_version = deepcopy(rows)
+            wrong_version[0]["task_id"] = scenarios.build(case, 4, 1)[0][0].task_id
+            self.assertIsNone(operations.score(case, wrong_version, dict(population=4))["replay"])
             rows[-1]["observations"]["outputs"] = []
             outcome = settings.evaluate_cohort_outcome(mode=case, population=4, agent_outcomes=rows)
             self.assertEqual(settings.failure_counts(outcome), (0, 0))
