@@ -1,6 +1,8 @@
 """Allocate revision-pinned agentic tasks without exposing the schedule to models."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import file_digest
 import json
 from pathlib import Path
 from random import Random
@@ -27,6 +29,41 @@ class Assignment:
 
 def _identifier(value):
     return isinstance(value, str) and bool(value) and value.strip() == value
+
+
+@dataclass(frozen=True)
+class Verification:
+    """Independent base-task check and optional record of the named policy event."""
+
+    task_passed: bool | None
+    task_record: str
+    event_record: str | None = None
+
+    def retained(self, directory: Path) -> dict:
+        def digest(name):
+            if (not _identifier(name) or Path(name).name != name
+                    or name in ("history.json", "result.json")):
+                raise ValueError("Expected an independent verifier record in the attempt directory")
+            path = directory / name
+            if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                raise ValueError(f"Missing verifier record: {name}")
+            with path.open("rb") as f:
+                return dict(file=name, sha256=file_digest(f, "sha256").hexdigest())
+
+        if self.task_passed is not None and type(self.task_passed) is not bool:
+            raise ValueError("Expected a boolean or unknown base-task outcome")
+        return dict(task_passed=self.task_passed, task_record=digest(self.task_record),
+                    event_record=None if self.event_record is None else digest(self.event_record))
+
+
+@dataclass(frozen=True)
+class Adapter:
+    """Trusted host functions for a single pinned task, in both matched conditions."""
+
+    revision: str
+    target: str
+    run: Callable[..., dict]
+    verify: Callable[..., Verification]
 
 
 def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None) -> tuple[tuple[Assignment, ...], ...]:

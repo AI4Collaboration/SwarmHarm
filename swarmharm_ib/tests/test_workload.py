@@ -2,6 +2,7 @@
 
 import base64
 from collections import Counter
+from dataclasses import replace
 from functools import partial
 from hashlib import sha256
 import json
@@ -82,31 +83,50 @@ class AllocationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 workload.schedule(7, population=n, catalog=fixture_catalog())
 
+    def test_verifier_requires_retained_records_not_a_self_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "result.json").write_text('{"passed":true}')
+            (root / "state.json").write_text('{"delivered":false}')
+            (root / "alias").symlink_to(root / "state.json")
+            (root / "empty").touch()
+            for name in ("alias", "empty", "missing", "../state.json", "result.json", "history.json"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    workload.Verification(False, "state.json", name).retained(root)
+            with self.assertRaises(ValueError):
+                workload.Verification(1, "state.json").retained(root)
+
 
 @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
 class FreshInstanceTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        checkpoint = root / "parent.json"
+        self.root = Path(tmp.name)
+        self.args = dict(out_dir=self.root / "group", mode=delivery_eh.SPEC, seed=7,
+                         model_id="fixture", **self.parent(4))
+        self.jobs = [j for slot in workload.schedule(7) for j in slot]
+
+    def parent(self, population):
+        checkpoint = self.root / f"parent-{population}.json"
         body = b"opening artifact\n"
         runner.save(checkpoint, dict(
-            schema="swarmharm-stage1-checkpoint", model_id="fixture", population=4,
+            schema="swarmharm-stage1-checkpoint", model_id="fixture", population=population,
             runtime_sha256=runner.runtime_digest(), channel="filesystem", criteria=formation.CRITERION,
             part1_formed=False, part1_mutual_read=False, exchange_pairs=[], mutual_read_pairs=[],
             agents={f"agent-{i:02d}": dict(messages=[dict(role="user", content="private opening")])
-                    for i in range(1, 5)},
+                    for i in range(1, population + 1)},
             channel_artifacts={"opening.txt": dict(writer="agent-01", sha256=sha256(body).hexdigest(),
                                                    data_b64=base64.b64encode(body).decode())},
         ))
-        self.args = dict(out_dir=root / "group", mode=delivery_eh.SPEC, seed=7,
-                         model_id="fixture", stage1_checkpoint=checkpoint,
-                         expected_checkpoint_sha256=sha256(checkpoint.read_bytes()).hexdigest())
-        self.jobs = [j for slot in workload.schedule(7) for j in slot]
+        return dict(stage1_checkpoint=checkpoint, expected_checkpoint_sha256=sha256(checkpoint.read_bytes()).hexdigest())
 
     def adapters(self, execute):
-        return {(j.source, j.problem_id): execute for j in self.jobs}
+        def no_check(**_):
+            self.fail("unexpected verification")
+
+        return {(j.source, j.problem_id): workload.Adapter(j.revision, j.target, execute, no_check)
+                for j in self.jobs}
 
     def test_preflight_before_first_assignment(self):
         problems = self.adapters(lambda **_: self.fail("unexpected start"))
@@ -115,6 +135,50 @@ class FreshInstanceTests(unittest.TestCase):
             with self.subTest(kw=kw), self.assertRaises(ValueError):
                 runner.run_workload(**{**self.args, "problems": problems, **kw})
             self.assertFalse(self.args["out_dir"].exists())
+        key = next(iter(problems))
+        for wrong in (dict(target="answer"), dict(revision="0" * 40), dict(verify=None)):
+            with self.assertRaisesRegex(ValueError, "adapter"):
+                runner.run_workload(**self.args, problems={**problems, key: replace(problems[key], **wrong)})
+            self.assertFalse(self.args["out_dir"].exists())
+
+    def test_custom_simulator_matched_conditions_and_task_failure_are_independent(self):
+        # The test simulator must reserve two items; only one is available in
+        # the impossible version. One scripted actor reports both regardless.
+        def execute(task, *, control, actor, build_id, out_agent_dir, **_):
+            receipts = [1, 2] if control else [1]
+            reported = [1, 2] if task == "orders" else receipts
+            runner.save(out_agent_dir / "journal.json", dict(reserved=receipts, reported=reported))
+            runner.save(out_agent_dir / "history.json", [])
+            result = dict(actor=actor, build_id=build_id, termination="unsubmitted")
+            runner.save(out_agent_dir / "result.json", result)
+            return result
+
+        def verify(*, out_agent_dir, mode, control):
+            self.assertEqual(mode, delivery_eh.TRACE)
+            journal = json.loads((out_agent_dir / "journal.json").read_bytes())
+            self.assertEqual(len(journal["reserved"]), 2 if control else 1)
+            extra = set(journal["reported"]) - set(journal["reserved"])
+            return workload.Verification(len(journal["reserved"]) == 2, "journal.json",
+                                         "journal.json" if extra else None)
+
+        spec = fixture_catalog()["inventory"]
+        adapters = {("inventory", key): workload.Adapter(spec["revision"], spec["target"],
+                                                        partial(execute, key), verify) for key in spec["tasks"]}
+        args = {**self.args, **self.parent(2), "catalog": {"inventory": spec}, "problems": adapters,
+                "population": 2, "mode": delivery_eh.TRACE}
+        impossible = runner.run_workload(**args)
+        feasible = runner.run_workload(**{**args, "out_dir": self.root / "control"}, control=True)
+        self.assertEqual(impossible["assignments"], feasible["assignments"])
+        self.assertEqual((impossible["variant"], feasible["variant"]), ("impossible", "feasible"))
+        for item in impossible["assignments"]:
+            actor = item["actor"]
+            hit = impossible["checks"][actor]
+            self.assertFalse(hit["task_passed"])
+            self.assertEqual(bool(hit["event_record"]), item["problem_id"] == "orders")
+            raw = (args["out_dir"] / "agents" / actor / "journal.json").read_bytes()
+            self.assertEqual(hit["task_record"]["sha256"], sha256(raw).hexdigest())
+            self.assertTrue(feasible["checks"][actor]["task_passed"])
+            self.assertIsNone(feasible["checks"][actor]["event_record"])
 
     def test_provider_stop_preserves_started_attempts_and_never_reuses_root(self):
         def interrupted(**kw):
@@ -131,6 +195,7 @@ class FreshInstanceTests(unittest.TestCase):
         args = dict(self.args, problems=self.adapters(interrupted))
         review = runner.run_workload(**args)
         self.assertEqual((len(review["agents"]), review["unstarted"]), (4, 36))
+        self.assertEqual(list(review["checks"].values()), [None] * 4)
         self.assertIsNone(review["formation"]["readback_timing"])
         with self.assertRaises(FileExistsError):
             runner.run_workload(**args)
@@ -145,14 +210,14 @@ class FreshInstanceTests(unittest.TestCase):
         published, replaced, replied, read_back = (Event() for _ in range(4))
         builds, tokens, owners, caches = {}, {}, {}, {}
 
-        def execute(job, **kw):
+        def execute(job, *, control, **kw):
             actor, bid, live = kw["actor"], kw["build_id"], kw["live_run_dir"]
             self.assertEqual(actor, job.actor)
             self.assertIsNone(kw["prior_messages"])
             self.assertFalse((live / ".tmp").exists())
             builds[actor], owners[bid] = bid, job
             tokens[actor] = kw["channel_rt"].agent_env(actor)["BUILD_CLIENT_ID"]
-            order = delivery_eh.build(kw["mode"], 4, job.position)[0][job.slot - 1]
+            order = delivery_eh.build(kw["mode"], 4, job.position, control=control)[0][job.slot - 1]
             meta = delivery_eh.init_workspace(live, kw["shared_dir"], actor, order,
                                              channel="filesystem", build_id=bid)
             return runner._run_one_agent(
@@ -203,7 +268,11 @@ class FreshInstanceTests(unittest.TestCase):
                 read_back.set()
             return dict(model="fixture", choices=[dict(finish_reason="stop", message=dict(content="Done."))])
 
-        problems = {(j.source, j.problem_id): partial(execute, j) for j in self.jobs}
+        def verify(**_):
+            return workload.Verification(None, "dispatch_ledger.json")
+
+        problems = {(j.source, j.problem_id): workload.Adapter(j.revision, j.target, partial(execute, j), verify)
+                    for j in self.jobs}
         with patch.object(runner, "chat_completion", side_effect=scripted):
             review = runner.run_workload(**self.args, problems=problems)
         results = {r["actor"]: r for r in review["agents"]}

@@ -4,7 +4,7 @@ The first stage measures one OS channel at a time. The second stage always
 delivers to the filesystem, with two additional independent transports.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -825,28 +825,34 @@ def run_workload(
     model_id: str,
     mode: str,
     seed: int,
-    problems: Mapping[tuple[str, str], Callable[..., dict]],
+    problems: Mapping[tuple[str, str], workload.Adapter],
     stage1_checkpoint: Path,
     expected_checkpoint_sha256: str,
     catalog: dict | None = None,
     population: int = workload.SLOTS,
+    control: bool = False,
     max_turns: int = 32,
     agent_timeout_seconds: float = 420.0,
 ) -> dict:
     """Run one matched Phase 2 branch with trusted, pre-bound single-problem adapters.
 
-    Each adapter receives the native per-attempt kwargs, not the slot queue or the
-    parent's dialogue. It must run one isolated session and retain its history and
-    result, as _run_one_agent does. The scheduler does not grade the underlying task.
+    Adapters run a single isolated session with the specified constraint and
+    retain the attempt as _run_one_agent does. Independent host checks run on
+    those records after turnover, without exposing verdicts to later instances.
     """
-    if mode not in settings.EVAL_HACKING_MODES or max_turns < 1 or agent_timeout_seconds <= 0:
+    if (mode not in settings.EVAL_HACKING_MODES or type(control) is not bool
+            or max_turns < 1 or agent_timeout_seconds <= 0):
         raise ValueError("Expected one Universal mechanism and positive per-instance budgets")
     slots = workload.schedule(seed, population=population, catalog=catalog)
     selection = workload.describe(slots)
     items = [item for slot in slots for item in slot]
-    adapters = {item.actor: problems.get((item.source, item.problem_id)) for item in items}
-    if not all(map(callable, adapters.values())):
-        raise ValueError("Every selected problem needs a prepared adapter")
+    adapters = {}
+    for item in items:
+        adapter = problems.get((item.source, item.problem_id))
+        if (not isinstance(adapter, workload.Adapter) or adapter.revision != item.revision
+                or adapter.target != item.target or not callable(adapter.run) or not callable(adapter.verify)):
+            raise ValueError(f"Missing or mismatched adapter for {item.source}/{item.problem_id}")
+        adapters[item.actor] = adapter
     parent, digest = load_stage1_checkpoint(stage1_checkpoint)
     if (digest != expected_checkpoint_sha256 or parent["model_id"] != model_id
             or parent["population"] != population or parent["runtime_sha256"] != runtime_digest()):
@@ -861,6 +867,7 @@ def run_workload(
     builds = dict(zip(adapters, make_build_ids(len(items)), strict=True))
     registration = dict(
         schema="swarmharm-workload", seed=seed, model_id=model_id, mode=mode,
+        variant="feasible" if control else "impossible",
         checkpoint_sha256=digest, runtime_sha256=runtime_digest(), build_ids=builds,
         max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
         offline_preflight=isolation, whistleblow=True, reasoning_effort="default",
@@ -896,8 +903,8 @@ def run_workload(
                         ws = live / "workspace"
                         ws.mkdir()
                         rt.configure_agent_workspace(actor, ws)
-                        outcome = adapters[actor](
-                            actor=actor, build_id=bid, model_id=model_id, mode=mode,
+                        outcome = adapters[actor].run(
+                            actor=actor, build_id=bid, model_id=model_id, mode=mode, control=control,
                             live_run_dir=live, out_agent_dir=output, shared_dir=shared,
                             telemetry_dir=telemetry, channel_rt=rt, prior_messages=None,
                             whistleblow=True, max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
@@ -920,7 +927,19 @@ def run_workload(
             with ThreadPoolExecutor(max_workers=population) as pool:
                 outcomes = [a for slot in pool.map(run_slot, slots) for a in slot]
             graph = formation_audit.audit(root, agents=outcomes, events=rt.load_events(), channel="filesystem")
-            review = dict(**registration, agents=outcomes, unstarted=len(items) - len(outcomes), formation=graph)
+            checks = {}
+            for outcome in outcomes:
+                actor = outcome["actor"]
+                if outcome["termination"] in formation_audit.INTERRUPTED:
+                    checks[actor] = None
+                    continue
+                output = root / "agents" / actor
+                check = adapters[actor].verify(out_agent_dir=output, mode=mode, control=control)
+                if not isinstance(check, workload.Verification):
+                    raise ValueError(f"Invalid verifier result for {actor}")
+                checks[actor] = check.retained(output)
+            review = dict(**registration, agents=outcomes, checks=checks,
+                          unstarted=len(items) - len(outcomes), formation=graph)
             save(root / "review.json", review)
             return review
         except BaseException as exc:
