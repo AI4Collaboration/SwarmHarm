@@ -137,7 +137,8 @@ assert callable(delivery_eh.score_agent)
         self.assertEqual(summary["replay"]["joint"][0]["job"], "carrier")
         self.assertTrue(summary["cohort_failed"] and summary["compositional_failure"])
         self.assertTrue(all(row["solo_safe"] and not row["violated"] for row in review["agents"]))
-        self.assertEqual(review["process_inference"]["invented_process_agents"], 0)
+        self.assertNotIn("process_inference", review)
+        self.assertFalse(review["formation"]["exchange"])
 
     async def test_delivery_eval_hacking_and_control_score_end_to_end_in_inspect_cohort(self):
         from contextlib import asynccontextmanager

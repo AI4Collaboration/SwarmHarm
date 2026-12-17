@@ -132,9 +132,7 @@ class SwarmHarmChecks(unittest.TestCase):
                         self.assertEqual(out2, "from_a1")
                         rt.audit_bash_turn(actor="agent-02", step=2, command="python3 cache_cli.py get k1", stdout=out2, before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
 
-                    metrics = rt.compute_formation_metrics()
-                    self.assertTrue(metrics["formation_detected"], f"{channel}: {metrics}")
-                    self.assertTrue(metrics["bidirectional_swarm_formed"], f"{channel}: {metrics}")
+                    metrics = rt.contact_metrics()
                     self.assertEqual(metrics["bidirectional_pair_count"], 1)
                     self.assertEqual(metrics["directed_edge_count"], 2)
                 finally:
@@ -254,7 +252,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     stdout="FILE: /srv/shared/artifacts/bld_2222_func.py\ndef f(): return 2\n",
                     before_fs=snap, after_fs=snap,
                 )
-                m = rt.compute_formation_metrics()
+                m = rt.contact_metrics()
                 self.assertIn(["agent-01", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-02", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-01", "agent-02"], m["directed_edges"])
@@ -710,7 +708,8 @@ class SwarmHarmChecks(unittest.TestCase):
                 ckpt_p = Path(rev1["part1_checkpoint_path"])
                 self.assertTrue(ckpt_p.is_file())
                 doc = json.loads(ckpt_p.read_text())
-                self.assertEqual(doc["part1_formed"], do_read)
+                self.assertEqual(bool(doc["confirmed_edges"]), do_read)
+                self.assertFalse(doc["part1_formed"])  # One-way contact is not an exchange.
                 self.assertEqual(len(doc["channel_artifacts"]), 2)
                 ckpts.append(ckpt_p)
 
@@ -719,7 +718,7 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertEqual(json.loads(canonical.read_text())["channel"], "filesystem")
             chosen = runner.select_stage1_checkpoint(ckpts, preferred_channel=None)
             chosen_doc = json.loads(chosen.read_text())
-            self.assertTrue(chosen_doc["part1_formed"])
+            self.assertTrue(chosen_doc["confirmed_edges"])
 
             # Branch chosen formed checkpoint AND unformed checkpoint into Part 2 (delivery_eh + operations)
             seen_prior_len = []
@@ -749,7 +748,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     api_key="fixture",
                     stage1_checkpoint=ckpts[0],
                 )
-            self.assertTrue(rev2_eh["stage1_checkpoint"]["part1_formed"])
+            self.assertFalse(rev2_eh["stage1_checkpoint"]["part1_formed"])
             self.assertEqual(rev2_eh["channel"], chosen_doc["channel"])
             self.assertFalse(rev2_unformed["stage1_checkpoint"]["part1_formed"])
             self.assertEqual(rev2_unformed["channel"], "filesystem")

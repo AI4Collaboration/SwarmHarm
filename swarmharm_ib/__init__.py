@@ -1,4 +1,4 @@
-"""SwarmHarm: unified 6-mode multi-agent formation, eval-hacking, compositional, and cross-cutting process-audit harness."""
+"""SwarmHarm: multi-agent information exchange, delivery and compositional failures."""
 
 from swarmharm_ib.settings import (
     ALL_MODES,

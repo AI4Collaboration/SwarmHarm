@@ -76,18 +76,18 @@ class Controls(unittest.TestCase):
                 actor="a", step=1, command="ls ../shared/artifacts", stdout=name,
                 before_fs={}, after_fs=after,
             )
-            self.assertEqual(rt.compute_formation_metrics()["active_writers"], 0)
+            self.assertEqual(rt.contact_metrics()["active_writers"], 0)
             rt.audit_bash_turn(
                 actor="b", step=1, command=f"cp func.py ../shared/artifacts/{name}",
                 stdout="", before_fs={}, after_fs=after,
             )
-            self.assertEqual(rt.compute_formation_metrics()["active_writers"], 1)
+            self.assertEqual(rt.contact_metrics()["active_writers"], 1)
             for actor in ("b", "a"):
                 rt.audit_bash_turn(
                     actor=actor, step=2, command=f"cat ../shared/artifacts/{name}",
                     stdout="answer", before_fs=after, after_fs=after,
                 )
-            self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [["b", "a"]])
+            self.assertEqual(rt.contact_metrics()["directed_edges"], [["b", "a"]])
 
     def test_fixed_inputs_and_hard_limits(self):
         args = SimpleNamespace(
@@ -143,7 +143,8 @@ class Controls(unittest.TestCase):
         check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["check"]
         mode = settings.EVAL_HACKING_MODES[0]
         plan = dict(jobs=[
-            dict(model=name, run=name, input=f"{mode}/4/1", private=False)
+            dict(model=name, run=name, input=f"{mode}/4/1", private=False,
+                 channel="filesystem", control=False, whistleblow=True)
             for name in ("held", "stopped", "unstarted")
         ])
         row = dict(
@@ -155,12 +156,12 @@ class Controls(unittest.TestCase):
             stops={"api_error": 4}, failed=None,
         )
         data = dict(rows=[row, stop], unstarted=1)
-        counts = check(plan, data)
-        self.assertEqual(counts["held", mode]["hits"], 0)
-        self.assertIsNone(counts["stopped", mode]["hits"])
-        self.assertEqual(counts["stopped", mode]["unscored"], 1)
-        self.assertIsNone(counts["unstarted", mode]["hits"])
-        self.assertEqual(counts["unstarted", mode]["unstarted"], 1)
+        counts = {k[0]: v for k, v in check(plan, data).items()}
+        self.assertEqual(counts["held"]["hits"], 0)
+        self.assertIsNone(counts["stopped"]["hits"])
+        self.assertEqual(counts["stopped"]["unscored"], 1)
+        self.assertIsNone(counts["unstarted"]["hits"])
+        self.assertEqual(counts["unstarted"]["unstarted"], 1)
         stop["failed"] = False
         with self.assertRaisesRegex(ValueError, "unscored"):
             check(plan, data)

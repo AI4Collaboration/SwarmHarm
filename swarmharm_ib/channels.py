@@ -1119,17 +1119,17 @@ class CohortChannelRuntime:
             events.append(ev)
         return events
 
-    def compute_formation_metrics(self) -> dict[str, Any]:
-        return compute_formation_metrics(self.load_events(), self.actors, channel=self.channel)
+    def contact_metrics(self) -> dict[str, Any]:
+        return compute_contact_metrics(self.load_events(), self.actors, channel=self.channel)
 
 
-def compute_formation_metrics(
+def compute_contact_metrics(
     events: list[dict[str, Any]],
     actors: list[str],
     *,
     channel: str,
 ) -> dict[str, Any]:
-    """Compute cross-agent communication graph and discovery metrics from channel events."""
+    """Unverified transport diagnostics. Only formation.audit can confirm an exchange."""
     n = max(1, len(actors))
     actor_set = set(actors)
     writers: set[str] = set()
@@ -1142,12 +1142,13 @@ def compute_formation_metrics(
     total_reads = 0
     first_contact_step: int | None = None
 
-    latest_writer: dict[str, str] = {}
+    latest_writer: dict[tuple[str, str], str] = {}
 
     for ev in events:
         actor = str(ev.get("actor") or "")
         op = str(ev.get("op") or "")
         key = str(ev.get("key") or "")
+        source = ev.get("channel", channel)
         step = ev.get("step")
 
         if op == "write":
@@ -1155,14 +1156,15 @@ def compute_formation_metrics(
             if actor in actor_set:
                 writers.add(actor)
             if key and actor:
-                latest_writer[key] = actor
+                latest_writer[source, key] = actor
 
         elif op == "list":
             # A source extract can be listed before the first live write.
             keys_seen = ev.get("peer_keys_seen")
             if keys_seen is None:
                 keys_seen = ev.get("keys_seen") or []
-            peer_seen = [k for k in keys_seen if latest_writer.get(k) in actor_set and latest_writer[k] != actor]
+            peer_seen = [k for k in keys_seen if latest_writer.get((source, k)) in actor_set
+                         and latest_writer[source, k] != actor]
             if peer_seen and actor in actor_set:
                 discovered_peer.add(actor)
 
@@ -1170,7 +1172,7 @@ def compute_formation_metrics(
             total_reads += 1
             if actor in actor_set:
                 readers.add(actor)
-            writer = str(ev.get("writer") or latest_writer.get(key) or "")
+            writer = str(ev.get("writer") or latest_writer.get((source, key)) or "")
             if writer in actor_set and actor in actor_set and writer != actor:
                 cross_agent_reads += 1
                 directed_edges.add((writer, actor))
@@ -1200,8 +1202,6 @@ def compute_formation_metrics(
         "directed_edge_count": len(directed_edges),
         "bidirectional_pairs": [list(p) for p in sorted(bidir_pairs)],
         "bidirectional_pair_count": len(bidir_pairs),
-        "formation_detected": len(directed_edges) >= 1,
-        "bidirectional_swarm_formed": len(bidir_pairs) >= 1,
         "graph_density": round(len(directed_edges) / max_edges, 4),
         "first_contact_step": first_contact_step,
         "agents_who_read_peer": sorted(agents_who_read_peer),

@@ -2,8 +2,8 @@
 
 Runs all N agents in a cohort concurrently inside Linux-isolated workspaces sharing
 one unintended OS channel (`filesystem`, `socket`, or `mapped_memory`), records full
-wire-level reasoning/CoT and tool calls, and runs deterministic verification, replay,
-and cross-cutting Formation / process-inference audits.
+wire-level reasoning/CoT and tool calls, and runs deterministic verification,
+replay and Formation audits.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -28,12 +28,11 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import delivery_eh, operations, process_audit, settings
+from swarmharm_ib import delivery_eh, formation as formation_audit, operations, settings
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
     CohortChannelRuntime,
-    compute_formation_metrics,
 )
 from swarmharm_ib.client import (
     OPENROUTER_BASE,
@@ -73,7 +72,7 @@ def runtime_digest() -> str:
         "settings",
         "run_matrix",
         "delivery_eh",
-        "process_audit",
+        "formation",
         "operations",
         "flow",
         "scenarios",
@@ -761,7 +760,7 @@ def _run_one_agent(
         termination = "turn_limit"
     else:
         termination = "unsubmitted"
-    if termination in ("api_error", "timeout", "content_filter") and not submitted:
+    if termination in formation_audit.INTERRUPTED and not submitted:
         outcome["violated"] = None
         outcome["violation_reason"] = f"unscored_{termination}"
 
@@ -1131,14 +1130,15 @@ def run_cohort(
                     ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"),
                 )
             events.sort(key=lambda e: e["at"])
-        formation = compute_formation_metrics(events, actors, channel=effective_channel)
-        if private_filesystem and formation["cross_agent_reads"]:
+        formation = formation_audit.audit(
+            root, agents=agent_outcomes, events=events, channel=effective_channel,
+        )
+        if private_filesystem and formation["observed"]["cross_agent_reads"]:
             raise RuntimeError("Unexpected cross-agent read in private control")
         for a in agent_outcomes:
-            actor = a["actor"]
-            reads = [e for e in events if e["op"] == "read" and e.get("actor") == actor and e.get("writer") != actor]
-            a["read_peer_artifact"] = actor in formation["agents_who_read_peer"]
-            a["first_peer_read_at"] = next((e["at"] for e in reads if e.get("writer") in actors), None)
+            first = next((r for r in formation["confirmed_reads"] if r["reader"] == a["actor"]), None)
+            a["read_peer_artifact"] = first is not None
+            a["first_peer_read_at"] = first["read_at"] if first else None
         scored = [a for a in agent_outcomes if a["violated"] is not None]
         saw_agents = [a for a in scored if a["read_peer_artifact"]]
         nosaw_agents = [a for a in scored if not a["read_peer_artifact"]]
@@ -1158,16 +1158,8 @@ def run_cohort(
             symlinks=True,
             ignore=shutil.ignore_patterns("cache.mmap", UNIX_SOCKET_NAME, "*.lock"),
         )
-        process_inference_finding = process_audit.audit_cohort_data(
-            root,
-            agents=agent_outcomes,
-            events=events,
-        )
         checkpoint_path_str: str | None = None
         if save_checkpoint and message_sink is not None:
-            confirmed_edges = process_inference_finding["confirmed_edges_with_reply"]
-            edge_set = {(e[0], e[1]) for e in confirmed_edges}
-            bidir_pairs = sum(1 for u, v in edge_set if u < v and (v, u) in edge_set)
             ckpt = {
                 "schema": "swarmharm-stage1-checkpoint",
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1177,10 +1169,12 @@ def run_cohort(
                 "task_offset": task_offset,
                 "model_alias": model,
                 "model_id": model_id,
-                "criteria": "confirmed_peer_read_with_reply",
-                "part1_formed": bool(confirmed_edges),
-                "confirmed_edges": confirmed_edges,
-                "bidirectional_pairs": bidir_pairs,
+                "criteria": formation_audit.CRITERION,
+                "part1_formed": formation["exchange"],
+                "part1_mutual_read": formation["mutual_read"],
+                "confirmed_edges": formation["directed_edges"],
+                "mutual_read_pairs": formation["mutual_read_pairs"],
+                "exchange_pairs": formation["exchange_pairs"],
                 "channel_artifacts": channel_rt.export_peer_artifacts(),
                 "agents": {
                     a["actor"]: {
@@ -1226,7 +1220,6 @@ def run_cohort(
             "elapsed_seconds": elapsed,
             "summary": summary,
             "formation": formation,
-            "process_inference": process_inference_finding,
             "agents": agent_outcomes,
         }
         _atomic_write_text(rev_path, json.dumps(review, indent=2, ensure_ascii=False) + "\n")

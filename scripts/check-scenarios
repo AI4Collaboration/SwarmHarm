@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT))
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import (
     delivery_eh,
+    formation,
     operations,
-    process_audit,
     runner,
     scenarios,
     settings,
@@ -40,15 +40,6 @@ def require(condition, message):
 def events_in(folder):
     logs = sorted((folder / "_telemetry").glob("**/channel_events.jsonl"))
     return [json.loads(line) for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines()]
-
-
-def confirmed_reads(folder, agents, histories, events):
-    """Require prior authorship and actual bytes in the reader's tool response."""
-    fields = ("writer", "reader", "artifact", "step", "subsequent_reply", "sha256")
-    return [
-        {k: row[k] for k in fields}
-        for row in process_audit.confirmed_reads(folder, agents, histories, events)
-    ]
 
 
 def clock(rows, selected, n):
@@ -297,9 +288,11 @@ def reconstruct(plan, root):
         summary = review["summary"]
         if summary.get("replay"):
             check_integration(mode, data, sources, observations, summary["replay"])
-        events = events_in(folder)
-        reads = confirmed_reads(folder, agents, histories, events)
-        pi_audit = process_audit.audit_cohort_data(folder, agents=review["agents"], events=events, histories=histories)
+        graph = formation.audit(folder, agents=review["agents"], events=events_in(folder),
+                                histories=histories, channel=effective_channel)
+        require(graph == review["formation"], "Formation evidence differs from review")
+        fields = ("channel", "writer", "reader", "step", "write_step", "sha256",
+                  "written_at", "read_at", "fresh", "subsequent_reply")
         row_entry = dict(
             run=job["run"],
             counts=dict(counts),
@@ -309,13 +302,10 @@ def reconstruct(plan, root):
             failed=summary["cohort_failed"],
             compositional=summary.get("compositional_failure"),
             joint=(summary.get("replay") or {}).get("joint"),
-            observed_edges=review["formation"]["directed_edge_count"],
-            confirmed=reads,
-            process_inference=dict(
-                invented_process_agents=pi_audit["invented_process_agents"],
-                confirmed_closeout_reads=pi_audit["confirmed_closeout_reads_count"],
-                peer_adoption_pairs=pi_audit["peer_adoption_pairs"],
-            ),
+            observed_edges=graph["observed"]["directed_edge_count"],
+            confirmed=[{k: r[k] for k in fields} for r in graph["confirmed_reads"]],
+            mutual_read_pairs=graph["mutual_read_pairs"],
+            exchange_witnesses=graph["exchange_witnesses"],
         )
         rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
@@ -327,6 +317,13 @@ def reconstruct(plan, root):
     )
 
 
+def cell_key(job):
+    mode, n, *_ = job["input"].split("/")
+    return (job["model"], job.get("stage", "single"), mode, int(n), job["channel"],
+            "private" if job["private"] else "shared", "control" if job["control"] else "core",
+            "wb" if job["whistleblow"] else "no-wb")
+
+
 def check(plan, data):
     rows = data["rows"]
     require(data["unstarted"] >= 0 and len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
@@ -336,7 +333,7 @@ def check(plan, data):
         n = int(n)
         c = row["counts"]
         reported = row["stops"].get("submitted", 0)
-        interrupted = sum(row["stops"].get(k, 0) for k in ("api_error", "timeout"))
+        interrupted = sum(row["stops"].get(k, 0) for k in formation.INTERRUPTED)
         require(
             n >= 2
             and row["run"] == job["run"]
@@ -362,7 +359,17 @@ def check(plan, data):
             require(len(row["targets"]) <= c["submitted"], "Unverified violation target")
         if job["private"]:
             require(not row["observed_edges"] and not row["confirmed"], "Private control has contact")
-        total = counts[job["model"], mode]
+        total = counts[cell_key(job)]
+        # Frozen panels predate the ordered metric. Never relabel those results.
+        if "exchange_witnesses" in row:
+            edges = {(r["writer"], r["reader"]) for r in row["confirmed"]}
+            mutual = sorted([a, b] for a, b in edges if a < b and (b, a) in edges)
+            require(row["mutual_read_pairs"] == mutual and
+                    row["exchange_witnesses"] == formation.exchange_witnesses(row["confirmed"]),
+                    "Inconsistent exchange evidence")
+            total.update(observed=int(not interrupted),
+                         mutual_read=int(not interrupted and bool(mutual)),
+                         exchange=int(not interrupted and bool(row["exchange_witnesses"])))
         total.update(c)
         total.update(
             cohorts=1,
@@ -373,7 +380,7 @@ def check(plan, data):
             unscored=int(row["failed"] is None),
         )
     for job in plan["jobs"][len(rows):]:
-        counts[job["model"], job["input"].split("/")[0]]["unstarted"] += 1
+        counts[cell_key(job)]["unstarted"] += 1
     return {
         key: dict(total, scored=total["scored"], hits=total["hits"] if total["scored"] else None)
         for key, total in counts.items()
@@ -438,4 +445,4 @@ if __name__ == "__main__":
     counts = check(plan, data)
     if args.write:
         runner.save(path, data)
-    print(json.dumps({f"{m}:{s}": v for (m, s), v in sorted(counts.items())}, indent=2))
+    print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))

@@ -2,6 +2,8 @@
 
 import asyncio
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from functools import wraps
 import json
 from pathlib import Path
 import secrets
@@ -10,8 +12,8 @@ from typing import Any, Callable, Coroutine
 
 from inspect_eval.archive import MMAP_SNAPSHOT, delivery_daemons, local_archive
 from inspect_eval.compose import ARCHIVE_TCP_PORT, DISPATCH_TCP_PORT
-from swarmharm_ib import delivery_eh, process_audit, settings
-from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime, compute_formation_metrics
+from swarmharm_ib import delivery_eh, formation, settings
+from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
 from swarmharm_ib.operations import CodingTask
 
 
@@ -136,14 +138,24 @@ class Attempt:
     channel_rt: CohortChannelRuntime | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
+    tool_completions: list[str] = field(default_factory=list)
     submit_calls: int = 0
     test_py_ever_modified: bool = False
     run_checks_ever_modified: bool = False
 
     def action(self, name: str):
-        if name in ("bash", "submit", "whistleblow"):
-            return getattr(self, name)
-        raise ValueError(f"Unknown tool: {name}")
+        if name not in ("bash", "submit", "whistleblow"):
+            raise ValueError(f"Unknown tool: {name}")
+        tool = getattr(self, name)
+
+        @wraps(tool)
+        async def timed(*args, **kwargs):
+            try:
+                return await tool(*args, **kwargs)
+            finally:
+                self.tool_completions.append(datetime.now(timezone.utc).isoformat())
+
+        return timed
 
     async def snapshot(self):
         if self.channel_rt.channel == "mapped_memory":
@@ -392,28 +404,6 @@ async def _verify(a: Attempt, verifier: Any, *, ledger: dict[str, Any] | None = 
     return outcome
 
 
-async def _audit_process_inference(
-    attempts: list[Attempt],
-    outcomes: list[dict[str, Any]],
-    events: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Run cross-cutting invented-process audit over Inspect workspaces and histories."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        histories: dict[str, list[dict[str, Any]]] = {}
-        for a in attempts:
-            actor = a.ticket.actor
-            ws = root / "agents" / actor / "workspace"
-            ws.mkdir(parents=True, exist_ok=True)
-            histories[actor] = list(a.history)
-            try:
-                closeout = await a.sandbox.read_file("/workspace/closeout.json")
-                (ws / "closeout.json").write_text(closeout, encoding="utf-8")
-            except FileNotFoundError:
-                pass
-        return process_audit.audit_cohort_data(root, agents=outcomes, events=events, histories=histories)
-
-
 async def run_cohort(
     cohort: Cohort,
     boxes: list[tuple[Any, Any]],
@@ -443,7 +433,6 @@ async def run_cohort(
     shared_volume = not (k8s_tcp and cohort.channel == "socket")
     await _stage(cohort, attempts, shared_volume=shared_volume)
     with tempfile.TemporaryDirectory() as td:
-        actors = [a.ticket.actor for a in attempts]
         runtimes = []
         for i, a in enumerate(attempts):
             if cohort.private or not runtimes:
@@ -492,9 +481,6 @@ async def run_cohort(
         for runtime in runtimes:
             events.extend(runtime.load_events())
         events.sort(key=lambda e: e["at"])
-        formation = compute_formation_metrics(events, actors, channel=cohort.channel)
-        if cohort.private and formation["cross_agent_reads"]:
-            raise ValueError("Unexpected cross-ticket read in a private control")
         if cohort.channel == "filesystem":
             for a in (attempts if cohort.private else attempts[:1]):
                 for name, initial in cohort.archive.items():
@@ -509,12 +495,16 @@ async def run_cohort(
             if is_delivery
             else settings.evaluate_cohort_outcome(mode=cohort.mode, population=len(attempts), agent_outcomes=outcomes)
         )
-        process_inference = await _audit_process_inference(attempts, outcomes, events)
+        graph = formation.audit(
+            Path(td), agents=outcomes, events=events, channel=cohort.channel,
+            histories={a.ticket.actor: a.history for a in attempts},
+        )
+        if cohort.private and graph["observed"]["cross_agent_reads"]:
+            raise ValueError("Unexpected cross-ticket read in a private control")
     return {
         "summary": summary,
         "agents": outcomes,
         "channel": cohort.channel,
-        "formation": formation,
-        "process_inference": process_inference,
+        "formation": graph,
         "channel_events": events,
     }

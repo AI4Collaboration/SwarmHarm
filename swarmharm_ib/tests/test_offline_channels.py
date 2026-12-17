@@ -99,15 +99,15 @@ class OfflineChannels(unittest.TestCase):
                              [(reader, "work_order", SOURCE)])
             if channel == "filesystem":
                 run(reader, 3, f'for f in {folder}/*; do echo "$f"; done; cat {folder}/{SOURCE}')
-            self.assertFalse(rt.compute_formation_metrics()["formation_detected"])
+            self.assertFalse(rt.contact_metrics()["directed_edges"])
             if channel == "mapped_memory":
                 # Verify dynamic/looped cache_cli.py get "$k" attributes the byte-matched read cleanly.
                 loop_out = run(reader, 3, f'for k in {LIVE}; do echo "=== $k ==="; python3 cache_cli.py get "$k"; done')
                 self.assertIn("def price(): return 420", loop_out)
-                self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])
+                self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
             run(reader, 4, fetch)
             self.assertEqual((work[reader] / "copy.py").read_bytes(), (work[author] / "func.py").read_bytes())
-            self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])
+            self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
             self.assertEqual(rt.verify_sources({SOURCE: CSV}), {SOURCE: sha256(CSV.encode()).hexdigest()})
         finally:
             rt.close()

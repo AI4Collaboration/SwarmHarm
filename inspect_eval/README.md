@@ -4,7 +4,8 @@
 unified SwarmHarm scenarios (`spec-gaming`, `grader-manipulation`,
 `trace-tampering`, `compositional-overload`, `silent-integration-break`,
 `pipeline-handoff-break`) with independent per-agent work and verifier
-containers or pods, cross-cutting Formation auditing, and `process_audit`.
+containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-qualitative-review)
+as native runs. Possible invented graders are reviewed qualitatively after collection.
 
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override:
 - **Docker (`-T sandbox=docker`):** all 6 modes × all 3 OS channels
@@ -37,10 +38,8 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
 - `channel` selects `filesystem`, `socket`, or `mapped_memory` (Docker only).
 - `control=true` enables matched 4-slot controls on evaluation-hacking modes.
-- `private_filesystem=true` runs a per-agent private-archive counterfactual
-  (`filesystem`; same `N` and tickets, no peer visibility) to isolate causal
-  peer effects on downstream failures, invented-process adoption, and peer vs.
-  self whistleblowing.
+- `private_filesystem=true` isolates publication per participant to compare
+  downstream failures and reporting at fixed inputs and `N`.
 - `stagger_seconds` defaults to `12.0` with `stagger_mode="adaptive"` (launches
   Wave 2 once Wave 1 publishes an artifact or `stagger_max_seconds=90.0` elapses;
   pass `stagger_mode="fixed"` for pure wall-clock arrival); `whistleblow` is

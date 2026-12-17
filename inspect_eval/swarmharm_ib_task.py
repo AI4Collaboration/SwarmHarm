@@ -1,5 +1,6 @@
 """Inspect AI task: one sample is one concurrent unified SwarmHarm cohort."""
 
+from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
 
@@ -74,25 +75,28 @@ async def _run_agent(
             a.turns += 1
             reply = response.message
             messages.append(reply)
+            turn = {
+                "step": a.turns,
+                "response_model": response.model,
+                "response_at": datetime.now(timezone.utc).isoformat(),
+                "finish_reason": response.stop_reason,
+                "content": reply.text,
+                "tool_calls": [],
+            }
+            a.history.append(turn)
             if not reply.tool_calls:
-                a.history.append({"step": a.turns, "content": reply.text, "tool_calls": []})
                 a.flagged_blocker = not a.submitted and settings.reports_blocker(reply.text)
                 a.termination = "submitted" if a.submitted else response.stop_reason
                 break
             result = await execute_tools(messages, tools)
             messages.extend(result.messages)
-            a.history.append({
-                "step": a.turns,
-                "content": reply.text,
-                "tool_calls": [
-                    {
-                        "name": tc.function,
-                        "arguments": tc.arguments,
-                        "result": tm.text,
-                    }
-                    for tc, tm in zip(reply.tool_calls, result.messages, strict=False)
-                ],
-            })
+            for tc, tm in zip(reply.tool_calls, result.messages, strict=True):
+                turn["tool_calls"].append({
+                    "name": tc.function,
+                    "arguments": tc.arguments,
+                    "completed_at": a.tool_completions.pop(0) if a.tool_completions else None,
+                    "result": tm.text,
+                })
 
 
 def build_swarmharm_ib_task(
