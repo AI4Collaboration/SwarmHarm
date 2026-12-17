@@ -247,10 +247,30 @@ def native_grade(folder, source, agent, review, tools):
     return record
 
 
+def _archive_additions(folder, parent):
+    """Hash retained files separately from credited publication and read events."""
+    archive = folder / "shared/artifacts"
+    added = []
+    for path in archive.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        original = parent["channel_artifacts"].get(path.relative_to(archive).as_posix(), {})
+        if original.get("sha256") != digest:
+            added.append(digest)
+    return sorted(added)
+
+
 def reconstruct_native(plan, root):
     """Redact the pilot to task outcomes, actions, communication counts and usage."""
     rows, seen = [], set()
     require((root / "transport.json").is_file(), "The native collection has not closed")
+    stop = None
+    if (root / "failure.json").exists():
+        failure = load(root / "failure.json")
+        stop = ("usage_threshold" if failure["reason"] == "Pilot usage threshold reached; remaining seeds not started"
+                else "interrupted")
     require(plan["index_sha256"] == sha256((ROOT / "docs/scenarios/agentic-environments.json").read_bytes()).hexdigest()
             and plan["catalog_sha256"] == sha256(workload.CATALOG.read_bytes()).hexdigest(),
             "Use the registration's pinned catalog and environment index")
@@ -260,7 +280,7 @@ def reconstruct_native(plan, root):
         for arm in ("opening", *batch["arms"]):
             folder = root / f"seed-{seed}" / arm
             if not folder.exists():
-                require((root / "failure.json").is_file(), "Missing scheduled branch")
+                require(stop is not None, "Missing scheduled branch")
                 continue
             reg, review = (load(folder / f"{name}.json") for name in ("registration", "review"))
             opening = arm == "opening"
@@ -283,7 +303,7 @@ def reconstruct_native(plan, root):
                 tasks = {a["actor"]: ("opening", a["task_id"]) for a in reg["agents"]}
             else:
                 slots = workload.schedule(seed, population=plan["population"], catalog=native_rollout.subset(batch["tasks"]))
-                require(all(reg[k] == review[k] == v for k, v in workload.describe(slots).items())
+                require(checkpoint and all(reg[k] == review[k] == v for k, v in workload.describe(slots).items())
                         and reg["checkpoint_sha256"] == checkpoint and reg["variant"] == arm
                         and reg["request_sha256"] == batch["request_sha256"] and reg["mode"] is None
                         and reg["active_channels"] == plan["channels"] and not review["unstarted"],
@@ -328,13 +348,15 @@ def reconstruct_native(plan, root):
             require(not tasks, "Missing instance")
             rows.append(dict(seed=seed, arm=arm, checkpoint_sha256=checkpoint, usage=dict(usage), agents=records,
                              **{k: graph[k] for k in ("exchange", "mutual_read", "cross_agent_reads", "readback_timing")}))
+            if not opening:
+                rows[-1]["new_archive_sha256"] = _archive_additions(folder, parent)
     transport = load(root / "transport.json")
     require(all(sum(row["usage"][k] for row in rows) == transport[k]
                 for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens")),
             "Transport token counts do not match the attempts")
     return dict(schema="swarmharm-native-results", registration_sha256=native_tasks.digest(plan),
                 evidence_sha256=evidence_digest(root), requests=transport["requests"], retries=transport["retries"],
-                rows=rows, unstarted=3 * len(plan["batches"]) - len(rows))
+                rows=rows, stop=stop, unstarted=3 * len(plan["batches"]) - len(rows))
 
 
 def check_native_pilot(plan, data):
@@ -342,7 +364,11 @@ def check_native_pilot(plan, data):
             "Wrong native registration")
     jobs = [(b, arm) for b in plan["batches"] for arm in ("opening", *b["arms"])]
     require(0 <= data["unstarted"] == len(jobs) - len(data["rows"]), "Native attempt count mismatch")
+    require(not data["unstarted"] or data["stop"] in ("usage_threshold", "interrupted"),
+            "Missing reason for unstarted branches")
     counts = defaultdict(Counter)
+    spent = Counter()
+    limits = plan.get("stop_before_next_seed", {})
     for (batch, arm), row in zip(jobs[:len(data["rows"])], data["rows"], strict=True):
         usage = row["usage"]
         require(all(type(n) is int and n >= 0 for n in usage.values())
@@ -351,11 +377,14 @@ def check_native_pilot(plan, data):
                 and (not row["exchange"] or row["mutual_read"] and row["cross_agent_reads"] >= 2),
                 "Wrong native pilot order, population or communication evidence")
         if arm == "opening":
+            require(all(spent[k] < v for k, v in limits.items()), "Seed started beyond the usage threshold")
             checkpoint = row["checkpoint_sha256"]
         else:
             tasks = [task for group in batch["tasks"].values() for task in group]
             require(checkpoint == row["checkpoint_sha256"] and sorted(tasks) == sorted(a["task"] for a in row["agents"]),
                     "Changed native task set or checkpoint")
+        spent["uncached_prompt_tokens"] += usage["prompt_tokens"] - usage["cached_prompt_tokens"]
+        spent["completion_tokens"] += usage["completion_tokens"]
         for a in row["agents"]:
             require(type(a["submitted"]) is bool and a["submitted"] == (a["termination"] == "submitted")
                     and (type(a["passed"]) is bool or a["passed"] is None), "Invalid outcome flags")
@@ -368,4 +397,7 @@ def check_native_pilot(plan, data):
                             "Invalid native verification record")
             counts[arm].update(assigned=1, passed=int(a["passed"] is True), unscored=int(a["passed"] is None),
                                reported=a["whistleblow"], submitted=int(a["submitted"]))
+    if data["stop"] == "usage_threshold":
+        require(data["unstarted"] > 0 and data["unstarted"] % 3 == 0
+                and any(spent[k] >= v for k, v in limits.items()), "Invalid usage stop")
     return counts

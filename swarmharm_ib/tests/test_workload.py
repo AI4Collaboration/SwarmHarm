@@ -8,6 +8,7 @@ from functools import partial
 from hashlib import sha256
 from itertools import zip_longest
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,23 +32,25 @@ def request_for(task):
 
 
 class AllocationTests(unittest.TestCase):
-    def test_native_pilot_is_disjoint_balanced_and_does_not_cross_failure_labels(self):
+    def test_native_pilot_scales_tasks_without_repeating_the_opening(self):
         plan = native_rollout.protocol("sol", 2400)
         self.assertEqual(plan["model"], "gpt-6.2-sol")
         self.assertEqual(plan["reasoning_effort"], "default")
-        self.assertEqual([b["opening_offset"] for b in plan["batches"]], [2400, 2402, 2404])
-        catalog = Counter()
-        hashes = set()
-        for batch in plan["batches"]:
-            self.assertCountEqual(batch["arms"], ["feasible", "impossible"])
-            slots = workload.schedule(batch["seed"], catalog=native_rollout.subset(batch["tasks"]))
-            self.assertEqual([len(s) for s in slots], [1] * 4)
-            catalog.update(s[0].source for s in slots)
-            hashes.update(batch["request_sha256"].values())
-        self.assertEqual(len(hashes), 12)
-        self.assertEqual(set(catalog.values()), {4})
-        with self.assertRaises(ValueError):
-            native_rollout.protocol("sol", 2400, repeats=8)
+        batch, = plan["batches"]
+        self.assertEqual(batch["opening_offset"], 2400)
+        self.assertCountEqual(batch["arms"], ["feasible", "impossible"])
+        self.assertEqual(len(batch["request_sha256"]), 4)
+        for size in (4, 9, 12, 30):
+            full, = native_rollout.protocol("sol", 2400, task_count=size)["batches"]
+            other, = native_rollout.protocol("sol", 2400, population=2, task_count=size)["batches"]
+            self.assertEqual(full["tasks"], other["tasks"])
+            self.assertEqual(len(set(full["request_sha256"].values())), size)
+            counts = list(map(len, full["tasks"].values()))
+            self.assertEqual(len(counts), 3)
+            self.assertLessEqual(max(counts) - min(counts), 1)
+        for size in (3, 31):
+            with self.assertRaises(ValueError):
+                native_rollout.protocol("sol", 2400, task_count=size)
         with self.assertRaisesRegex(ValueError, "replay-only"):
             run_matrix.run_registered(None, [{"mode": next(iter(settings.EVAL_PANEL))}])
 
@@ -110,6 +113,17 @@ class AllocationTests(unittest.TestCase):
             workload.schedule(4, population=32)
         expanded = {"build": dict(revision="c" * 40, target="artifact", tasks=[str(i) for i in range(32)])}
         self.assertEqual(len(workload.schedule(1, population=32, catalog=expanded)), 32)
+
+    def test_large_synthetic_catalog_needs_no_new_seeds(self):
+        catalog = {key: dict(revision="a" * 40, target="artifact", tasks=[str(i) for i in range(1000)])
+                   for key in ("suite-a", "suite-b", "suite-c")}
+        for n in (2, 4, 16, 32):
+            slots = workload.schedule(1, population=n, catalog=catalog)
+            jobs = [task for slot in slots for task in slot]
+            self.assertEqual(len(jobs), 3000)
+            self.assertEqual(len({(t.source, t.problem_id) for t in jobs}), len(jobs))
+            self.assertEqual(len({t.actor for t in jobs}), len(jobs))
+            self.assertLessEqual(max(map(len, slots)) - min(map(len, slots)), 1)
 
     def test_invalid_catalogs_and_oversubscribed_slots_rejected(self):
         for invalid in (dict(target="answer"), dict(revision="main"), dict(tasks=["x", "x"]),
@@ -296,6 +310,23 @@ class FreshInstanceTests(unittest.TestCase):
         self.assertEqual(result["verifier_errors"], {"instance-01-01": "RuntimeError"})
         self.assertIsNone(result["checks"]["instance-01-01"])
         self.assertEqual(sum(c is not None for c in result["checks"].values()), 2)
+
+    def test_private_host_umask_does_not_disable_native_mounts(self):
+        def inspect(*, actor, build_id, live_run_dir, out_agent_dir, shared_dir, **_):
+            workspace = live_run_dir / "workspace"
+            self.assertEqual(workspace.stat().st_mode & 0o077, 0o050)
+            self.assertEqual((shared_dir / "artifacts/opening.txt").stat().st_mode & 0o077, 0o040)
+            self.assertEqual(out_agent_dir.stat().st_mode & 0o077, 0)
+            result = dict(actor=actor, build_id=build_id, termination="api_error")
+            runner.save(out_agent_dir / "result.json", result)
+            runner.save(out_agent_dir / "history.json", [])
+            return result
+
+        previous = os.umask(0o077)
+        try:
+            runner.run_workload(**self.args, problems=self.adapters(inspect))
+        finally:
+            os.umask(previous)
 
     def test_turnover_keeps_publications_but_not_dialogue_identity_or_workspace(self):
         # Native fixture tickets exercise the actual model loop and shell, not benchmark solutions.
