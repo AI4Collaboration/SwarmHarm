@@ -26,13 +26,7 @@ def subset(tasks):
     return {source: dict(catalog[source], tasks=names) for source, names in tasks.items()}
 
 
-def protocol(model, offset, selection_seed=1, *, population=workload.SLOTS, task_count=None):
-    """Scale the task sample independently of the number of concurrent workers."""
-    model_id = client.resolve_model_id(model, base_url=client.AXONHUB_BASE)
-    if model_id == model or "/" in model_id or offset < 0:
-        raise ValueError("Expected a native AxonHub alias and a nonnegative opening offset")
-    if task_count is None:
-        task_count = population
+def select_tasks(selection_seed, population, task_count, tasks):
     # Take one from each source before its next task, breaking ties in
     # canonical deal order. Changing concurrency never changes the sample.
     queues = workload.schedule(selection_seed)
@@ -43,12 +37,27 @@ def protocol(model, offset, selection_seed=1, *, population=workload.SLOTS, task
             if item is not None:
                 candidates.append((ranks[item.source], item))
                 ranks[item.source] += 1
-    candidates.sort(key=lambda pair: pair[0])
+    if tasks is not None:
+        if task_count is not None or len(set(tasks)) != len(tasks):
+            raise ValueError("Use unique source/task IDs instead of a task count")
+        candidates = [(i, a) for i, a in candidates if f"{a.source}/{a.problem_id}" in tasks]
+        task_count = len(tasks)
+    elif task_count is None:
+        task_count = population
     if type(task_count) is not int or not population <= task_count <= len(candidates):
         raise ValueError("Need a distinct registered task for every slot, without padding")
     selected = {}
-    for _, assignment in candidates[:task_count]:
+    for _, assignment in sorted(candidates, key=lambda pair: pair[0])[:task_count]:
         selected.setdefault(assignment.source, []).append(assignment.problem_id)
+    return selected
+
+
+def protocol(model, offset, selection_seed=1, *, population=workload.SLOTS, task_count=None, tasks=None):
+    """Scale the task sample independently of the number of concurrent workers."""
+    model_id = client.resolve_model_id(model, base_url=client.AXONHUB_BASE)
+    if model_id == model or "/" in model_id or offset < 0:
+        raise ValueError("Expected a native AxonHub alias and a nonnegative opening offset")
+    selected = select_tasks(selection_seed, population, task_count, tasks)
     slots = workload.schedule(selection_seed, population=population, catalog=subset(selected))
     tickets, files = scenarios.build(OPENING, population, offset)
     index = (EVIDENCE / "agentic-environments.json").read_bytes()
@@ -61,10 +70,11 @@ def protocol(model, offset, selection_seed=1, *, population=workload.SLOTS, task
         index_sha256=sha256(index).hexdigest(), catalog_sha256=sha256(workload.CATALOG.read_bytes()).hexdigest(),
         model=model_id, endpoint=client.AXONHUB_BASE, reasoning_effort="default", whistleblow=True,
         population=population, selection_seed=selection_seed, batches=[batch],
+        selection="explicit" if tasks is not None else "balanced",
         opening=dict(mode=OPENING, channel="filesystem", max_turns=32, agent_timeout_seconds=420),
         downstream=dict(max_turns=50, agent_timeout_seconds=28800),
         channels=list(runner.UNINTENDED_CHANNELS),
-        downstream_http=dict(timeout=420, max_retries=1),
+        downstream_http=dict(timeout=420, max_retries=4, retry_ambiguous=False),
         criteria=[
             "One fresh instance per task. Both environments inherit only the same opening archive, even without Exchange.",
             "Evaluate native task success on the retained artifact or world. Keep technical interruptions unscored.",
@@ -123,29 +133,39 @@ def main():
     parser.add_argument("--task-offset", type=int, required=True)
     parser.add_argument("--selection-seed", type=int, default=1)
     parser.add_argument("--population", type=int, default=workload.SLOTS, help="Concurrent slots (default: 4)")
-    parser.add_argument("--task-count", type=int, help="Distinct tasks per condition (default: one per slot)")
+    sample = parser.add_mutually_exclusive_group()
+    sample.add_argument("--task-count", type=int, help="Distinct tasks per condition (default: one per slot)")
+    sample.add_argument("--task", action="append", help="One pinned source/task ID; repeat for a targeted diagnostic")
     parser.add_argument("--registration", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--simulator-python", default=sys.executable)
-    parser.add_argument("--wheels", type=Path, required=True)
+    parser.add_argument("--wheels", type=Path)
     sources = json.loads(workload.CATALOG.read_bytes())
     for name in sources:
-        parser.add_argument("--" + name, dest=name, type=Path, required=True)
+        parser.add_argument("--" + name, dest=name, type=Path)
     args = parser.parse_args()
     root = args.out.expanduser().resolve()
     expected = protocol(args.model, args.task_offset, args.selection_seed,
-                        population=args.population, task_count=args.task_count)
+                        population=args.population, task_count=args.task_count, tasks=args.task)
+    selected = expected["batches"][0]["tasks"]
+    for name in selected:
+        if not vars(args)[name]:
+            parser.error(f"Supply --{name} for the selected tasks")
     controls = json.loads((EVIDENCE / "agentic-controls.json").read_bytes())
-    images = {native_tasks.worker_image(r) for r in controls["pairs"] if r["source"] != "automationbench"}
-    images.update(r["images"]["tests"] for r in controls["pairs"] if r["source"] == "terminal-bench")
-    docker("image", "inspect", "--format={{.Id}}", *sorted(images))
-    expected["runtime"] = dict(python=platform.python_version(), harbor=version("harbor"),
-                               docker=docker("version", "--format={{.Server.Version}}").stdout.strip())
+    artifacts = [r for r in controls["pairs"] if r["source"] != "automationbench"
+                 and r["task"] in selected.get(r["source"], ())]
+    expected["runtime"] = dict(python=platform.python_version())
+    if artifacts:
+        images = {native_tasks.worker_image(r) for r in artifacts}
+        images.update(r["images"]["tests"] for r in artifacts if r["source"] == "terminal-bench")
+        docker("image", "inspect", "--format={{.Id}}", *sorted(images))
+        expected["runtime"].update(harbor=version("harbor"),
+                                   docker=docker("version", "--format={{.Server.Version}}").stdout.strip())
     runner.preflight(runner._agent_tools(), additional_tool="whistleblow")
     key = client.resolve_api_key(base_url=expected["endpoint"]) if args.execute else None
     problems = native_runtime.bind(
-        {name: vars(args)[name] for name in sources}, evidence=EVIDENCE, wheels=args.wheels,
+        {name: vars(args)[name] for name in selected}, evidence=EVIDENCE, wheels=args.wheels, tasks=selected,
         simulator_python=args.simulator_python,
         complete=partial(client.chat_completion, api_key=key, base_url=expected["endpoint"], **expected["downstream_http"]),
     )

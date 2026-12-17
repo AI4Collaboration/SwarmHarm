@@ -162,7 +162,8 @@ def _verify(row, directory, simulator, *, out_agent_dir, mode=None):
     return workload.Verification(passed, "native.json")
 
 
-def bind(checkouts: dict[str, Path], *, evidence: Path, complete, wheels=None, simulator_python=sys.executable):
+def bind(checkouts: dict[str, Path], *, evidence: Path, complete, wheels=None, simulator_python=sys.executable,
+         tasks: dict[str, list[str]] | None = None):
     """Load the original requests and verify the offline pair index before any generation."""
     catalog = json.loads(workload.CATALOG.read_bytes())
     raw = (evidence / "agentic-controls.json").read_bytes()
@@ -178,6 +179,13 @@ def bind(checkouts: dict[str, Path], *, evidence: Path, complete, wheels=None, s
     pairs = {(p["source"], p["task"]): p for p in index["pairs"]}
     if len(pairs) != len(index["pairs"]) or set(pairs) != {(r["source"], r["task"]) for r in controls["pairs"]}:
         raise ValueError("Incomplete or duplicate native input evidence")
+    if tasks is None:
+        tasks = {name: catalog[name]["tasks"] for name in checkouts}
+    if tasks.keys() != checkouts.keys() or any(
+        not ids or len(set(ids)) != len(ids) or not set(ids) <= set(catalog[src]["tasks"])
+        for src, ids in tasks.items()
+    ):
+        raise ValueError("Expected distinct pinned tasks and a checkout for every selected source")
     for source, path in checkouts.items():
         native.check_source(path, catalog[source]["revision"])
 
@@ -185,11 +193,11 @@ def bind(checkouts: dict[str, Path], *, evidence: Path, complete, wheels=None, s
     if "automationbench" in checkouts:
         simulator = partial(_simulator, checkouts["automationbench"].resolve(), simulator_python)
         with simulator() as send:
-            requests = send("requests", *catalog["automationbench"]["tasks"])
+            requests = send("requests", *tasks["automationbench"])
     result = {}
     for row in controls["pairs"]:
         source, task = key = row["source"], row["task"]
-        if source not in checkouts:
+        if task not in tasks.get(source, ()):
             continue
         if source == "automationbench":
             directory = None

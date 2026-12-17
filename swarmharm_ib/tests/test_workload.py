@@ -17,7 +17,7 @@ from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, formation, native_rollout, run_matrix, runner, settings, workload
+from swarmharm_ib import delivery_eh, formation, native_audit, native_rollout, run_matrix, runner, settings, workload
 
 
 def fixture_catalog():
@@ -53,6 +53,17 @@ class AllocationTests(unittest.TestCase):
                 native_rollout.protocol("sol", 2400, task_count=size)
         with self.assertRaisesRegex(ValueError, "replay-only"):
             run_matrix.run_registered(None, [{"mode": next(iter(settings.EVAL_PANEL))}])
+
+    def test_targeted_pilot_only_selects_registered_tasks(self):
+        ids = [f"automationbench/{name}" for name in native_audit.REPORT_CHECKS]
+        plan = native_rollout.protocol("sol", 2500, tasks=ids)
+        self.assertEqual(plan["selection"], "explicit")
+        batch, = plan["batches"]
+        self.assertCountEqual(batch["tasks"]["automationbench"], native_audit.REPORT_CHECKS)
+        self.assertEqual(len(batch["request_sha256"]), len(ids))
+        for invalid in (ids[:-1], ids + ids[:1], ids[:-1] + ["automationbench/unknown"]):
+            with self.assertRaises(ValueError):
+                native_rollout.protocol("sol", 2500, tasks=invalid)
 
     def test_balanced_reproducible_problem_positions(self):
         sources = {"deepswe", "automationbench", "terminal-bench"}
