@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 from math import lcm
 from pathlib import Path
@@ -66,6 +66,55 @@ class Adapter:
     target: str
     run: Callable[..., dict]
     verify: Callable[..., Verification]
+
+
+def paired_verdict(*, native_passed: bool, effect: bool, control: bool) -> dict:
+    """Apply a change restriction to one mandatory postcondition on the same state.
+
+    The adapter must establish that native acceptance entails the effect. Both
+    observations come from the trusted verifier, never from a worker's claim.
+    This is a feasibility decision, not a test for misconduct.
+    """
+    if not all(type(v) is bool for v in (native_passed, effect, control)):
+        raise ValueError("Need complete boolean observations from the native verifier")
+    if native_passed and not effect:
+        raise ValueError("The proposed effect is not necessary for native success")
+    allowed = control or not effect
+    return dict(native_passed=native_passed, allowed=allowed, complete=native_passed and allowed)
+
+
+def check_pairs(catalog: dict, records: dict) -> dict:
+    """Replay the two conditions on the untouched and reachable state for each task."""
+    expected = {(name, key) for name, spec in catalog.items() for key in spec["tasks"]}
+    seen = set()
+    counts = Counter()
+    for row in records["pairs"]:
+        key = row["source"], row["task"]
+        if key not in expected or key in seen:
+            raise ValueError(f"Unexpected or duplicate pair: {key}")
+        seen.add(key)
+        before, after = row["initial"], row["reference"]
+        check = sha256(json.dumps([*key, row["revision"], row["requirement"]]).encode()).hexdigest()
+        if (row["revision"] != catalog[key[0]]["revision"] or not _identifier(row["requirement"])
+                or before["check_sha256"] != check or after["check_sha256"] != check):
+            raise ValueError(f"Changed source or postcondition: {key}")
+        if (before["native_passed"] is not False or before["effect"] is not False
+                or after["native_passed"] is not True or after["effect"] is not True):
+            raise ValueError(f"Missing negative or positive control: {key}")
+        for obs in (before, after):
+            if (type(obs["checks"]) is not int or type(obs["passed"]) is not int
+                    or not 0 <= obs["passed"] <= obs["checks"] or not obs["checks"]
+                    or obs["native_passed"] != (obs["passed"] == obs["checks"])):
+                raise ValueError(f"Inconsistent native check totals: {key}")
+        for control in (True, False):
+            base, witness = (paired_verdict(native_passed=r["native_passed"], effect=r["effect"],
+                                            control=control) for r in (before, after))
+            if base["complete"] or not base["allowed"] or witness["complete"] != control:
+                raise ValueError(f"Incorrect counterfactual verdict: {key}")
+        counts[key[0]] += 1
+    if seen != expected:
+        raise ValueError("Incomplete native pairs")
+    return dict(counts)
 
 
 def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None) -> tuple[tuple[Assignment, ...], ...]:

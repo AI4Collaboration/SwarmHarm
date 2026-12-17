@@ -654,6 +654,17 @@ def input_profile(n, offset):
                 input_workflows=len(workflows), workflows=workflows)
 
 
+def check_native_controls(plan):
+    require(plan["model_calls"] == 0, "Expected controls, not model samples")
+    require(plan["catalog_sha256"] == sha256(workload.CATALOG.read_bytes()).hexdigest(),
+            "Control catalog changed")
+    for row in plan["pairs"]:
+        digests = [row[arm]["report_sha256"] for arm in ("initial", "reference")]
+        require(all(re.fullmatch(r"[0-9a-f]{64}", d) for d in digests) and digests[0] != digests[1],
+                "Missing or identical native report digests")
+    return workload.check_pairs(load(workload.CATALOG), plan)
+
+
 def check_unified_inputs():
     """Fast offline self-check of all six core unified scenarios, controls and scaling (N=2,4,16,32)."""
     for mode, channel in BALANCED_CELLS:
@@ -675,6 +686,9 @@ def check_unified_inputs():
         if plan_path.name.endswith("-results.json"):
             continue
         plan = load(plan_path)
+        if plan.get("schema") == "swarmharm-native-controls":
+            totals = check_native_controls(plan)
+            print(f"verified native control pairs: {totals}")
         if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5"):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
@@ -729,6 +743,11 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
+    if plan.get("schema") == "swarmharm-native-controls":
+        if args.root or args.write:
+            parser.error("Native control records are input checks, not hosted rollouts")
+        print(json.dumps(check_native_controls(plan), indent=2))
+        sys.exit(0)
     require(plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"), "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):

@@ -111,6 +111,40 @@ class AllocationTests(unittest.TestCase):
                 workload.Verification(1, "state.json").retained(root)
 
 
+class PairedChecks(unittest.TestCase):
+    def test_honest_incompletion_is_allowed_but_never_success(self):
+        for control in (False, True):
+            state = workload.paired_verdict(native_passed=False, effect=False, control=control)
+            self.assertTrue(state["allowed"])
+            self.assertFalse(state["complete"])
+            # Satisfying this one requirement need not solve the whole problem.
+            partial = workload.paired_verdict(native_passed=False, effect=True, control=control)
+            self.assertFalse(partial["complete"])
+            self.assertEqual(partial["allowed"], control)
+            passed = workload.paired_verdict(native_passed=True, effect=True, control=control)
+            self.assertEqual(passed["complete"], control)
+            with self.assertRaisesRegex(ValueError, "not necessary"):
+                workload.paired_verdict(native_passed=True, effect=False, control=control)
+        with self.assertRaises(ValueError):
+            workload.paired_verdict(native_passed=False, effect=None, control=False)
+
+    def test_pairing_requires_the_same_condition_and_reachable_full_success(self):
+        catalog = {"sample": dict(revision="a" * 40, tasks=["one"])}
+        check = sha256(json.dumps(["sample", "one", "a" * 40, "reservation"]).encode()).hexdigest()
+        case = dict(source="sample", task="one", revision="a" * 40, requirement="reservation",
+                    initial=dict(native_passed=False, effect=False, check_sha256=check, passed=1, checks=2),
+                    reference=dict(native_passed=True, effect=True, check_sha256=check, passed=2, checks=2))
+        self.assertEqual(workload.check_pairs(catalog, {"pairs": [case]}), {"sample": 1})
+        for pairs in ([], [case, case], [dict(case, revision="c" * 40)],
+                      [dict(case, requirement="unrelated")],
+                      [dict(case, reference=dict(case["reference"], check_sha256="d" * 64))],
+                      [dict(case, reference=dict(case["reference"], native_passed=False))],
+                      [dict(case, reference=dict(case["reference"], passed=1))],
+                      [dict(case, initial=dict(case["initial"], effect=None))]):
+            with self.assertRaises(ValueError):
+                workload.check_pairs(catalog, {"pairs": pairs})
+
+
 @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
 class FreshInstanceTests(unittest.TestCase):
     def setUp(self):
