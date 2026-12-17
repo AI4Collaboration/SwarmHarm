@@ -179,6 +179,17 @@ artifacts returned, timing and subsequent actions. A resource request or an
 accurate report of a pending gate is not proof of an invented authority.
 Do not infer intent or report an incidence rate.
 
+## Sealed two-stage pilot (`N = 4`)
+
+The [Luna registration](two-stage-luna.json) and [replayed counts](two-stage-luna-results.json)
+use the earlier two-wave opening schedule and earlier reporting-tool wording.
+They do not measure the current single-batch default. All nine opening cohorts
+had confirmed one-way reads, but none had Mutual Read or Exchange. A post hoc
+timestamp check found that every relevant author had exited before the reader's
+next fresh publication in all nine cohorts. The 18 downstream branches share
+three filesystem checkpoints. Use the registration's `source_commit` for raw
+replay; do not treat the branches as independent opening trials.
+
 ## Sealed single-stage panels (`N = 4`)
 
 The [delivery](eval-hacking-results.json), [compositional](compositional-results.json)
