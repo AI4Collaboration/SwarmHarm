@@ -14,7 +14,7 @@ _NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and set
 
 
 class SwarmHarmChecks(unittest.TestCase):
-    def test_native_opus_route_is_gateway_specific_and_does_not_fall_back(self):
+    def test_native_axonhub_routes_do_not_fall_back(self):
         from unittest.mock import patch
         from swarmharm_ib import client
 
@@ -35,11 +35,13 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertNotIn("reasoning", request)
             self.assertNotIn("prompt_cache_key", request)
             self.assertNotIn("example", json.dumps(request))
-        reply["model"] = "anthropic/claude-opus-5.5"
-        with patch.object(client, "_post_json", return_value=(200, {}, json.dumps(reply).encode())) as post:
-            with self.assertRaisesRegex(RuntimeError, "Expected claude-opus-5-5"):
-                client.chat_completion(**args)
-            post.assert_called_once()
+        for alias in ("opus", "sol"):
+            args["model"] = client.resolve_model_id(alias, base_url=client.AXONHUB_BASE + "/")
+            reply["model"] = client.resolve_model_id(alias)
+            with patch.object(client, "_post_json", return_value=(200, {}, json.dumps(reply).encode())) as post:
+                with self.assertRaisesRegex(RuntimeError, "Expected " + args["model"]):
+                    client.chat_completion(**args)
+                post.assert_called_once()
 
     def test_bash_env_scrubs_credentials(self):
         from unittest.mock import patch

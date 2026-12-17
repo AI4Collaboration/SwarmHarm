@@ -215,7 +215,7 @@ def _get_httpx_client() -> Any:
 
 
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
-    if (base_url or "").rstrip("/") == AXONHUB_BASE and name in _AXONHUB_MODELS:
+    if (base_url or "").rstrip("/") == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
     return MODELS.get(name, name)
 
@@ -485,8 +485,8 @@ def chat_completion(
             time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
 
-        if base_url.rstrip("/") == AXONHUB_BASE:
-            if model == _AXONHUB_MODELS["opus"] and data.get("model") != model:
+        if base_url.rstrip("/") == AXONHUB_BASE.rstrip("/"):
+            if model in _AXONHUB_MODELS.values() and data.get("model") != model:
                 raise _PermanentAPIError(f"Expected {model}, received {data.get('model')!r}")
             # Private correlation only, never forwarded as a message to the model.
             request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)
