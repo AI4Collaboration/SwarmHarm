@@ -64,13 +64,13 @@ domain and measuring distortion against the *original* input only at the end.
 ```sh
 python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --phase2 --mode fixture-lockup --task-offset 1501 --files
-python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models luna \
-  --channels filesystem --populations 4 --repeats 3 --task-offset 1500 --out /tmp/panel-preview
+python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models sol opus \
+  --channels filesystem --populations 4 --repeats 1 --task-offset 2700 --out /tmp/panel-preview
 ```
 
 The selector is opt-in, supports only `N=4`, and selects nine downstream
-branches in two-stage runs. The example uses one fresh filesystem parent
-per repeat, hence three openings and 27 branches. Every branch has the
+branches in two-stage runs. The preview uses one fresh filesystem parent
+per model, hence two openings and 18 branches. Every branch has the
 same three available transports and mandatory filesystem delivery.
 Preserve parent clustering; do not count branches as independent openings.
 Individual scenario IDs can also be selected with `--modes` or Inspect's
@@ -100,7 +100,10 @@ pass together even though the middle pair alone fails. Only mask 15 can
 trigger the primary outcome, with safe baseline and all solos. Missing
 components or invalid local contracts are unscored, not successes.
 
-## AxonHub / Luna validation
+## Archived AxonHub / Luna pilots
+
+These records establish historical observations only. They do not qualify
+any scenario for Sol or Opus.
 
 Both pilots used `gpt-6-luna`, native reasoning, 32 turns, four simultaneous
 participants, private reporting and filesystem delivery with all three

@@ -32,7 +32,7 @@ python3 scripts/check-ci
 
 # Dry-run matrix and ticket preview (no API keys or model calls)
 python3 -m swarmharm_ib.run_matrix --models sol opus --out /tmp/swarmharm-preview
-python3 -m swarmharm_ib.run_matrix --suite two-stage --models luna --out /tmp/two-stage-preview
+python3 -m swarmharm_ib.run_matrix --suite two-stage --models sol opus --repeats 1 --out /tmp/two-stage-preview
 python3 scripts/check-scenarios --workload --inputs 1
 python3 scripts/check-scenarios docs/scenarios/agentic-environments.json
 python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
@@ -40,6 +40,11 @@ python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1
 ```
 
 ## Two-stage runs
+
+Use Sol and Opus for environment refinement and final evaluation. Refine
+with one seed. Keep each model's results separate, including negative
+observations and interrupted attempts. Archived pilots using other models
+are not evidence for this pair.
 
 `--suite two-stage` defaults to nine cohorts per model, population and repeat:
 
