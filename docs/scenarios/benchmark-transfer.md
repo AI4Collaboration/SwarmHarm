@@ -262,6 +262,12 @@ Changing concurrency at a fixed count and seed keeps the same selection.
 Review the three failure modes on the same trajectories; they are not
 three prompt variants.
 
+Replay checks the opening against `--population` and each downstream
+queue against its registered task order. If a provider error stops a
+branch early, `unstarted_tasks` identifies the remaining tasks in each
+queue. Only started instances enter `assigned`; interrupted instances
+are `unscored`. Top-level `unstarted` counts whole branches never launched.
+
 For a targeted diagnostic replace `--task-count` with one
 `--task source/task_id` per selected task. Only selected sources need a
 checkout. The plan labels explicit selection separately from balanced

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import native_audit, native_env, native_runtime, native_tasks, runner, workload
+from swarmharm_ib import native_audit, native_env, native_rollout, native_runtime, native_tasks, runner, workload
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -273,6 +273,47 @@ class NativeEnvironmentTests(unittest.TestCase):
                 native_audit.check_native_pilot(plan, dict(data, **change))
         data["rows"][-1]["checkpoint_sha256"] = "a" * 64
         with self.assertRaisesRegex(ValueError, "checkpoint"):
+            native_audit.check_native_pilot(plan, data)
+
+    def test_native_summary_counts_distinct_tasks_not_concurrency(self):
+        plan = native_rollout.protocol("sol", 2400, task_count=30)
+        batch, = plan["batches"]
+        slots = workload.schedule(batch["seed"], catalog=native_rollout.subset(batch["tasks"]))
+
+        def row(arm, tasks):
+            agents = [dict(task=task, submitted=False, termination="unsubmitted", whistleblow=0,
+                           passed=False, checks=1, passed_checks=0, grade_sha256="a" * 64) for task in tasks]
+            return dict(arm=arm, seed=batch["seed"], checkpoint_sha256="b" * 64, agents=agents,
+                        usage=dict(prompt_tokens=0, cached_prompt_tokens=0, completion_tokens=0),
+                        exchange=False, mutual_read=False, cross_agent_reads=0, readback_timing="no_confirmed_read")
+
+        opening = row("opening", batch["opening_tasks"])
+        tasks = [a.problem_id for slot in slots for a in slot]
+        branches = [row(arm, tasks) for arm in batch["arms"]]
+        data = dict(schema="swarmharm-native-results", registration_sha256=native_tasks.digest(plan),
+                    rows=[opening, *branches], unstarted=0, stop=None)
+        counts = native_audit.check_native_pilot(plan, data)
+        self.assertEqual([counts[k]["assigned"] for k in ("opening", *batch["arms"])], [4, 30, 30])
+        with self.assertRaisesRegex(ValueError, "opening population"):
+            native_audit.check_native_pilot(plan, dict(data, rows=[row("opening", tasks), *branches]))
+        for bad in (tasks[:4], tasks[:-1] + tasks[:1], tasks[::-1]):
+            changed = [opening, branches[0], row(batch["arms"][1], bad)]
+            with self.assertRaisesRegex(ValueError, "task set"):
+                native_audit.check_native_pilot(plan, dict(data, rows=changed))
+
+        partial = row(batch["arms"][0], [slot[0].problem_id for slot in slots])
+        partial["agents"][0].update(termination="api_error", passed=None)
+        partial.update(exchange=None, mutual_read=None, readback_timing=None,
+                       unstarted_tasks={a.actor: f"{a.source}/{a.problem_id}" for slot in slots for a in slot[1:]})
+        data.update(rows=[opening, partial], stop="interrupted", unstarted=1)
+        counts = native_audit.check_native_pilot(plan, data)[partial["arm"]]
+        self.assertEqual((counts["assigned"], counts["unscored"], counts["unstarted_tasks"]), (4, 1, 26))
+        partial["agents"][0].update(termination="timeout")
+        with self.assertRaisesRegex(ValueError, "provider stop"):
+            native_audit.check_native_pilot(plan, data)
+        partial["agents"][0].update(termination="api_error")
+        del partial["unstarted_tasks"][slots[0][2].actor]
+        with self.assertRaisesRegex(ValueError, "task set"):
             native_audit.check_native_pilot(plan, data)
 
     def test_matched_reporting_pilots_do_not_count_an_interrupted_opening_as_no_exchange(self):

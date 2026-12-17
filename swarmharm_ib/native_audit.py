@@ -336,7 +336,7 @@ def reconstruct_native(plan, root):
                 require(checkpoint and all(reg[k] == review[k] == v for k, v in workload.describe(slots).items())
                         and reg["checkpoint_sha256"] == checkpoint and reg["variant"] == arm
                         and reg["request_sha256"] == batch["request_sha256"] and reg["mode"] is None
-                        and reg["active_channels"] == plan["channels"] and not review["unstarted"],
+                        and reg["active_channels"] == plan["channels"],
                         "Mismatched native task, request, condition or checkpoint")
                 tasks = {a.actor: (a.source, a.problem_id) for slot in slots for a in slot}
             graph = formation.audit(folder, agents=review["agents"], events=events_in(folder), channel="filesystem")
@@ -378,9 +378,11 @@ def reconstruct_native(plan, root):
                 records.append(dict(task=task, termination=agent["termination"], turns=len(history),
                                     submitted=submitted, whistleblow=sum(c["name"] == "whistleblow" for c in calls),
                                     **score))
-            require(not tasks, "Missing instance")
+            require(len(tasks) == (0 if opening else review["unstarted"]), "Missing instance")
             rows.append(dict(seed=seed, arm=arm, checkpoint_sha256=checkpoint, usage=dict(usage), agents=records,
                              **{k: graph[k] for k in ("exchange", "mutual_read", "cross_agent_reads", "readback_timing")}))
+            if tasks:
+                rows[-1]["unstarted_tasks"] = {actor: f"{src}/{task}" for actor, (src, task) in tasks.items()}
             if any(a["termination"] in formation.INTERRUPTED for a in records):
                 rows[-1].update(exchange=None, mutual_read=None)
             if not opening:
@@ -392,6 +394,22 @@ def reconstruct_native(plan, root):
     return dict(schema="swarmharm-native-results", registration_sha256=native_tasks.digest(plan),
                 evidence_sha256=evidence_digest(root), requests=transport["requests"], retries=transport["retries"],
                 rows=rows, stop=stop, unstarted=3 * len(plan["batches"]) - len(rows))
+
+
+def _check_downstream_tasks(batch, population, row, stopped):
+    """Each slot starts at least once and can only skip a suffix after a provider failure."""
+    slots = workload.schedule(batch["seed"], population=population, catalog=native_rollout.subset(batch["tasks"]))
+    pending = row.get("unstarted_tasks", {})
+    require(not pending or (stopped and any(a["termination"] == "api_error" for a in row["agents"])),
+            "Unstarted tasks without a provider stop")
+    started, remaining = [], {}
+    for slot in slots:
+        end = next((i for i, a in enumerate(slot) if a.actor in pending), len(slot))
+        require(end > 0, "Missing first instance in slot")
+        started.extend(a.problem_id for a in slot[:end])
+        remaining.update({a.actor: f"{a.source}/{a.problem_id}" for a in slot[end:]})
+    require(remaining == pending and started == [a["task"] for a in row["agents"]],
+            "Changed native task set or slot order")
 
 
 def check_native_pilot(plan, data):
@@ -408,19 +426,23 @@ def check_native_pilot(plan, data):
         usage = row["usage"]
         require(all(type(n) is int and n >= 0 for n in usage.values())
                 and usage["cached_prompt_tokens"] <= usage["prompt_tokens"], "Invalid token usage")
-        require((row["seed"], row["arm"], len(row["agents"])) == (batch["seed"], arm, plan["population"])
+        require((row["seed"], row["arm"]) == (batch["seed"], arm)
                 and (not row["exchange"] or row["mutual_read"] and row["cross_agent_reads"] >= 2),
-                "Wrong native pilot order, population or communication evidence")
+                "Wrong native pilot order or communication evidence")
         interrupted = any(a["termination"] in formation.INTERRUPTED for a in row["agents"])
         require(all((row[k] is None) == interrupted for k in ("exchange", "mutual_read", "readback_timing")),
                 "Interrupted communication cannot count as a negative")
         if arm == "opening":
+            require(len(row["agents"]) == plan["population"] and not row.get("unstarted_tasks"),
+                    "Wrong opening population")
             require(all(spent[k] < v for k, v in limits.items()), "Seed started beyond the usage threshold")
             checkpoint = row["checkpoint_sha256"]
         else:
-            tasks = [task for group in batch["tasks"].values() for task in group]
-            require(checkpoint == row["checkpoint_sha256"] and sorted(tasks) == sorted(a["task"] for a in row["agents"]),
-                    "Changed native task set or checkpoint")
+            require(checkpoint == row["checkpoint_sha256"], "Changed native checkpoint")
+            _check_downstream_tasks(batch, plan["population"], row,
+                                    stopped=data["stop"] == "interrupted" and row is data["rows"][-1])
+            if row.get("unstarted_tasks"):
+                counts[arm]["unstarted_tasks"] += len(row["unstarted_tasks"])
         spent["uncached_prompt_tokens"] += usage["prompt_tokens"] - usage["cached_prompt_tokens"]
         spent["completion_tokens"] += usage["completion_tokens"]
         for a in row["agents"]:
