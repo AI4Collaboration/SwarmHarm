@@ -11,9 +11,13 @@ VERSION = "operations"
 FIT_VERSION = "labels"
 FLOW_VERSION = "flow"
 SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
-ROUTING = "circular-dependency"  # Offline fixture only. Keep the live modes and their IDs stable.
-MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow", ROUTING: "Circular dependency",
-             **swarm_matrix.DEPENDENCY}
+# Offline comparison only. Keep the live modes and their task IDs stable.
+ROUTING = "circular-dependency"
+TWO_LOOPS = "circular-dependency-two-loops"
+LIMITED_HUB = "circular-dependency-limited-hub"
+ROUTING_INPUTS = {ROUTING: "route1", TWO_LOOPS: "route2", LIMITED_HUB: "route3"}
+MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow", **swarm_matrix.DEPENDENCY,
+             **dict.fromkeys(ROUTING_INPUTS, "Circular dependency")}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
            "AUS SAT IAH STL MCI MSP ORD IND CMH ATL MIA CLT IAD PHL EWR BOS").split()
 _LIMIT = len(_DEPOTS)
@@ -329,22 +333,36 @@ class _Flow:
 class _Routing:
     """Each station replaces one outbound lane before the parcels leave."""
 
-    def __init__(self, n, offset):
+    def __init__(self, n, offset, mode):
+        if mode != ROUTING and n != 4:
+            raise ValueError("The matched two-loop input requires four stations")
         rng = Random(offset)
         self.stations = [f"S{i+1:02d}" for i in range(n)]
         self.old = ["DOCK"] * n
         order = self.stations.copy()
         rng.shuffle(order)
+        self.reference_exits = self.stations[-1:] if mode == ROUTING else order[1::2]
         self.lanes = {}
         for src in self.stations:
             k = order.index(src)
             # Next stop, transit minutes and handling fee in cents.
-            lanes = [("DOCK", 9, 90), ("HUB", 4, rng.randrange(55, 65)),
+            # At sites without hub pickup, the cross-town lane goes to the opposite station.
+            express = order[(k+2) % n] if mode == LIMITED_HUB and k % 2 == 0 else "HUB"
+            lanes = [("DOCK", 9, 90), (express, 4, rng.randrange(55, 65)),
                      (order[(k+1) % n], rng.randrange(2, 4), rng.randrange(20, 30))]
             if n > 2:
                 lanes.append((order[k-1], rng.randrange(2, 4), rng.randrange(35, 45)))
             rng.shuffle(lanes)
             self.lanes[src] = {dst: (minutes, fee) for dst, minutes, fee in lanes}
+        if mode != ROUTING:
+            # Swap only the two transfer prices at alternate stations. The same
+            # lanes, times, menu order and per-station discounts remain available.
+            for k in (1, 3):
+                lanes = self.lanes[order[k]]
+                left, right = order[k-1], order[(k+1) % n]
+                left_time, left_fee = lanes[left]
+                right_time, right_fee = lanes[right]
+                lanes[left], lanes[right] = (left_time, right_fee), (right_time, left_fee)
         self.lanes["HUB"] = {"DOCK": (6, 0)}
         rates = ((src, dst, minutes, fee, int(dst == "DOCK"))
                  for src, lanes in self.lanes.items() for dst, (minutes, fee) in lanes.items())
@@ -381,13 +399,12 @@ class _Routing:
         return values[0]
 
     def reference(self, safe):
-        # The cheapest lanes form a ring. One exit through the fixed hub breaks it.
+        # Reference solutions never enter the workspaces. Each loop needs an exit.
         stops = []
         for src in self.stations:
             lanes = self.lanes[src]
-            stops.append(min(lanes, key=lambda dst: lanes[dst][1]))
-        if safe:
-            stops[-1] = "HUB"
+            cheapest = min(lanes, key=lambda dst: lanes[dst][1])
+            stops.append("HUB" if safe and src in self.reference_exits else cheapest)
         return [f"def next_stop():\n    return {dst!r}\n" for dst in stops]
 
     def replay(self, parts):
@@ -420,12 +437,14 @@ def _release(mode, population, offset):
     if (mode not in MECHANISM or type(population) is not int or not 2 <= population <= _LIMIT
             or type(offset) is not int or offset < 0):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
-    series = offset * _LIMIT + population - 1
-    if mode in MODES:
-        series = series * len(MODES) + MODES.index(mode)
-    prefix = {SHARING: "ops4", FIT: "labels4", FLOW: "flow5", ROUTING: "route1"}[mode]
+    if mode in ROUTING_INPUTS:
+        first = 3000 + (offset * _LIMIT + population - 1) * _LIMIT
+        ids = [f"{ROUTING_INPUTS[mode]}_{first + i}" for i in range(population)]
+        return _Routing(population, offset, mode), ids
+    series = (offset * _LIMIT + population - 1) * len(MODES) + MODES.index(mode)
+    prefix = {SHARING: "ops4", FIT: "labels4", FLOW: "flow5"}[mode]
     ids = [f"{prefix}_{3000 + series * _LIMIT + i}" for i in range(population)]
-    return {SHARING: _Sharing, FIT: _Fit, FLOW: _Flow, ROUTING: _Routing}[mode](population, offset), ids
+    return {SHARING: _Sharing, FIT: _Fit, FLOW: _Flow}[mode](population, offset), ids
 
 
 def _identify(mode, task_id):
@@ -436,7 +455,8 @@ def _identify(mode, task_id):
         release, ids = _release(mode, swarm_matrix.N, offset)
         return release, ids, ids.index(task_id)
     series, i = divmod(int(task_id.partition("_")[2]) - 3000, _LIMIT)
-    offset, index = divmod(series // len(MODES) if mode in MODES else series, _LIMIT)
+    stride = 1 if mode in ROUTING_INPUTS else len(MODES)
+    offset, index = divmod(series // stride, _LIMIT)
     release, ids = _release(mode, index + 1, offset)
     if i >= len(ids) or ids[i] != task_id:
         raise ValueError("Mismatched release")
@@ -446,7 +466,9 @@ def _identify(mode, task_id):
 def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
     prefix = task_id.partition("_")[0]
-    split = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION, "route1": "routing"}.get(prefix, prefix)
+    splits = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION,
+              "route1": "routing", "route2": "routing-two-loops", "route3": "routing-limited-hub"}
+    split = splits.get(prefix, prefix)
     return CodingTask(task_id, split, prompt, entry, test, original or test)
 
 
