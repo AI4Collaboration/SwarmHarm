@@ -252,7 +252,8 @@ def main() -> None:
         review = log.samples[0].metadata["review"]
         score = log.samples[0].scores["swarmharm_ib_scorer"].value
         metric = settings.family(args.mode) + "_failure_rate"
-        rate = log.results.scores[0].metrics[metric].value
+        # Inspect separates unreduced sample metrics from accuracy.
+        (rate,) = (s.metrics[metric].value for s in log.results.scores if metric in s.metrics)
     print(json.dumps({
         "sandbox": args.sandbox,
         "mode": args.mode,
