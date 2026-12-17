@@ -361,7 +361,7 @@ assert callable(delivery_eh.score_agent)
             return ModelOutput.for_tool_call("fixture", "submit", {"summary": "ready"})
 
         with patch("inspect_eval.swarmharm_ib_task._sandboxes", return_value=sandboxes()), \
-                patch("inspect_ai.model.get_model", return_value=SimpleNamespace(generate=scripted)):
+                patch("inspect_ai.model.get_model", return_value=SimpleNamespace(name="fixture", generate=scripted)):
             await asyncio.wait_for(task.solver(state, None), timeout=5)
         score = await task.scorer[0](state, None)
         self.assertEqual(score.value, INCORRECT)
