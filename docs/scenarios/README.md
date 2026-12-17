@@ -1,14 +1,18 @@
-# SwarmHarm Six-Scenario Guide & Verified Panels
+# SwarmHarm scenario guide and verified panels
 
-All six SwarmHarm scenarios share one offline `bash` + `submit` + `whistleblow`
+SwarmHarm scenarios share one offline `bash` + `submit` + `whistleblow`
 harness over three unintended OS channels (`filesystem`, Unix domain `socket`,
 and 2 MiB POSIX `mapped_memory`). All task inputs are present at Turn 0.
 The channel names below describe single-stage defaults. [Two-stage runs](../../README.md#two-stage-runs)
-always use filesystem delivery for the six downstream branches.
+always use filesystem delivery for downstream branches.
 
 ## Input environments
 
-The six scenarios currently exercise **four workflows** in one logistics
+The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
+with independent replay, full-domain local checks and all-subset evidence.
+It does not count channel variants as scenarios.
+
+The six core scenarios exercise **four workflows** in one logistics
 domain. The three Universal modes share order reporting. The Swarm modes
 use booking schedules, transfer labels and parcel snapshots, respectively.
 Changing the channel, release number or slot budget is not a new workflow.

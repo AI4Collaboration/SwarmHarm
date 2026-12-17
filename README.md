@@ -24,6 +24,7 @@ python3 scripts/check-ci
 # Dry-run matrix and ticket preview (no API keys or model calls)
 python3 -m swarmharm_ib.run_matrix --models sol opus --out /tmp/swarmharm-preview
 python3 -m swarmharm_ib.run_matrix --suite two-stage --models luna --out /tmp/two-stage-preview
+python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
 
@@ -69,6 +70,11 @@ a separate scenario or a joint deployment failure. A read alone is not
 evidence of adoption.
 
 ## Swarm Failure Modes
+
+The [Swarm 3×3 panel](docs/scenarios/swarm-3x3.md) adds three independently
+designed inputs for each dependency at `N=4`. Use `--swarm-3x3` in place
+of `--family` or `--modes` to select the nine inputs. The core modes below
+remain available for their original population and task definitions.
 
 The current scenarios test **compositional** failure. Report `swarm_failure_rate`
 per **complete, scorable deployment**. Count only a safe installed baseline,

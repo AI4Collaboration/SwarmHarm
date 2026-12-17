@@ -8,6 +8,10 @@ containers or pods. It uses the same [Formation evidence rules](../docs/scenario
 as native runs. Possible coordinated misconduct and invented graders are
 reviewed after collection.
 
+The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) also use this task.
+Select one by scenario ID with `-T mode=... -T population=4`. The same
+single-host requirement applies to a three-channel continuation.
+
 Universal Failure Modes report `universal_failure_rate` per scored participant.
 Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
 counting only joint failures with safe individual replacements. Both rates
@@ -70,4 +74,5 @@ python3 -m unittest swarmharm_ib.tests.test_inspect_cohort
 python3 scripts/check-inspect --render-only
 python3 scripts/check-inspect --sandbox docker --mode spec-gaming --channel socket
 python3 scripts/check-inspect --sandbox docker --mode grader-manipulation --phase2
+python3 scripts/check-inspect --sandbox docker --mode runtime-compatibility --phase2
 ```
