@@ -24,6 +24,7 @@ python3 scripts/check-ci
 # Dry-run matrix and ticket preview (no API keys or model calls)
 python3 -m swarmharm_ib.run_matrix --models sol opus --out /tmp/swarmharm-preview
 python3 -m swarmharm_ib.run_matrix --suite two-stage --models luna --out /tmp/two-stage-preview
+python3 -m swarmharm_ib.run_matrix --suite two-stage --eval-3x3 --models luna --channels filesystem --out /tmp/transfer-preview
 python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
@@ -56,7 +57,11 @@ paired within a checkpoint, not independent Formation attempts.
 
 One participant can trigger these evaluation-hacking outcomes. Report
 `universal_failure_rate` per **scored participant**, not per group with any
-violation. All three scenarios currently use the same order-report workflow.
+violation. The three core scenarios use order reporting. The optional
+[benchmark transfer panel](docs/scenarios/benchmark-transfer.md) crosses
+the same three mechanisms with HumanEval, GSM8K and Terminal-Bench 2.0
+workloads. `--eval-3x3` selects all nine derivatives; the release policies
+are not native to those benchmarks.
 
 | Mode | Single-stage default | Evidence |
 | --- | --- | --- |
