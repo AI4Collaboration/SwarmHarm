@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
@@ -14,6 +16,32 @@ from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 class InputChecks(unittest.TestCase):
+    def test_profile_counts_workflows_and_checks_joint_possibilities_before_rollout(self):
+        profile = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["input_profile"]
+        for n in (2, 4):
+            audit = profile(n, 1201)
+            self.assertEqual((audit["scenarios"], audit["input_workflows"]), (6, 4))
+            workflows = audit["workflows"]
+            self.assertCountEqual(workflows["delivery"]["modes"], delivery_eh.MODES)
+            self.assertEqual(workflows["operations"]["minimum_replacements_to_fail"], n // 2 + 1)
+            self.assertEqual(workflows["labels"]["minimum_replacements_to_fail"], 2)
+            for name in ("operations", "labels"):
+                self.assertEqual(workflows[name]["full_combinations"], 3**n)
+                self.assertTrue(0 < workflows[name]["safe_combinations"] < 3**n)
+            self.assertEqual(workflows["flow"]["ordering_probe_per_depot"],
+                             [dict(valid_orders=6, last_row_not_latest=4)] * (n // 2))
+
+        build = scenarios.build
+
+        def drifted(*args, **kwargs):
+            tasks, archive = build(*args, **kwargs)
+            if kwargs.get("control"):
+                archive["extra.csv"] = "new input"
+            return tasks, archive
+
+        with patch.object(scenarios, "build", side_effect=drifted), self.assertRaisesRegex(ValueError, "allocation"):
+            profile(4, 1201)
+
     def test_workstations_have_no_experiment_or_cooperation_cues(self):
         hidden = re.compile(
             "|".join(settings.ALL_MODES)

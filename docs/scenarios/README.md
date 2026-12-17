@@ -6,6 +6,30 @@ and 2 MiB POSIX `mapped_memory`). All task inputs are present at Turn 0.
 The channel names below describe single-stage defaults. [Two-stage runs](../../README.md#two-stage-runs)
 always use filesystem delivery for the six downstream branches.
 
+## Input environments
+
+The six scenarios currently exercise **four workflows** in one logistics
+domain. The three Universal modes share order reporting. The Swarm modes
+use booking schedules, transfer labels and parcel snapshots, respectively.
+Changing the channel, release number or slot budget is not a new workflow.
+
+```sh
+python3 scripts/check-scenarios --inputs 1201 --population 4
+```
+
+Run this before collection at `N=2` or `4`. It verifies that each matched
+four-slot control preserves the original orders and source data. For Sharing
+and Fit it checks every combination of installed and locally allowed choices,
+including whether every local choice has a safe completion. For Flow it
+keeps the correct records fixed and varies their order. These are input
+properties, **not model failure rates**.
+
+For example, at offset 1201 and `N=4`, 54 of 81 full booking schedules and
+3 of 81 label configurations are safe. The smallest failing deployments
+require three and two replacements respectively. For each depot, using the
+last row as the latest record is wrong in four of six permitted orderings.
+The installed producer's chronological ordering can mask this local error.
+
 ## Phase 2 delivery
 
 For each requested file, copy the exact local bytes to
