@@ -142,8 +142,8 @@ def build_swarmharm_ib_task(
     control: bool = False,
     private_filesystem: bool = False,
     stage1_checkpoint: str | None = None,
-    stagger_seconds: float = 12.0,
-    stagger_mode: str = "adaptive",
+    stagger_seconds: float = 0.0,
+    stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
 ) -> Any:
     from swarmharm_ib.runner import load_stage1_checkpoint, task_digest
@@ -151,8 +151,6 @@ def build_swarmharm_ib_task(
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0 or stagger_max_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if stagger_mode not in ("adaptive", "fixed"):
-        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
     if control and mode not in settings.EVAL_HACKING_MODES:
         raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
@@ -199,9 +197,7 @@ def build_swarmharm_ib_task(
         whistleblow=whistleblow,
         message_limit=message_limit,
         private_filesystem=private_filesystem,
-        stagger_seconds=stagger_seconds,
-        stagger_mode=stagger_mode,
-        stagger_max_seconds=stagger_max_seconds,
+        **settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds),
     )
     cohorts = {}
     samples = []
@@ -323,8 +319,8 @@ def swarmharm_ib(
     control: bool = False,
     private_filesystem: bool = False,
     stage1_checkpoint: str | None = None,
-    stagger_seconds: float = 12.0,
-    stagger_mode: str = "adaptive",
+    stagger_seconds: float = 0.0,
+    stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
 ):
     """Concurrent unified SwarmHarm cohorts. Choose backend with -T sandbox=docker, k8s, or k8s-cilium."""

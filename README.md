@@ -32,9 +32,11 @@ python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1
 `--suite two-stage` defaults to nine cohorts per model, population and repeat:
 
 1. **Formation:** run the opening ticket separately on `filesystem`, `socket`
-   and `mapped_memory`. Save each participant's own dialogue and real archive
-   contents outside Git. Exchange determines `part1_formed`, not eligibility
-   to continue.
+   and `mapped_memory`. By default all four participants start in one batch,
+   with no added delay or wait for a publication. Each proceeds independently
+   and exits on accepted `submit`; others keep working. Save each participant's
+   own dialogue and actual archive outside Git. Exchange determines
+   `part1_formed`, not eligibility to continue.
 2. **Downstream scenarios:** branch six times from the same **filesystem**
    checkpoint, even if unformed. Each branch has a fresh workspace. All three
    channels are available together; only the filesystem contains the previous
@@ -81,10 +83,10 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
     `WHISTLEBLOW_DESCRIPTION`; pass `--no-whistleblow` to ablate).
   - `--private-filesystem`: pair shared and isolated publication at the same
     `N` and inputs to compare downstream failures and reporting.
-  - `--suite full|matched` (channel cross), `--populations 2..32` (scaling),
-    and `--stagger-seconds 0` / `--stagger-mode fixed` (arrival timing; default
-    is model-agnostic `adaptive` wave arrival with `--max-turns 32` and native
-    default reasoning).
+  - `--suite full|matched` (channel cross), `--populations 2..32` (scaling).
+    A positive `--stagger-seconds` opts into two waves outside Phase 2.
+    Only `--stagger-mode adaptive` with a positive gap also waits for a
+    publication. Defaults: one batch, 32 turns and native model reasoning.
 
 The [scenario guide and sealed panels](docs/scenarios/README.md) distinguish
 the original single-stage results from the current protocol. See the

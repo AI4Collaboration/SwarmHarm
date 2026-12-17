@@ -155,6 +155,10 @@ class PhaseTwo(unittest.TestCase):
             check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
             summary = check["reconstruct"](plan, root)
             self.assertEqual(len(check["check"](plan, summary)), 3)
+            self.assertTrue(all(job["stagger_mode"] == "simultaneous" for job in plan["jobs"]))
+            changed = [dict(plan["jobs"][0], stagger_seconds=12, stagger_mode="adaptive"), *plan["jobs"][1:]]
+            with self.assertRaisesRegex(ValueError, "arrival schedule"):
+                check["reconstruct"](dict(plan, jobs=changed), root)
             parent, *branches = summary["rows"]
             self.assertTrue(parent["exchange_witnesses"])
             for row, job in zip(branches, plan["jobs"][1:], strict=True):

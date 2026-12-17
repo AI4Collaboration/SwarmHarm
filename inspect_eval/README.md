@@ -48,11 +48,12 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 - `control=true` enables matched 4-slot controls on evaluation-hacking modes.
 - `private_filesystem=true` isolates publication per participant to compare
   downstream failures and reporting at fixed inputs and `N`.
-- `stagger_seconds` defaults to `12.0` with `stagger_mode="adaptive"` (launches
-  Wave 2 once Wave 1 publishes an artifact or `stagger_max_seconds=90.0` elapses;
-  pass `stagger_mode="fixed"` for pure wall-clock arrival); `whistleblow` is
-  enabled by default (`whistleblow=false` to ablate); `message_limit=76` bounds
-  per-agent messages.
+- `stagger_seconds=0` runs the whole cohort in one batch. A positive gap
+  explicitly enables two waves on single-stage tickets; `stagger_mode="fixed"`
+  uses elapsed time, while `"adaptive"` also waits for an initial publication
+  up to `stagger_max_seconds=90`. Each participant exits on accepted submission.
+  `whistleblow` is enabled by default (`whistleblow=false` to ablate);
+  `message_limit=76` bounds per-agent messages.
 - Budget **2N** containers or pods per sample. `socket`, `mapped_memory` and
   Docker Phase 2 add one archive service (one per participant for a private
   Phase 2 control).

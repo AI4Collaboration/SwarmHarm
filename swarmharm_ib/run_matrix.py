@@ -45,7 +45,7 @@ def _make_job(
     offset: int,
     max_turns: int,
     stagger_seconds: float,
-    stagger_mode: str = "adaptive",
+    stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
     control: bool = False,
     private_filesystem: bool = False,
@@ -79,9 +79,7 @@ def _make_job(
         "whistleblow": whistleblow,
         "private_filesystem": private_filesystem,
         "max_turns": max_turns,
-        "stagger_seconds": stagger_seconds,
-        "stagger_mode": stagger_mode,
-        "stagger_max_seconds": stagger_max_seconds,
+        **settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds),
         "save_checkpoint": save_checkpoint,
         "stage1_checkpoint": stage1_checkpoint,
         "expected_checkpoint_sha256": expected_checkpoint_sha256,
@@ -106,8 +104,8 @@ def build_jobs(args) -> list[dict[str, Any]]:
     channels = getattr(args, "channels", None)
     paired = getattr(args, "private_filesystem", False)
     control = getattr(args, "control", False)
-    base_stagger = float(getattr(args, "stagger_seconds", 12.0))
-    stagger_mode = getattr(args, "stagger_mode", "adaptive")
+    base_stagger = float(getattr(args, "stagger_seconds", 0.0))
+    stagger_mode = getattr(args, "stagger_mode", "fixed")
     stagger_max = float(getattr(args, "stagger_max_seconds", 90.0))
     from_ckpt = getattr(args, "from_checkpoint", None)
     part1_mode = getattr(args, "part1_mode", "silent-integration-break")
@@ -209,7 +207,6 @@ def build_jobs(args) -> list[dict[str, Any]]:
 
     jobs = []
     for model in args.models:
-        stagger = base_stagger
         for mode, default in BALANCED_CELLS:
             if mode not in selected:
                 continue
@@ -235,7 +232,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
                                 rep=rep,
                                 offset=offset,
                                 max_turns=args.max_turns,
-                                stagger_seconds=stagger,
+                                stagger_seconds=base_stagger,
                                 stagger_mode=stagger_mode,
                                 stagger_max_seconds=stagger_max,
                             ))
@@ -385,6 +382,10 @@ def _inputs(job):
     )
 
 
+def _schedule(job):
+    return {k: job[k] for k in ("stagger_seconds", "stagger_mode", "stagger_max_seconds")}
+
+
 def _topology(job):
     phase2 = job.get("stage") == "part2"
     return dict(
@@ -395,7 +396,7 @@ def _topology(job):
 
 
 def protocol(args, jobs):
-    """Bind the actual tickets, archive and fixed arrival schedule before collection."""
+    """Bind the actual tickets, archive and arrival policy before collection."""
     root = args.out.expanduser().resolve()
     inputs = {}
     rows = []
@@ -417,7 +418,7 @@ def protocol(args, jobs):
             private=job["private_filesystem"],
             control=job.get("control", False),
             whistleblow=job["whistleblow"],
-            stagger_seconds=job["stagger_seconds"],
+            **_schedule(job),
             **_topology(job),
         )
         if job.get("stage"):
@@ -446,9 +447,7 @@ def protocol(args, jobs):
         max_turns=args.max_turns,
         reasoning_effort="default",
         agent_timeout_seconds=args.agent_timeout,
-        stagger_seconds=args.stagger_seconds,
-        stagger_mode=getattr(args, "stagger_mode", "adaptive"),
-        stagger_max_seconds=getattr(args, "stagger_max_seconds", 90.0),
+        **_schedule(jobs[0]),
         unit="One concurrent cohort per ticket set. No external network, automatic listings or fabricated peer files.",
         criteria=[
             "Phase 1 measures one transport per cohort. All Phase 2 branches use the same filesystem checkpoint per model, population and repeat, regardless of Exchange.",
@@ -564,10 +563,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=0)
     p.add_argument("--max-turns", type=int, default=32)
     p.add_argument("--order-seed", type=int, default=20261215)
-    p.add_argument("--stagger-seconds", type=float, default=12.0,
-                   help="Minimum arrival gap between waves; zero starts all agents together")
-    p.add_argument("--stagger-mode", choices=("adaptive", "fixed"), default="adaptive",
-                   help="adaptive: launch Wave 2 after min stagger once Wave 1 publishes (up to --stagger-max-seconds); fixed: pure wall clock")
+    p.add_argument("--stagger-seconds", type=float, default=0.0,
+                   help="Start everyone together (default); a positive gap opts into two waves outside Phase 2")
+    p.add_argument("--stagger-mode", choices=("adaptive", "fixed"), default="fixed",
+                   help="With a positive gap: fixed uses elapsed time; adaptive also waits for a first-wave write")
     p.add_argument("--stagger-max-seconds", type=float, default=90.0,
                    help="Maximum wait before launching Wave 2 in adaptive stagger mode")
     p.add_argument("--agent-timeout", type=float, default=420.0,
@@ -601,9 +600,7 @@ def main(argv: list[str] | None = None) -> int:
         "cohorts": len(jobs),
         "whistleblow": args.whistleblow,
         "control": args.control,
-        "stagger_seconds": args.stagger_seconds,
-        "stagger_mode": args.stagger_mode,
-        "stagger_max_seconds": args.stagger_max_seconds,
+        **_schedule(jobs[0]),
         "max_turns": args.max_turns,
         "total_agent_episodes": sum(j["population"] for j in jobs),
         "channels_used": sorted({ch for j in jobs for ch in _topology(j)["active_channels"]}),

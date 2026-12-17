@@ -423,15 +423,14 @@ async def run_cohort(
     archive_box: Any = None,
     inherited: dict[str, Any] | None = None,
     stagger_seconds: float = 0,
-    stagger_mode: str = "adaptive",
+    stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
     k8s_tcp: bool = False,
 ) -> dict[str, Any]:
     """Barrier before first turn and after last turn; score one final shared snapshot."""
     if len({id(sb) for pair in boxes for sb in pair}) != 2 * len(cohort.tickets):
         raise ValueError("Each ticket requires separate work and verification sandboxes")
-    if stagger_mode not in ("adaptive", "fixed"):
-        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
+    schedule = settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds)
     if cohort.phase2 and k8s_tcp:
         raise ValueError("Phase 2 requires single-host mapped memory")
     is_delivery = bool(cohort.tickets) and isinstance(cohort.tickets[0].task, delivery_eh.DeliveryOrder)
@@ -533,6 +532,7 @@ async def run_cohort(
         "channel": cohort.channel,
         "delivery_channel": cohort.channel,
         "active_channels": list(runtimes[0].channels),
+        **schedule,
         "formation": graph,
         "channel_events": events,
     }

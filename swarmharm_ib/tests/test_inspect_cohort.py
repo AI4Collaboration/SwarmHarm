@@ -292,6 +292,9 @@ assert callable(delivery_eh.score_agent)
                 task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=4)
                 metadata = task.dataset[0].metadata
                 self.assertTrue(metadata["source_sha256"])
+                self.assertEqual(metadata["stagger_mode"], "simultaneous")
+                self.assertEqual(metadata["stagger_seconds"], 0)
+                self.assertEqual(metadata["stagger_max_seconds"], 0)
                 self.assertEqual(len(metadata["tickets"]), 4)
                 self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 4)
                 self.assertIn("=== ./func.py ===", task.dataset[0].input)
@@ -306,7 +309,7 @@ assert callable(delivery_eh.score_agent)
             t_check = swarmharm_ib(mode=mode, population=2, limit=1, stagger_seconds=0)
             await validate_compose_mounts(t_check.sandbox.config.model_dump(exclude_none=True, by_alias=True), "fixture")
 
-        task = swarmharm_ib(mode=operations.FIT, population=2, limit=2, stagger_seconds=0)
+        task = swarmharm_ib(mode=operations.FIT, population=2, limit=2)
         self.assertEqual([s.metadata["task_offset"] for s in task.dataset], [0, 1])
         self.assertEqual(len(task.dataset), 2)
         sample_obj = task.dataset[0]

@@ -153,6 +153,8 @@ def evidence_digest(root):
 
 
 def reconstruct(plan, root):
+    require(plan["runtime_sha256"] == runner.runtime_digest(),
+            "Replay retained attempts with the registration's source_commit")
     rows = []
     previous_end = ""
     histories_seen = set()
@@ -168,7 +170,13 @@ def reconstruct(plan, root):
         tasks, data = scenarios.build(mode, n, offset, control=job_control)
         reg, review = (load(folder / name) for name in ("registration.json", "review.json"))
         cell = plan["inputs"][job["input"]]
-        expected_stagger = job.get("stagger_seconds", plan["stagger_seconds"])
+        schedule = settings.arrival_schedule(job["stagger_seconds"], job["stagger_mode"], job["stagger_max_seconds"])
+        require(all(reg[k] == review[k] == job[k] == v for k, v in schedule.items()),
+                "Mismatched arrival schedule")
+        if schedule["stagger_mode"] == "simultaneous":
+            require(reg["intra_wave_jitter_seconds"] == review["intra_wave_jitter_seconds"] == 0
+                    and review["wave2_delay_seconds"] == 0 and all(a["wave"] == 1 for a in review["agents"]),
+                    "Expected one batch without a launch delay")
         effective_channel = job["channel"]
         stage = job.get("stage", "single")
         phase2 = stage == "part2"
@@ -213,8 +221,7 @@ def reconstruct(plan, root):
             and reg["task_offset"] == offset
             and reg["whistleblow"] == job["whistleblow"]
             and reg["api_host"] == urlsplit(plan["endpoint"]).hostname
-            and reg["stagger_seconds"] == expected_stagger
-            and reg["fixed_stagger"] == (expected_stagger > 0 and plan.get("stagger_mode", "fixed") == "fixed")
+            and reg["fixed_stagger"] == review["fixed_stagger"] == (schedule["stagger_mode"] == "fixed")
             and reg["auto_list_channel"] is False
             and all(reg[k] == plan[k] for k in ("max_turns", "reasoning_effort", "agent_timeout_seconds")),
             "Mismatched registration",

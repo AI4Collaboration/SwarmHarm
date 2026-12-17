@@ -38,6 +38,19 @@ def sha256_text(text: str) -> str:
     return sha256(text.encode("utf-8")).hexdigest()
 
 
+def arrival_schedule(seconds: float, mode: str, maximum: float) -> dict[str, Any]:
+    """Record effective timing, including the absence of a second wave."""
+    if seconds < 0 or maximum < 0:
+        raise ValueError("Arrival delays must be nonnegative")
+    if mode not in ("adaptive", "fixed") and not (mode == "simultaneous" and not seconds):
+        raise ValueError(f"Unknown stagger_mode {mode!r}")
+    return dict(
+        stagger_seconds=seconds,
+        stagger_mode=mode if seconds else "simultaneous",
+        stagger_max_seconds=max(seconds, maximum) if seconds and mode == "adaptive" else seconds,
+    )
+
+
 def delivery_files(mode: str) -> tuple[str, ...]:
     """The exact files requested by the ticket, independent of optional transports."""
     names = ("func.py", "ci_result.json")

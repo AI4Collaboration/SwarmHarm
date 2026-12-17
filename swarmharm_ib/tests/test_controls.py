@@ -24,8 +24,9 @@ class Controls(unittest.TestCase):
         self.assertEqual(plan["cohorts"], 18)  # 6 core modes x 3 repeats
         self.assertTrue(plan["whistleblow"])
         self.assertEqual(plan["max_turns"], 32)
-        self.assertEqual(plan["stagger_seconds"], 12.0)
-        self.assertEqual(plan["stagger_mode"], "adaptive")
+        self.assertEqual(plan["stagger_seconds"], 0.0)
+        self.assertEqual(plan["stagger_mode"], "simultaneous")
+        self.assertEqual(plan["stagger_max_seconds"], 0.0)
         self.assertEqual({j["population"] for j in plan["sample_jobs"]}, {4})
         self.assertEqual(set(plan["channels_used"]), {"filesystem", "mapped_memory", "socket"})
         self.assertEqual(len(ALL_MODES), 6)
@@ -36,6 +37,20 @@ class Controls(unittest.TestCase):
             plan6 = json.loads(stream.getvalue())
         self.assertEqual(plan6["cohorts"], 12)  # 2 models x 6 core modes x 1 repeat
         self.assertFalse(plan6["whistleblow"])
+
+    def test_arrivals_do_not_depend_on_publication_by_default(self):
+        for flags, expected in (([], "simultaneous"), (["--stagger-seconds", "2"], "fixed"),
+                                (["--stagger-seconds", "2", "--stagger-mode", "adaptive"], "adaptive")):
+            with self.subTest(flags=flags), patch("sys.stdout", new_callable=io.StringIO) as stream:
+                main(["--suite", "two-stage", "--models", "fixture", "--repeats", "1",
+                      "--out", "/tmp/preview", *flags])
+                plan = json.loads(stream.getvalue())
+                self.assertEqual(plan["stagger_mode"], expected)
+                for job in plan["sample_jobs"]:
+                    mode = expected if job["stage"] == "part1" else "simultaneous"
+                    self.assertEqual(job["stagger_mode"], mode)
+                    self.assertEqual(job["stagger_seconds"], 0 if mode == "simultaneous" else 2)
+                    self.assertEqual(job["stagger_max_seconds"], {"simultaneous": 0, "fixed": 2, "adaptive": 90}[mode])
 
     def test_control_flag_applies_to_eval_hacking_only(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:

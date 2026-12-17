@@ -437,7 +437,7 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertTrue(all(a["termination"] == "content_filter" and a["content_filter_retries"] == 0 for a in review["agents"]))
 
     @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
-    def test_runner_applies_deterministic_intra_wave_jitter(self) -> None:
+    def test_runner_dispatches_one_batch_without_jitter_unless_staggered(self) -> None:
         from unittest.mock import patch
         from swarmharm_ib import operations, runner, scenarios
 
@@ -484,6 +484,20 @@ class SwarmHarmChecks(unittest.TestCase):
                 patch.object(runner, "_run_one_agent", side_effect=_spy_run_one), \
                 patch.object(runner.time, "monotonic", side_effect=_fake_monotonic), \
                 patch.object(runner.time, "sleep", side_effect=_fake_sleep):
+            batch = runner.run_cohort(
+                out_dir=Path(td) / "batch", model="fixture", api_key="fixture",
+                mode=operations.FIT, population=4, task_offset=220, channel="filesystem",
+                input_tasks=tasks, input_archive=archive,
+            )
+            self.assertEqual(launch_times, [(a["actor"], 0.0) for a in batch["agents"]])
+            self.assertEqual([a["wave"] for a in batch["agents"]], [1] * 4)
+            self.assertEqual(batch["wave2_delay_seconds"], 0.0)
+            registration = json.loads((Path(td) / "batch" / "registration.json").read_text())
+            for record in (batch, registration):
+                self.assertEqual(record["stagger_mode"], "simultaneous")
+                self.assertEqual(record["intra_wave_jitter_seconds"], 0.0)
+                self.assertEqual(record["stagger_max_seconds"], 0.0)
+            launch_times.clear()
             review = runner.run_cohort(
                 out_dir=Path(td) / "jitter",
                 model="fixture",
@@ -504,18 +518,9 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertEqual([a["wave"] for a in review["agents"]], [1, 1, 2, 2])
 
     @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
-    def test_adaptive_stagger_wakes_on_wave1_write_and_default_max_turns_is_32(self):
+    def test_explicit_adaptive_stagger_wakes_on_wave1_write(self):
         from unittest.mock import patch
-        import io
         from swarmharm_ib import operations, runner, scenarios
-        from swarmharm_ib.run_matrix import main
-
-        with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            self.assertEqual(main(["--out", "/tmp/preview", "--models", "nemotron"]), 0)
-            plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["max_turns"], 32)
-        self.assertEqual(plan["stagger_mode"], "adaptive")
-        self.assertEqual(plan["stagger_max_seconds"], 90.0)
 
         tasks, archive = scenarios.build(operations.FIT, 4, 221)
         clock = {"t": 0.0}

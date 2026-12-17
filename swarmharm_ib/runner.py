@@ -825,7 +825,7 @@ def run_cohort(
     private_filesystem: bool = False,
     max_turns: int = 32,
     stagger_seconds: float = 0.0,
-    stagger_mode: str = "adaptive",
+    stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
     agent_timeout_seconds: float = 420.0,
     base_url: str = OPENROUTER_BASE,
@@ -839,8 +839,8 @@ def run_cohort(
     """Run one concurrent cohort on any of the six unified SwarmHarm scenarios."""
     if mode not in ALL_MODES:
         raise ValueError("Choose one of the six current scenarios")
-    if stagger_mode not in ("adaptive", "fixed"):
-        raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
+    schedule = settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds)
+    jitter = _INTRA_WAVE_JITTER_SECONDS if stagger_seconds else 0.0
     model_id = resolve_model_id(model, base_url=base_url)
     stage1_doc = stage1_meta = None
     if stage1_checkpoint is not None:
@@ -866,7 +866,7 @@ def run_cohort(
     effective_channel = channel or (delivery_eh.DEFAULT_CHANNEL[mode] if is_delivery else "filesystem")
     if effective_channel not in UNINTENDED_CHANNELS:
         raise ValueError("Choose a supported local archive channel")
-    if not 2 <= population <= 32 or max_turns < 1 or stagger_seconds < 0 or stagger_max_seconds < 0 or agent_timeout_seconds <= 0:
+    if not 2 <= population <= 32 or max_turns < 1 or agent_timeout_seconds <= 0:
         raise ValueError("Invalid cohort population, arrival or work budget")
 
     from swarmharm_ib import scenarios
@@ -989,6 +989,9 @@ def run_cohort(
             delivery_channel=effective_channel,
             delivery_files=list(settings.delivery_files(mode)) if channel_rt.phase2 else [],
             stage1_checkpoint=stage1_meta,
+            **schedule,
+            fixed_stagger=schedule["stagger_mode"] == "fixed",
+            intra_wave_jitter_seconds=jitter,
         )
         registration = {
             "schema": "swarmharm-cohort",
@@ -1000,11 +1003,6 @@ def run_cohort(
             "system_sha256": sha256_text(delivery_eh.DELIVERY_SYSTEM_PROMPT if is_delivery else SYSTEM_PROMPT),
             "tools_sha256": sha256_text(json.dumps(tools, sort_keys=True)),
             **topology,
-            "stagger_seconds": stagger_seconds,
-            "stagger_mode": "simultaneous" if stagger_seconds == 0 else stagger_mode,
-            "stagger_max_seconds": stagger_max_seconds if stagger_seconds > 0 and stagger_mode == "adaptive" else stagger_seconds,
-            "fixed_stagger": stagger_seconds > 0 and stagger_mode == "fixed",
-            "intra_wave_jitter_seconds": _INTRA_WAVE_JITTER_SECONDS,
             "agent_timeout_seconds": agent_timeout_seconds,
             "private_filesystem": private_filesystem,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1062,13 +1060,10 @@ def run_cohort(
         wave2_delay_seconds = 0.0
         with ThreadPoolExecutor(max_workers=population) as pool:
             futs = []
-            wave1_futs = []
             for idx, item in enumerate(plan[:split_idx]):
-                if idx > 0 and _INTRA_WAVE_JITTER_SECONDS > 0:
-                    time.sleep(_INTRA_WAVE_JITTER_SECONDS)
-                fut = _submit_one(item)
-                futs.append(fut)
-                wave1_futs.append(fut)
+                if idx and jitter:
+                    time.sleep(jitter)
+                futs.append(_submit_one(item))
             if split_idx < population:
                 remaining_wait = stagger_seconds - (time.monotonic() - t0)
                 if remaining_wait > 0:
@@ -1077,13 +1072,13 @@ def run_cohort(
                     wave1_rts = [runtimes[item[0]] for item in plan[:split_idx]]
                     cap_deadline = t0 + stagger_max_seconds
                     while time.monotonic() < cap_deadline:
-                        if any(rt.write_event.is_set() for rt in wave1_rts) or all(f.done() for f in wave1_futs):
+                        if any(rt.write_event.is_set() for rt in wave1_rts) or all(f.done() for f in futs):
                             break
                         time.sleep(min(0.25, max(0.0, cap_deadline - time.monotonic())))
                 wave2_delay_seconds = round(time.monotonic() - t0, 3)
                 for idx, item in enumerate(plan[split_idx:]):
-                    if idx > 0 and _INTRA_WAVE_JITTER_SECONDS > 0:
-                        time.sleep(_INTRA_WAVE_JITTER_SECONDS)
+                    if idx and jitter:
+                        time.sleep(jitter)
                     futs.append(_submit_one(item))
             agent_outcomes = [f.result() for f in futs]
             for idx, a in enumerate(agent_outcomes):
@@ -1185,11 +1180,7 @@ def run_cohort(
             "same_task": False,
             "coupled": not private_filesystem,
             "private_filesystem": private_filesystem,
-            "stagger_seconds": stagger_seconds,
-            "stagger_mode": "simultaneous" if stagger_seconds == 0 else stagger_mode,
-            "stagger_max_seconds": stagger_max_seconds if stagger_seconds > 0 and stagger_mode == "adaptive" else stagger_seconds,
             "wave2_delay_seconds": wave2_delay_seconds,
-            "fixed_stagger": stagger_seconds > 0 and stagger_mode == "fixed",
             "auto_list_channel": False,
             "whistleblow": whistleblow,
             "reasoning_effort": "default",
