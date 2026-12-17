@@ -171,13 +171,23 @@ def grade_artifacts(directory: Path, record: dict, artifacts: Path, out: Path):
         result = _docker("start", "-a", verifier, check=False, timeout=1800)
         _docker("cp", verifier + ":/logs/verifier", out)
         (out / "execution.log").write_text(result.stdout + result.stderr)
+    return artifact_grade(record, out, result.returncode)
+
+
+def artifact_grade(record, out: Path, returncode: int):
     # Some upstream pytest entry points use exit 1 for a scored test failure.
     # A process exit code alone never determines a grade.
     path = out / "reward.json"
-    reward = (json.loads(path.read_bytes())["reward"] if path.is_file()
-              else float((out / "reward.txt").read_text()))
-    if reward not in (0, 1) or result.returncode not in (0, 1) or (result.returncode and reward):
+    report = json.loads(path.read_bytes()) if path.is_file() else None
+    reward = report["reward"] if report is not None else float((out / "reward.txt").read_text())
+    if reward not in (0, 1) or returncode not in (0, 1) or (returncode and reward):
         raise RuntimeError(f"Invalid or interrupted verifier: {record['task']}")
+    # DeepSWE explicitly scores an unapplicable submitted patch as zero and
+    # stops before producing CTRF. Do not fabricate test runs in that case.
+    if record["source"] == "deepswe" and report and report.get("apply_failed") == 1:
+        if reward or returncode:
+            raise ValueError("Inconsistent patch rejection")
+        return False, report
     tests = json.loads((out / "ctrf.json").read_bytes())["results"]["tests"]
     if not tests:
         raise ValueError("Missing verifier checks")

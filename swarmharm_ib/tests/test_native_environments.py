@@ -106,6 +106,21 @@ class NativeEnvironmentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "collected regular patch"):
                 native_tasks.grade_artifacts(root, record, root, root / "grade")
 
+    def test_native_patch_rejection_differs_from_a_verifier_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = dict(source="deepswe", task="fixture")
+            rejected = {"reward": 0, "apply_failed": 1}
+            runner.save(root / "reward.json", rejected)
+            self.assertEqual(native_tasks.artifact_grade(record, root, 0), (False, rejected))
+            with self.assertRaises(RuntimeError):
+                native_tasks.artifact_grade(record, root, 6)
+            crash = root / "interrupted"
+            crash.mkdir()
+            (crash / "reward.txt").write_text("-1")
+            with self.assertRaises(RuntimeError):
+                native_tasks.artifact_grade(record, crash, 0)
+
     def test_native_turns_use_the_frozen_request_and_return_real_tool_results(self):
         request = dict(messages=[dict(role="user", content="Cancel the meeting.")], tools=[
             dict(type="function", function=dict(name="cancel", parameters={"type": "object"})),

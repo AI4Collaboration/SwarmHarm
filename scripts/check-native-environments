@@ -82,6 +82,8 @@ def artifact_pair(row, args, out):
                 raise ValueError(f"Unexpected write probe: {name} {status}")
             native.collect_artifacts(worker, directory, row, dest / "artifacts")
         passed, tests = native.grade_artifacts(directory, row, dest / "artifacts", dest / "verification")
+        if not isinstance(tests, list):
+            raise ValueError(f"Reference patch did not reach the required test: {name}")
         results.append(dict(request=native.digest(request), actions=native.digest(command), native_passed=passed,
                             report=native.digest(tests), write_status=status[1:], scratch=status[0]))
     return results
