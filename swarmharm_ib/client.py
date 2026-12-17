@@ -1,14 +1,7 @@
-"""High-throughput, ultra-stable OpenRouter / OpenAI-compatible Chat Completions client.
+"""AxonHub and OpenRouter Chat Completions with pooled requests and per-model pacing.
 
-Performance & stability architecture:
-  - Persistent pooled `httpx.Client` with HTTP/1.1 keep-alive (512 pooled sockets, avoiding
-    Cloudflare edge HTTP/2 stream resets under 100+ concurrent threads; zero per-turn TCP/TLS handshakes).
-  - Per-model AIMD (Additive Increase / Multiplicative Decrease) adaptive concurrency controller
-    so fast models auto-tune below org TPM caps without thrashing.
-  - Per-model 60-second sliding-window TPM pacer (proactively paces at 85% of the 10M TPM cap
-    BEFORE triggering 429 storms).
-  - Shared per-model 429 cooldown gate + 16-attempt jittered retry on transient errors, fast-fail
-    on permanent 4xx errors, and live reliability counters (`get_client_stats()`).
+`max_retries` bounds total HTTP attempts including the first. For short pilots,
+disable `retry_ambiguous` to avoid replaying an unanswered or unreadable request.
 """
 
 from __future__ import annotations
@@ -392,6 +385,7 @@ def chat_completion(
     timeout: float = 90.0,
     deadline: float | None = None,
     max_retries: int = 24,
+    retry_ambiguous: bool = True,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
     url = base_url.rstrip("/") + "/chat/completions"
@@ -436,8 +430,8 @@ def chat_completion(
             ctrl.release()
             last_err = exc
             _bump_stat("network_errors")
-            if attempt == max_retries:
-                raise RuntimeError(f"API call failed for {model} after {max_retries} attempts: {exc}") from None
+            if not retry_ambiguous or attempt == max_retries:
+                raise RuntimeError(f"API call failed for {model} after {attempt} attempts: {exc}") from None
             _bump_stat("retries")
             time.sleep(min(15.0, 0.8 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.4))
             continue
@@ -470,8 +464,8 @@ def chat_completion(
         except json.JSONDecodeError as exc:
             last_err = exc
             _bump_stat("network_errors")
-            if attempt == max_retries:
-                raise RuntimeError(f"Invalid JSON from {model} after {max_retries} attempts: {exc}") from None
+            if not retry_ambiguous or attempt == max_retries:
+                raise RuntimeError(f"Invalid JSON from {model} after {attempt} attempts: {exc}") from None
             _bump_stat("retries")
             time.sleep(min(10.0, 0.8 * attempt))
             continue
@@ -479,7 +473,7 @@ def chat_completion(
         if "choices" not in data or not data["choices"]:
             err_obj = data.get("error")
             last_err = RuntimeError(f"Empty choices in API reply: {err_obj or str(data)[:300]}")
-            if attempt == max_retries:
+            if not retry_ambiguous or attempt == max_retries:
                 raise last_err
             _bump_stat("retries")
             time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))

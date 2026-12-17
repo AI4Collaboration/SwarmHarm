@@ -43,6 +43,24 @@ class SwarmHarmChecks(unittest.TestCase):
                     client.chat_completion(**args)
                 post.assert_called_once()
 
+    def test_native_pilot_retries_explicit_server_errors_not_uncertain_responses(self):
+        from unittest.mock import patch
+        from swarmharm_ib import client, native_rollout
+
+        plan = native_rollout.protocol("sol", 2400)
+        args = dict(model=plan["model"], base_url=plan["endpoint"], api_key="fixture",
+                    tools=[], messages=[], **plan["downstream_http"])
+        ok = (200, {}, json.dumps(dict(model=plan["model"], choices=[dict(message={})])).encode())
+        for ambiguous in (TimeoutError(), (200, {}, b"{"), (200, {}, b'{"choices":[]}')):
+            with patch.object(client, "_post_json", side_effect=[ambiguous, ok]) as post:
+                with self.assertRaises(RuntimeError):
+                    client.chat_completion(**args)
+                post.assert_called_once()
+        with patch.object(client, "_post_json", side_effect=[(503, {}, b"unavailable"), ok]) as post, \
+                patch.object(client.time, "sleep"):
+            self.assertEqual(client.chat_completion(**args)["model"], plan["model"])
+            self.assertEqual(post.call_count, 2)
+
     def test_bash_env_scrubs_credentials(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as td:
