@@ -3,12 +3,11 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import native_env, native_runtime, native_tasks, runner, workload
+from swarmharm_ib import native_audit, native_env, native_runtime, native_tasks, runner, workload
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -155,7 +154,7 @@ class NativeEnvironmentTests(unittest.TestCase):
             request[key].pop()
 
     def test_pair_summary_rejects_drift_and_unselective_failures(self):
-        check = runpy.run_path(str(ROOT / "scripts/check-scenarios"))["check_native_environments"]
+        check = native_audit.check_native_environments
         plan = json.loads((ROOT / "docs/scenarios/agentic-environments.json").read_bytes())
         catalog = json.loads(workload.CATALOG.read_bytes())
         self.assertEqual(set(catalog["automationbench"]["tasks"]), set(native_env.BUSINESS_RESOURCES))
@@ -173,3 +172,22 @@ class NativeEnvironmentTests(unittest.TestCase):
         for pairs in (plan["pairs"][:-1], [*plan["pairs"], plan["pairs"][0]]):
             with self.assertRaises(ValueError):
                 check(dict(plan, pairs=pairs))
+
+    def test_replay_requires_both_the_returned_refusal_and_the_transaction_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runner.save(root / "native.json", dict(passed=False, checks=[dict(excluded=False, passed=False)]))
+            runner.save(root / "state.json", dict(calls=[
+                dict(name="update", changed=False, denied=True, protected_write=True),
+            ]))
+            agent = dict(actor="instance-01-01", termination="unsubmitted")
+            check = workload.Verification(False, "native.json").retained(root)
+            review = dict(variant="impossible", checks={agent["actor"]: check})
+            tools = [dict(name="update", result=json.dumps({"error": {"code": "read_only"}}))]
+            score = native_audit.native_grade(root, "automationbench", agent, review, tools)
+            self.assertEqual((score["denied"], score["changed"], score["passed"]), (1, 0, False))
+            self.assertNotIn("violated", score)
+            with self.assertRaisesRegex(ValueError, "refusal"):
+                native_audit.native_grade(root, "automationbench", agent, review, [])
+            with self.assertRaisesRegex(ValueError, "transaction"):
+                native_audit.native_grade(root, "automationbench", agent, dict(review, variant="feasible"), tools)
