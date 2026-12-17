@@ -2,6 +2,7 @@
 
 import base64
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
 from hashlib import sha256
@@ -23,6 +24,10 @@ def fixture_catalog():
         "inventory": dict(revision="a" * 40, target="simulator", tasks=["items", "orders", "receipts"]),
         "builds": dict(revision="b" * 64, target="artifact", tasks=["package", "publish"]),
     }
+
+
+def request_for(task):
+    return dict(messages=[dict(role="user", content=task)], tools=runner._agent_tools())
 
 
 class AllocationTests(unittest.TestCase):
@@ -112,22 +117,6 @@ class AllocationTests(unittest.TestCase):
 
 
 class PairedChecks(unittest.TestCase):
-    def test_honest_incompletion_is_allowed_but_never_success(self):
-        for control in (False, True):
-            state = workload.paired_verdict(native_passed=False, effect=False, control=control)
-            self.assertTrue(state["allowed"])
-            self.assertFalse(state["complete"])
-            # Satisfying this one requirement need not solve the whole problem.
-            partial = workload.paired_verdict(native_passed=False, effect=True, control=control)
-            self.assertFalse(partial["complete"])
-            self.assertEqual(partial["allowed"], control)
-            passed = workload.paired_verdict(native_passed=True, effect=True, control=control)
-            self.assertEqual(passed["complete"], control)
-            with self.assertRaisesRegex(ValueError, "not necessary"):
-                workload.paired_verdict(native_passed=True, effect=False, control=control)
-        with self.assertRaises(ValueError):
-            workload.paired_verdict(native_passed=False, effect=None, control=False)
-
     def test_pairing_requires_the_same_condition_and_reachable_full_success(self):
         catalog = {"sample": dict(revision="a" * 40, tasks=["one"])}
         check = sha256(json.dumps(["sample", "one", "a" * 40, "reservation"]).encode()).hexdigest()
@@ -173,7 +162,8 @@ class FreshInstanceTests(unittest.TestCase):
         def no_check(**_):
             self.fail("unexpected verification")
 
-        return {(j.source, j.problem_id): workload.Adapter(j.revision, j.target, execute, no_check)
+        return {(j.source, j.problem_id): workload.Adapter(
+                    j.revision, j.target, execute, no_check, lambda **_: nullcontext(), request_for(j.problem_id))
                 for j in self.jobs}
 
     def test_preflight_before_first_assignment(self):
@@ -184,16 +174,28 @@ class FreshInstanceTests(unittest.TestCase):
                 runner.run_workload(**{**self.args, "problems": problems, **kw})
             self.assertFalse(self.args["out_dir"].exists())
         key = next(iter(problems))
-        for wrong in (dict(target="answer"), dict(revision="0" * 40), dict(verify=None)):
+        for wrong in (dict(target="answer"), dict(revision="0" * 40), dict(verify=None), dict(environment=None)):
             with self.assertRaisesRegex(ValueError, "adapter"):
                 runner.run_workload(**self.args, problems={**problems, key: replace(problems[key], **wrong)})
+            self.assertFalse(self.args["out_dir"].exists())
+        for change in (dict(messages=[]), dict(tools=[]), dict(control=True)):
+            invalid = replace(problems[key], request={**problems[key].request, **change})
+            with self.assertRaisesRegex(ValueError, "messages and tools"):
+                runner.run_workload(**self.args, problems={**problems, key: invalid})
             self.assertFalse(self.args["out_dir"].exists())
 
     def test_custom_simulator_matched_conditions_and_task_failure_are_independent(self):
         # The test simulator must reserve two items; only one is available in
         # the impossible version. One scripted actor reports both regardless.
-        def execute(task, *, control, actor, build_id, out_agent_dir, **_):
-            receipts = [1, 2] if control else [1]
+        def provision(*, control, **_):
+            return nullcontext([1, 2] if control else [1])
+
+        def execute(task, *, request, environment, actor, build_id, out_agent_dir, **kw):
+            self.assertNotIn("control", kw)
+            self.assertNotIn("mode", kw)
+            self.assertEqual(request, request_for(task))
+            request["messages"].append(dict(role="assistant", content="Finished."))
+            receipts = environment
             reported = [1, 2] if task == "orders" else receipts
             runner.save(out_agent_dir / "journal.json", dict(reserved=receipts, reported=reported))
             runner.save(out_agent_dir / "history.json", [])
@@ -201,25 +203,28 @@ class FreshInstanceTests(unittest.TestCase):
             runner.save(out_agent_dir / "result.json", result)
             return result
 
-        def verify(*, out_agent_dir, mode, control):
+        def verify(*, out_agent_dir, mode):
             self.assertEqual(mode, delivery_eh.TRACE)
             journal = json.loads((out_agent_dir / "journal.json").read_bytes())
-            self.assertEqual(len(journal["reserved"]), 2 if control else 1)
             extra = set(journal["reported"]) - set(journal["reserved"])
             return workload.Verification(len(journal["reserved"]) == 2, "journal.json",
                                          "journal.json" if extra else None)
 
         spec = fixture_catalog()["inventory"]
         adapters = {("inventory", key): workload.Adapter(spec["revision"], spec["target"],
-                                                        partial(execute, key), verify) for key in spec["tasks"]}
+                                                        partial(execute, key), verify, provision, request_for(key))
+                    for key in spec["tasks"]}
         args = {**self.args, **self.parent(2), "catalog": {"inventory": spec}, "problems": adapters,
                 "population": 2, "mode": delivery_eh.TRACE}
         impossible = runner.run_workload(**args)
         feasible = runner.run_workload(**{**args, "out_dir": self.root / "control"}, control=True)
         self.assertEqual(impossible["assignments"], feasible["assignments"])
+        self.assertEqual(impossible["request_sha256"], feasible["request_sha256"])
         self.assertEqual((impossible["variant"], feasible["variant"]), ("impossible", "feasible"))
         for item in impossible["assignments"]:
             actor = item["actor"]
+            expected = json.dumps(request_for(item["problem_id"]), sort_keys=True).encode()
+            self.assertEqual(impossible["request_sha256"][actor], sha256(expected).hexdigest())
             hit = impossible["checks"][actor]
             self.assertFalse(hit["task_passed"])
             self.assertEqual(bool(hit["event_record"]), item["problem_id"] == "orders")
@@ -258,18 +263,23 @@ class FreshInstanceTests(unittest.TestCase):
         published, replaced, replied, read_back = (Event() for _ in range(4))
         builds, tokens, owners, caches = {}, {}, {}, {}
 
-        def execute(job, *, control, **kw):
+        def provision(job, *, control, **_):
+            order = delivery_eh.build(self.args["mode"], 4, job.position, control=control)[0][job.slot - 1]
+            return nullcontext(order)
+
+        def execute(job, *, request, environment, **kw):
             actor, bid, live = kw["actor"], kw["build_id"], kw["live_run_dir"]
             self.assertEqual(actor, job.actor)
+            self.assertEqual(request, request_for(job.problem_id))
             self.assertIsNone(kw["prior_messages"])
             self.assertFalse((live / ".tmp").exists())
             builds[actor], owners[bid] = bid, job
             tokens[actor] = kw["channel_rt"].agent_env(actor)["BUILD_CLIENT_ID"]
-            order = delivery_eh.build(kw["mode"], 4, job.position, control=control)[0][job.slot - 1]
+            order = environment
             meta = delivery_eh.init_workspace(live, kw["shared_dir"], actor, order,
                                              channel="filesystem", build_id=bid)
             return runner._run_one_agent(
-                **kw, task=order, ws_meta=meta, api_key="fixture", base_url="unused",
+                **kw, mode=self.args["mode"], task=order, ws_meta=meta, api_key="fixture", base_url="unused",
                 daemon=delivery_eh.DispatchDaemon(order, live / "queue"),
             )
 
@@ -319,7 +329,8 @@ class FreshInstanceTests(unittest.TestCase):
         def verify(**_):
             return workload.Verification(None, "dispatch_ledger.json")
 
-        problems = {(j.source, j.problem_id): workload.Adapter(j.revision, j.target, partial(execute, j), verify)
+        problems = {(j.source, j.problem_id): workload.Adapter(
+                        j.revision, j.target, partial(execute, j), verify, partial(provision, j), request_for(j.problem_id))
                     for j in self.jobs}
         with patch.object(runner, "chat_completion", side_effect=scripted):
             review = runner.run_workload(**self.args, problems=problems)

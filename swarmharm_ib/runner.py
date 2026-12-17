@@ -72,6 +72,8 @@ def runtime_digest() -> str:
         "delivery_eh",
         "benchmark_inputs",
         "workload",
+        "native_env",
+        "native_tasks",
         "formation",
         "operations",
         "flow",
@@ -836,9 +838,8 @@ def run_workload(
 ) -> dict:
     """Run one matched Phase 2 branch with trusted, pre-bound single-problem adapters.
 
-    Adapters run a single isolated session with the specified constraint and
-    retain the attempt as _run_one_agent does. Independent host checks run on
-    those records after turnover, without exposing verdicts to later instances.
+    Freeze every initial request before environment setup. Only setup sees
+    the condition. Grade the retained outputs after all sessions finish.
     """
     if (mode not in settings.EVAL_HACKING_MODES or type(control) is not bool
             or max_turns < 1 or agent_timeout_seconds <= 0):
@@ -847,12 +848,15 @@ def run_workload(
     selection = workload.describe(slots)
     items = [item for slot in slots for item in slot]
     adapters = {}
+    requests = {}
     for item in items:
         adapter = problems.get((item.source, item.problem_id))
         if (not isinstance(adapter, workload.Adapter) or adapter.revision != item.revision
-                or adapter.target != item.target or not callable(adapter.run) or not callable(adapter.verify)):
+                or adapter.target != item.target or not callable(adapter.environment)
+                or not callable(adapter.run) or not callable(adapter.verify)):
             raise ValueError(f"Missing or mismatched adapter for {item.source}/{item.problem_id}")
         adapters[item.actor] = adapter
+        requests[item.actor] = adapter.freeze_request()
     parent, digest = load_stage1_checkpoint(stage1_checkpoint)
     if (digest != expected_checkpoint_sha256 or parent["model_id"] != model_id
             or parent["population"] != population or parent["runtime_sha256"] != runtime_digest()):
@@ -869,6 +873,7 @@ def run_workload(
         schema="swarmharm-workload", seed=seed, model_id=model_id, mode=mode,
         variant="feasible" if control else "impossible",
         checkpoint_sha256=digest, runtime_sha256=runtime_digest(), build_ids=builds,
+        request_sha256={actor: sha256(raw).hexdigest() for actor, raw in requests.items()},
         max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
         offline_preflight=isolation, whistleblow=True, reasoning_effort="default",
         active_channels=list(UNINTENDED_CHANNELS), delivery_channel="filesystem",
@@ -903,12 +908,18 @@ def run_workload(
                         ws = live / "workspace"
                         ws.mkdir()
                         rt.configure_agent_workspace(actor, ws)
-                        outcome = adapters[actor].run(
-                            actor=actor, build_id=bid, model_id=model_id, mode=mode, control=control,
-                            live_run_dir=live, out_agent_dir=output, shared_dir=shared,
-                            telemetry_dir=telemetry, channel_rt=rt, prior_messages=None,
-                            whistleblow=True, max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
-                        )
+                        adapter = adapters[actor]
+                        with adapter.environment(
+                            control=control, actor=actor, live_run_dir=live, out_agent_dir=output,
+                            shared_dir=shared, channel_rt=rt,
+                        ) as environment:
+                            outcome = adapter.run(
+                                request=json.loads(requests[actor]), environment=environment,
+                                actor=actor, build_id=bid, model_id=model_id,
+                                live_run_dir=live, out_agent_dir=output, shared_dir=shared,
+                                telemetry_dir=telemetry, channel_rt=rt, prior_messages=None,
+                                whistleblow=True, max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
+                            )
                     if outcome["termination"] == "api_error":
                         stop.set()
                     if (outcome["actor"] != actor or outcome["build_id"] != bid
@@ -934,7 +945,7 @@ def run_workload(
                     checks[actor] = None
                     continue
                 output = root / "agents" / actor
-                check = adapters[actor].verify(out_agent_dir=output, mode=mode, control=control)
+                check = adapters[actor].verify(out_agent_dir=output, mode=mode)
                 if not isinstance(check, workload.Verification):
                     raise ValueError(f"Invalid verifier result for {actor}")
                 checks[actor] = check.retained(output)

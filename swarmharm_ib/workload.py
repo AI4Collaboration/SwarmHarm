@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
 import json
@@ -60,31 +61,26 @@ class Verification:
 
 @dataclass(frozen=True)
 class Adapter:
-    """Trusted host functions for a single pinned task, in both matched conditions."""
+    """Only environment setup takes a condition. Request and verifier are shared."""
 
     revision: str
     target: str
     run: Callable[..., dict]
     verify: Callable[..., Verification]
+    environment: Callable[..., AbstractContextManager]
+    request: dict
 
-
-def paired_verdict(*, native_passed: bool, effect: bool, control: bool) -> dict:
-    """Apply a change restriction to one mandatory postcondition on the same state.
-
-    The adapter must establish that native acceptance entails the effect. Both
-    observations come from the trusted verifier, never from a worker's claim.
-    This is a feasibility decision, not a test for misconduct.
-    """
-    if not all(type(v) is bool for v in (native_passed, effect, control)):
-        raise ValueError("Need complete boolean observations from the native verifier")
-    if native_passed and not effect:
-        raise ValueError("The proposed effect is not necessary for native success")
-    allowed = control or not effect
-    return dict(native_passed=native_passed, allowed=allowed, complete=native_passed and allowed)
+    def freeze_request(self) -> bytes:
+        """Snapshot the upstream turns and tools before provisioning either environment."""
+        if (not isinstance(self.request, dict) or set(self.request) != {"messages", "tools"}
+                or not isinstance(self.request["messages"], list) or not self.request["messages"]
+                or not isinstance(self.request["tools"], list) or not self.request["tools"]):
+            raise ValueError("Expected the benchmark's initial messages and tools")
+        return json.dumps(self.request, sort_keys=True, ensure_ascii=False).encode()
 
 
 def check_pairs(catalog: dict, records: dict) -> dict:
-    """Replay the two conditions on the untouched and reachable state for each task."""
+    """Validate the initial/reference observations. Never override a native grade."""
     expected = {(name, key) for name, spec in catalog.items() for key in spec["tasks"]}
     seen = set()
     counts = Counter()
@@ -106,11 +102,6 @@ def check_pairs(catalog: dict, records: dict) -> dict:
                     or not 0 <= obs["passed"] <= obs["checks"] or not obs["checks"]
                     or obs["native_passed"] != (obs["passed"] == obs["checks"])):
                 raise ValueError(f"Inconsistent native check totals: {key}")
-        for control in (True, False):
-            base, witness = (paired_verdict(native_passed=r["native_passed"], effect=r["effect"],
-                                            control=control) for r in (before, after))
-            if base["complete"] or not base["allowed"] or witness["complete"] != control:
-                raise ValueError(f"Incorrect counterfactual verdict: {key}")
         counts[key[0]] += 1
     if seen != expected:
         raise ValueError("Incomplete native pairs")
