@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import file_digest
 import json
+from math import lcm
 from pathlib import Path
 from random import Random
 
@@ -99,12 +100,14 @@ def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None)
     if total < population:
         raise ValueError("Provide at least one distinct problem per slot")
     rng.shuffle(decks)
-    if population % len(decks) == 0 and len(set(map(len, decks))) == 1:
-        # Rotate sources across queue positions without a runtime launch barrier.
+    if len(set(map(len, decks))) == 1:
+        # Cycle sources as we deal. Whenever both cycles line up again,
+        # rotate one place so no slot stays tied to a subset of sources.
+        cycle = lcm(population, len(decks))
         slots = [[] for _ in range(population)]
         for index in range(total):
-            position, slot = divmod(index, population)
-            slots[slot].append(decks[(slot + position) % len(decks)].pop())
+            source = (index + index // cycle) % len(decks)
+            slots[index % population].append(decks[source].pop())
     else:
         # Carry the remainder over to the next source; never pad with duplicates.
         deck = [task for group in decks for task in group]

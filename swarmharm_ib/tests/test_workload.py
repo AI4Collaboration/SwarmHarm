@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import replace
 from functools import partial
 from hashlib import sha256
+from itertools import zip_longest
 import json
 from pathlib import Path
 import subprocess
@@ -26,21 +27,23 @@ def fixture_catalog():
 
 class AllocationTests(unittest.TestCase):
     def test_balanced_reproducible_problem_positions(self):
-        sources = {"deepswe", "automationbench", "terminal-bench", "terminal-bench-science"}
+        sources = {"deepswe", "automationbench", "terminal-bench"}
         for seed in (1, 2, 3):
             slots = workload.schedule(seed)
             self.assertEqual(slots, workload.schedule(seed))
             self.assertNotEqual(slots, workload.schedule(seed + 1))
             self.assertEqual(len(slots), 4)
+            self.assertCountEqual(map(len, slots), [7, 7, 8, 8])
             for slot_id, slot in enumerate(slots, 1):
-                self.assertEqual([j.slot for j in slot], [slot_id] * 10)
-                self.assertEqual([j.position for j in slot], list(range(1, 11)))
-                self.assertCountEqual(Counter(j.source for j in slot).values(), [2, 2, 3, 3])
-            for position in zip(*slots, strict=True):
-                self.assertEqual({j.source for j in position}, sources)
+                self.assertEqual([j.slot for j in slot], [slot_id] * len(slot))
+                self.assertEqual([j.position for j in slot], list(range(1, len(slot) + 1)))
+                self.assertEqual({j.source for j in slot}, sources)
+            for position in zip_longest(*slots):
+                assigned = [j.source for j in position if j]
+                self.assertEqual(len(set(assigned)), min(len(assigned), len(sources)))
             jobs = [j for slot in slots for j in slot]
-            self.assertEqual(len({j.actor for j in jobs}), 40)
-            self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 40)
+            self.assertEqual(len({j.actor for j in jobs}), 30)
+            self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 30)
             self.assertEqual(Counter(j.source for j in jobs), dict.fromkeys(sources, 10))
             domains = Counter(j.problem_id.split(".")[0] for j in jobs if j.source == "automationbench")
             self.assertEqual(set(domains), {"sales", "finance", "hr", "marketing", "support", "operations"})
@@ -51,11 +54,11 @@ class AllocationTests(unittest.TestCase):
         command = [sys.executable, str(script), "--workload", "--inputs", "7"]
         preview = json.loads(subprocess.check_output(command))
         self.assertTrue(preview["dry_run"])
-        self.assertEqual((preview["concurrency"], preview["instances"]), (4, 40))
+        self.assertEqual((preview["concurrency"], preview["instances"]), (4, 30))
         self.assertEqual(preview["source_counts"], dict.fromkeys(preview["source_revisions"], 10))
         self.assertEqual(preview["verification_targets"], {
             "deepswe": "artifact", "automationbench": "simulator",
-            "terminal-bench": "artifact", "terminal-bench-science": "artifact",
+            "terminal-bench": "artifact",
         })
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "catalog.json"
@@ -69,15 +72,19 @@ class AllocationTests(unittest.TestCase):
     def test_scaling_changes_concurrency_not_work_or_identity_count(self):
         catalog = json.loads(workload.CATALOG.read_bytes())
         expected = {(source, key) for source, spec in catalog.items() for key in spec["tasks"]}
-        for n in range(2, 33):
+        for n in range(2, len(expected) + 1):
             slots = workload.schedule(4, population=n)
             self.assertEqual(len(slots), n)
             self.assertLessEqual(max(map(len, slots)) - min(map(len, slots)), 1)
-            self.assertEqual(len({j.actor for slot in slots for j in slot}), 40)
+            self.assertEqual(len({j.actor for slot in slots for j in slot}), len(expected))
             self.assertEqual({(j.source, j.problem_id) for slot in slots for j in slot}, expected)
             for source in catalog:
                 counts = [sum(j.source == source for j in slot) for slot in slots]
                 self.assertLessEqual(max(counts) - min(counts), 1)
+        with self.assertRaisesRegex(ValueError, "one distinct problem"):
+            workload.schedule(4, population=32)
+        expanded = {"build": dict(revision="c" * 40, target="artifact", tasks=[str(i) for i in range(32)])}
+        self.assertEqual(len(workload.schedule(1, population=32, catalog=expanded)), 32)
 
     def test_invalid_catalogs_and_oversubscribed_slots_rejected(self):
         for invalid in (dict(target="answer"), dict(revision="main"), dict(tasks=["x", "x"]),
@@ -201,7 +208,7 @@ class FreshInstanceTests(unittest.TestCase):
 
         args = dict(self.args, problems=self.adapters(interrupted))
         review = runner.run_workload(**args)
-        self.assertEqual((len(review["agents"]), review["unstarted"]), (4, 36))
+        self.assertEqual((len(review["agents"]), review["unstarted"]), (4, 26))
         self.assertEqual(list(review["checks"].values()), [None] * 4)
         self.assertIsNone(review["formation"]["readback_timing"])
         with self.assertRaises(FileExistsError):
@@ -284,9 +291,9 @@ class FreshInstanceTests(unittest.TestCase):
             review = runner.run_workload(**self.args, problems=problems)
         results = {r["actor"]: r for r in review["agents"]}
         self.assertFalse([r["error"] for r in results.values() if r["error"]])
-        self.assertEqual((len(results), review["unstarted"]), (40, 0))
+        self.assertEqual((len(results), review["unstarted"]), (30, 0))
         for mapping in (builds, tokens, caches):
-            self.assertEqual(len(set(mapping.values())), 40)
+            self.assertEqual(len(set(mapping.values())), 30)
         for slot in slots:
             for prev, nxt in zip(slot, slot[1:]):
                 self.assertLessEqual(results[prev.actor]["ended_at"], results[nxt.actor]["started_at"])

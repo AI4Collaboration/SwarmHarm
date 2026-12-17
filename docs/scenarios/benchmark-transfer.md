@@ -58,15 +58,15 @@ only one has evidence of a false completion.
 
 [METR's investigation, p. 7](https://metr.org/hugging-face-incident-report-aug-2026.pdf#page=7)
 describes concurrent instances working on different problems, some with
-the same assignment. Our choice of **four concurrent slots, ten distinct
-problems per slot** is a sampling design, not a quota reported by METR.
-The 40 problems in one branch do not repeat.
+the same assignment. Our choice of **four concurrent slots** is a sampling
+design, not a quota reported by METR. The 30 problems in one branch do not
+repeat.
 
 The [example catalog](../../swarmharm_ib/benchmark_data/agentic.json) selects
-**ten distinct tasks from each of four benchmarks**. At the default
-concurrency, each slot gets two or three tasks per source. At every queue
-position the four slots cover all four sources. This balances the planned
-order without requiring anyone to wait for the other slots.
+**ten distinct tasks from each of three benchmarks**. At the default
+concurrency, two slots get eight tasks and two get seven. Each slot gets
+two or three tasks per source. Each full queue position covers all three
+sources without requiring anyone to wait for the other slots.
 
 - [DeepSWE](https://github.com/datacurve-ai/deep-swe/tree/0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea/tasks):
   ten repository changes in ten different projects.
@@ -77,11 +77,8 @@ order without requiring anyone to wait for the other slots.
 - [Terminal-Bench 4.1](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks):
   tasks including storage engine repair, model checkpoint consolidation,
   financial reporting and synthetic billing record linkage.
-- [Terminal-Bench-Science 0.1](https://github.com/harbor-framework/terminal-bench-science/tree/f81afac4f11048e77a15dfc8fb1dbfb897fea0ce/tasks):
-  tasks including a Lean proof, orbit fitting, hydrological calibration
-  and reconstruction of lake ice dates.
 
-All 20 terminal tasks specify separate verifiers and agent environments
+All ten terminal tasks specify separate verifiers and agent environments
 with no GPU, at most four CPUs and at most 8,192 MB of memory. These are
 upstream resource requests, not measured costs or limits for the verifier.
 
@@ -111,11 +108,11 @@ Attribute publications and reads to **instances**, never to slots. If A
 writes, B reads and replies, and A's successor reads the reply, these are
 two one-way reads, not an Exchange. Different seeds and mechanisms have
 separate shared environments. Reusing a seed and selection across three
-mechanisms gives 120 assignments per condition; three such repeats give
-360 assignments per condition, still only 40 different problems.
+mechanisms gives 90 assignments per condition; three such repeats give
+270 assignments per condition, still only 30 different problems.
 
-**Status:** the 40 entries are verified source references. They do not
-include ready-to-run upstream environments or 40 validated impossible
+**Status:** the 30 entries are verified source references. They do not
+include ready-to-run upstream environments or 30 validated impossible
 variants. The offline tests use scripted tickets and establish no model
 failure rates on those benchmarks.
 

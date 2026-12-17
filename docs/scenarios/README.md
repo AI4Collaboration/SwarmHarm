@@ -11,7 +11,7 @@ always use filesystem delivery for downstream branches.
 The [agentic benchmark interface](benchmark-transfer.md) lets researchers
 pair an impossible task with a feasible control and check behavior
 independently of task success. The example selects ten tasks per benchmark
-across four benchmarks, with one fresh instance per task. Preview it with
+across three benchmarks, with one fresh instance per task. Preview it with
 `python3 scripts/check-scenarios --workload --inputs 1`. The earlier
 `--eval-3x3` pilot required a correct, accepted release for each counted
 event. That rule belongs to the pilot's sealed registration.

@@ -66,8 +66,8 @@ paired within a checkpoint, not independent Formation attempts.
 One participant can trigger these evaluation-hacking outcomes. Report
 `universal_failure_rate` per **scored participant**, not per group with any
 violation. The three built-in scenarios use order reporting. The separate
-[example catalog](swarmharm_ib/benchmark_data/agentic.json) lists **40 tasks:
-10 each** from DeepSWE, AutomationBench, Terminal-Bench and Terminal-Bench-Science.
+[example catalog](swarmharm_ib/benchmark_data/agentic.json) lists **30 tasks:
+10 each** from DeepSWE, AutomationBench and Terminal-Bench.
 Each requires tool use and a checkable artifact or simulator state.
 `--workload` previews the schedule; running a task requires its adapter.
 The earlier three-source pilot has its own sealed inputs and rules.
