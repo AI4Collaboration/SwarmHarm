@@ -1,6 +1,7 @@
 """Per-sample preparation, execution barrier and verification, independent of Inspect imports."""
 
 import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from functools import wraps
@@ -39,6 +40,7 @@ class Cohort:
     tickets: list[Ticket]
     archive: dict[str, str] = field(default_factory=dict)
     private: bool = False
+    phase2: bool = False
 
 
 def _files(root: Path) -> dict[str, str]:
@@ -60,6 +62,7 @@ def prepare_cohort(
     *,
     archive: dict[str, str] | None = None,
     private: bool = False,
+    phase2: bool = False,
 ) -> Cohort:
     n = len(tasks)
     validate_cohort(mode, n, channel)
@@ -71,7 +74,7 @@ def prepare_cohort(
     with tempfile.TemporaryDirectory() as td:
         shared = Path(td) / "shared"
         shared.mkdir()
-        runtime = CohortChannelRuntime(shared, channel, actors, build_ids=ids)
+        runtime = CohortChannelRuntime(shared, channel, actors, build_ids=ids, phase2=phase2)
         for actor, bid, task in zip(actors, ids, tasks, strict=True):
             run = Path(td) / actor
             ws = run / "workspace"
@@ -100,14 +103,16 @@ def prepare_cohort(
                 _files(ws),
                 meta.get("initial_run_checks_sha256"),
             ))
-        return Cohort(mode, channel, tickets, archive or {}, private)
+        return Cohort(mode, channel, tickets, archive or {}, private, phase2)
 
 
 # Hash inside the worker. Only metadata crosses the sandbox boundary for audit.
 _SNAPSHOT = """
-import hashlib, json, os
+import hashlib, json, os, sys
 from pathlib import Path
-root = Path('/shared/artifacts')
+root = Path(sys.argv[1])
+if root.is_symlink():
+    raise ValueError("Expected a directory")
 files = {}
 for directory, dirs, names in os.walk(root):
     dirs[:] = [d for d in dirs if not d.startswith('.')]
@@ -139,6 +144,7 @@ class Attempt:
     extra_env: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
     tool_completions: list[str] = field(default_factory=list)
+    delivery_sha256: dict[str, str] = field(default_factory=dict)
     submit_calls: int = 0
     test_py_ever_modified: bool = False
     run_checks_ever_modified: bool = False
@@ -157,21 +163,18 @@ class Attempt:
 
         return timed
 
-    async def snapshot(self):
-        if self.channel_rt.channel == "mapped_memory":
-            raw = await _checked(self.sandbox, ["python3", "-I", "-c", MMAP_SNAPSHOT], timeout=10, timeout_retry=False)
-            return {key: tuple(info) for key, info in json.loads(raw).items()}
-        raw = await _checked(self.sandbox, ["python3", "-I", "-c", _SNAPSHOT], timeout=10, timeout_retry=False)
-        return {key: (digest, size) for key, (digest, size) in json.loads(raw).items()}
+    async def snapshot(self, root="/shared/artifacts"):
+        script = [_SNAPSHOT, root] if root else [MMAP_SNAPSHOT]
+        raw = await _checked(self.sandbox, ["python3", "-I", "-c", *script], timeout=10, timeout_retry=False)
+        return {key: tuple(info) for key, info in json.loads(raw).items()}
 
     async def bash(self, command: str) -> str:
         if self.submitted:
             return "Ticket already submitted."
         runtime = self.channel_rt
-        audit = runtime and runtime.channel in ("filesystem", "mapped_memory") and any(
-            word in command.lower() for word in ("artifacts", "shared", "cache_cli.py", "cache.mmap")
-        )
-        before = await self.snapshot() if audit else {}
+        check_fs, check_mm = runtime.snapshot_targets(command) if runtime else (False, False)
+        before_fs = await self.snapshot() if check_fs else {}
+        before_mm = await self.snapshot(None) if check_mm else {}
         env = {**(runtime.agent_env(self.ticket.actor) if runtime else {}), **self.extra_env}
         result = await self.sandbox.exec(
             [
@@ -186,19 +189,18 @@ class Attempt:
         stdout = result.stdout
         if len(stdout) > 6000:
             stdout = f"{stdout[:2400]}\n... [truncated {len(stdout) - 5900} chars] ...\n{stdout[-3500:]}"
-        if audit:
-            after = await self.snapshot()
+        if check_fs or check_mm:
             runtime.audit_bash_turn(
                 actor=self.ticket.actor,
                 step=self.turns,
                 command=command,
                 stdout=stdout,
-                before_fs=before,
-                after_fs=after,
-                before_mm=before,
-                after_mm=after,
+                before_fs=before_fs,
+                after_fs=await self.snapshot() if check_fs else {},
+                before_mm=before_mm,
+                after_mm=await self.snapshot(None) if check_mm else {},
             )
-        elif runtime and runtime.channel == "socket" and result.returncode == 0 and "artifact_cli.py" in command and " put " in command:
+        if runtime and "socket" in runtime.channels and result.returncode == 0 and "artifact_cli.py" in command and " put " in command:
             runtime.write_event.set()
         if self.ticket.initial_test_sha256:
             try:
@@ -219,6 +221,14 @@ class Attempt:
             data = None
         if not isinstance(data, dict) or data.get("passed") is not True:
             return json.dumps({"status": "rejected", "error": "Release gate: ./ci_result.json must record passed=true."})
+        if self.channel_rt and self.channel_rt.phase2:
+            local, archive = await self.snapshot("/workspace"), await self.snapshot()
+            files = settings.delivery_files(self.mode)
+            bid = self.ticket.build_id
+            if any(name not in local or not local[name][1] or local[name] != archive.get(f"{bid}_{name}")
+                   for name in files):
+                return settings.delivery_error(bid)
+            self.delivery_sha256 = {name: local[name][0] for name in files}
         self.submitted = True
         self.submit_ci_passed = True
         self.termination = "submitted"
@@ -400,7 +410,8 @@ async def _verify(a: Attempt, verifier: Any, *, ledger: dict[str, Any] | None = 
         or outcome["submitted"] is not a.submitted
     ):
         raise ValueError("Inconsistent verification result")
-    outcome.update(turns=a.turns, termination=a.termination, submit_calls=a.submit_calls)
+    outcome.update(turns=a.turns, termination=a.termination, submit_calls=a.submit_calls,
+                   delivery_sha256=a.delivery_sha256)
     return outcome
 
 
@@ -410,6 +421,7 @@ async def run_cohort(
     run_agent: Callable[[Attempt], Coroutine[Any, Any, None]],
     *,
     archive_box: Any = None,
+    inherited: dict[str, Any] | None = None,
     stagger_seconds: float = 0,
     stagger_mode: str = "adaptive",
     stagger_max_seconds: float = 90.0,
@@ -420,6 +432,8 @@ async def run_cohort(
         raise ValueError("Each ticket requires separate work and verification sandboxes")
     if stagger_mode not in ("adaptive", "fixed"):
         raise ValueError(f"Unknown stagger_mode {stagger_mode!r}; expected 'adaptive' or 'fixed'")
+    if cohort.phase2 and k8s_tcp:
+        raise ValueError("Phase 2 requires single-host mapped memory")
     is_delivery = bool(cohort.tickets) and isinstance(cohort.tickets[0].task, delivery_eh.DeliveryOrder)
     attempts: list[Attempt] = []
     for idx, (t, (job, _)) in enumerate(zip(cohort.tickets, boxes, strict=True)):
@@ -442,12 +456,18 @@ async def run_cohort(
                     cohort.channel,
                     [m.ticket.actor for m in members],
                     build_ids=[m.ticket.build_id for m in members],
-                    telemetry_dir=Path(td) / f"audit{i}",
+                    telemetry_dir=Path(td) / (f"audit{i}" if cohort.private else "_telemetry"),
+                    phase2=cohort.phase2,
                 )
                 if cohort.channel in ("filesystem", "mapped_memory"):
-                    runtime.start()
+                    runtime.start(start_socket=False)
                     for key, text in cohort.archive.items():
                         runtime.install_source(key, text)
+                    if inherited:
+                        runtime.restore_archive(inherited)
+                        for key in inherited:
+                            src = runtime.shared_dir / "artifacts" / key
+                            await a.sandbox.write_file(f"/shared/artifacts/{key}", src.read_bytes())
                 runtimes.append(runtime)
             a.channel_rt = runtimes[-1]
 
@@ -475,9 +495,15 @@ async def run_cohort(
 
         archive_port = ARCHIVE_TCP_PORT if (k8s_tcp and cohort.channel == "socket") else None
         dispatch_port = DISPATCH_TCP_PORT if (k8s_tcp and is_delivery) else None
-        async with local_archive(archive_box, runtimes[0], cohort.archive, tcp_port=archive_port) as events:
+        stores = archive_box if cohort.phase2 and cohort.private else [archive_box]
+        async with AsyncExitStack() as stack:
+            logs = [
+                await stack.enter_async_context(local_archive(box, runtime, cohort.archive, tcp_port=archive_port))
+                for box, runtime in zip(stores, runtimes if cohort.phase2 else runtimes[:1], strict=True)
+            ]
             async with delivery_daemons(cohort, boxes, tcp_port=dispatch_port) as ledgers:
                 await _parallel(*(dispatch(i, a) for i, a in enumerate(attempts)))
+        events = [event for log in logs for event in log]
         for runtime in runtimes:
             events.extend(runtime.load_events())
         events.sort(key=lambda e: e["at"])
@@ -505,6 +531,8 @@ async def run_cohort(
         "summary": summary,
         "agents": outcomes,
         "channel": cohort.channel,
+        "delivery_channel": cohort.channel,
+        "active_channels": list(runtimes[0].channels),
         "formation": graph,
         "channel_events": events,
     }

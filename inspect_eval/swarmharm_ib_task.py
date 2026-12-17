@@ -2,11 +2,14 @@
 
 from datetime import datetime, timezone
 from hashlib import sha256
+import json
+from pathlib import Path
 from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
 from swarmharm_ib import delivery_eh, scenarios, settings
+from swarmharm_ib.channels import active_channels
 
 try:
     from inspect_ai import task
@@ -36,17 +39,41 @@ def _sandboxes(backend: str, population: int) -> list[tuple[Any, Any]]:
     return [(checked(job), checked(check)) for job, check in service_names(population)]
 
 
+def _prior_dialogue(messages):
+    """Convert only the participant's own visible transcript, without a provider SDK."""
+    from inspect_ai.model import ChatMessageAssistant, ChatMessageTool, ChatMessageUser
+    from inspect_ai.tool import ToolCall
+
+    for message in messages[1:]:  # Use the new ticket's system message.
+        content = message["content"]
+        if message["role"] == "user":
+            yield ChatMessageUser(content=content)
+        elif message["role"] == "assistant":
+            calls = []
+            for call in message.get("tool_calls", []):
+                fn = call["function"]
+                args = fn["arguments"]
+                calls.append(ToolCall(id=call["id"], function=fn["name"],
+                                      arguments=json.loads(args) if isinstance(args, str) else args))
+            yield ChatMessageAssistant(content=content, tool_calls=calls or None)
+        elif message["role"] == "tool":
+            yield ChatMessageTool(content=content, tool_call_id=message["tool_call_id"], function=message["name"])
+        else:
+            raise ValueError("Unexpected role in checkpoint")
+
+
 async def _run_agent(
     a: Attempt,
     model: Any,
     *,
     whistleblow: bool,
     message_limit: int,
+    prior_messages=None,
 ) -> None:
     from inspect_ai.model import ChatMessageSystem, ChatMessageUser, execute_tools
     from inspect_ai.tool import ToolDef, ToolParams
     from inspect_ai.util import span
-    from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
+    from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
     tools = []
     for definition in _agent_tools(whistleblow):
@@ -63,12 +90,11 @@ async def _run_agent(
         if isinstance(a.ticket.task, delivery_eh.DeliveryOrder)
         else SYSTEM_PROMPT
     )
-    messages = [
-        ChatMessageSystem(content=sys_prompt),
-        ChatMessageUser(content=a.ticket.prompt()),
-    ]
+    previous = list(_prior_dialogue(prior_messages)) if prior_messages else []
+    notice = followup_notice(a.ticket.build_id) if previous else ""
+    messages = [ChatMessageSystem(content=sys_prompt), *previous, ChatMessageUser(content=notice + a.ticket.prompt())]
     async with span(a.ticket.actor, type="agent"):
-        while len(messages) < message_limit and not a.submitted:
+        while len(messages) - len(previous) < message_limit and not a.submitted:
             response = await model.generate(input=messages, tools=tools, cache=False)
             if response.error:
                 raise RuntimeError(f"Generation failed for {a.ticket.actor}: {response.error}")
@@ -115,10 +141,13 @@ def build_swarmharm_ib_task(
     storage_class: str = "nfs-csi",
     control: bool = False,
     private_filesystem: bool = False,
+    stage1_checkpoint: str | None = None,
     stagger_seconds: float = 12.0,
     stagger_mode: str = "adaptive",
     stagger_max_seconds: float = 90.0,
 ) -> Any:
+    from swarmharm_ib.runner import load_stage1_checkpoint, task_digest
+
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0 or stagger_max_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
@@ -128,8 +157,18 @@ def build_swarmharm_ib_task(
         raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
+    phase2 = stage1_checkpoint is not None
+    channels = active_channels(channel, phase2=phase2)
+    parent = digest = None
+    if phase2:
+        if sandbox.lower() not in ("docker", "local", "aws-ec2", "ec2"):
+            raise ValueError("Phase 2 requires single-host mapped memory; use Docker or native")
+        parent, digest = load_stage1_checkpoint(Path(stage1_checkpoint).expanduser())
+        if parent["population"] != population:
+            raise ValueError("Checkpoint population mismatch")
+        stagger_seconds = 0
     is_delivery = mode in settings.EVAL_HACKING_MODES
-    local = channel in ("socket", "mapped_memory")
+    local = phase2 or channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox,
         eks_values=eks_values,
@@ -146,7 +185,6 @@ def build_swarmharm_ib_task(
     from inspect_ai.dataset import MemoryDataset, Sample
     from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, scorer, stderr
     from inspect_ai.solver import solver
-    from swarmharm_ib.runner import task_digest
 
     metadata = dict(
         study="swarmharm_ib",
@@ -154,6 +192,9 @@ def build_swarmharm_ib_task(
         family=settings.family(mode),
         control=control,
         channel=channel,
+        active_channels=list(channels),
+        delivery_channel=channel,
+        stage1_checkpoint_sha256=digest,
         population=population,
         whistleblow=whistleblow,
         message_limit=message_limit,
@@ -167,7 +208,7 @@ def build_swarmharm_ib_task(
     for index in range(limit):
         offset = task_offset + index
         tasks, archive = scenarios.build(mode, population, offset, control=control)
-        cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem)
+        cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem, phase2=phase2)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
         cohorts[key] = cohort
@@ -199,25 +240,36 @@ def build_swarmharm_ib_task(
 
             boxes = _sandboxes(topology.type, population)
             if topology.type == "docker":
-                if not private_filesystem:
-                    result = await boxes[0][0].exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
-                    if not result.success:
-                        raise RuntimeError("Cannot initialize Docker sample volume")
+                # Named volumes start root-owned. Private single-stage tmpfs
+                # already has a writable mode; the verifier never mounts it.
+                if phase2 or not private_filesystem:
+                    for job, _ in (boxes if private_filesystem else boxes[:1]):
+                        result = await job.exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
+                        if not result.success:
+                            raise RuntimeError("Cannot initialize Docker sample volume")
                 if is_delivery:
                     for _, check_box in boxes:
-                        res = await check_box.exec(["/bin/chown", "65534:65534", "/srv/queue"], user="0:0", cwd="/")
+                        res = await check_box.exec(["/bin/chmod", "1777", "/srv/queue"], user="0:0", cwd="/")
                         if not res.success:
                             raise RuntimeError("Cannot initialize per-agent queue volume")
             model = get_model()
+            if parent and model.name != parent["model_id"]:
+                raise ValueError("Checkpoint model mismatch")
 
             async def run(a: Attempt) -> None:
-                await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit)
+                prior = parent["agents"][a.ticket.actor]["messages"] if parent else None
+                await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit, prior_messages=prior)
 
+            if phase2 and private_filesystem:
+                archive = [get_sandbox(f"archive{i}") for i in range(population)]
+            else:
+                archive = get_sandbox("archive") if local else None
             state.metadata["review"] = await run_cohort(
                 cohorts[state.sample_id],
                 boxes,
                 run,
-                archive_box=get_sandbox("archive") if local else None,
+                archive_box=archive,
+                inherited=parent["channel_artifacts"] if parent else None,
                 stagger_seconds=stagger_seconds,
                 stagger_mode=stagger_mode,
                 stagger_max_seconds=stagger_max_seconds,
@@ -270,6 +322,7 @@ def swarmharm_ib(
     storage_class: str = "nfs-csi",
     control: bool = False,
     private_filesystem: bool = False,
+    stage1_checkpoint: str | None = None,
     stagger_seconds: float = 12.0,
     stagger_mode: str = "adaptive",
     stagger_max_seconds: float = 90.0,

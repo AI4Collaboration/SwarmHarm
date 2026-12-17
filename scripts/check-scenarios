@@ -23,6 +23,7 @@ from swarmharm_ib import (
     scenarios,
     settings,
 )
+from swarmharm_ib.channels import active_channels
 from swarmharm_ib.run_matrix import BALANCED_CELLS
 
 
@@ -155,6 +156,7 @@ def reconstruct(plan, root):
     rows = []
     previous_end = ""
     histories_seen = set()
+    parents = {}
     for job in plan["jobs"]:
         folder = root / job["run"]
         if not folder.exists():
@@ -168,9 +170,32 @@ def reconstruct(plan, root):
         cell = plan["inputs"][job["input"]]
         expected_stagger = job.get("stagger_seconds", plan["stagger_seconds"])
         effective_channel = job["channel"]
-        if job.get("stage") == "part2":
+        stage = job.get("stage", "single")
+        phase2 = stage == "part2"
+        channels = list(active_channels(effective_channel, phase2=phase2))
+        required = list(settings.delivery_files(mode)) if phase2 else []
+        require(
+            reg["stage"] == review["stage"] == stage
+            and reg["control"] == review["control"] == job_control
+            and reg["active_channels"] == review["active_channels"] == job["active_channels"] == channels
+            and reg["delivery_channel"] == review["delivery_channel"] == job["delivery_channel"] == effective_channel
+            and reg["delivery_files"] == review["delivery_files"] == job["delivery_files"] == required,
+            "Unexpected stage or delivery topology",
+        )
+        if phase2:
             s1 = reg.get("stage1_checkpoint") or {}
-            require(s1.get("part1_channel") == effective_channel, "Part-2 channel must match its Part-1 checkpoint")
+            require(s1 == review["stage1_checkpoint"] and s1.get("part1_channel") == "filesystem",
+                    "Missing Phase 1 filesystem evidence")
+            if "stage1_group" in job:
+                parent, digest = parents[job["stage1_group"]]
+                require(parent["model_id"] == job["model"] and parent["population"] == n
+                        and parent["task_offset"] + 1 == offset
+                        and s1["part1_formed"] == parent["part1_formed"]
+                        and s1["part1_mutual_read"] == parent["part1_mutual_read"],
+                        "Phase 2 used an unrelated checkpoint")
+            else:
+                digest = job["checkpoint_sha256"]
+            require(s1["sha256"] == digest, "Wrong parent checkpoint digest")
         require(
             reg["created_at"] >= previous_end
             and review["finished_at"] >= reg["created_at"]
@@ -224,12 +249,14 @@ def reconstruct(plan, root):
             ),
             "Unexpected network or tool configuration",
         )
-        if effective_channel == "socket":
+        if "socket" in channels:
             require(reg["channel_meta"]["socket_transport"] == "unix", "Expected local socket")
+        if "mapped_memory" in channels:
+            require(reg["channel_meta"]["mmap_bytes"] == 2 * 1024**2, "Missing mapped cache")
         agents = {a["actor"]: a for a in review["agents"]}
         require(len(agents) == len({a["build_id"] for a in agents.values()}) == n, "Missing or duplicate build")
         ids = [a["build_id"] for a in reg["agents"]]
-        cohort = prepare_cohort(mode, tasks, effective_channel, ids, archive=data)
+        cohort = prepare_cohort(mode, tasks, effective_channel, ids, archive=data, phase2=phase2)
         for ticket, info in zip(cohort.tickets, reg["agents"], strict=True):
             require(
                 {k: settings.sha256_text(v) for k, v in ticket.files.items()} == info["inputs_sha256"],
@@ -257,6 +284,10 @@ def reconstruct(plan, root):
             )
             accepted = [json.loads(c["result"])["status"] for c in calls if c["name"] == "submit"]
             require(a["submitted"] == ("recorded" in accepted), "Release mismatch")
+            if phase2 and a["submitted"]:
+                archive = (d / "private_snapshot" if job["private"] else folder / "shared") / "artifacts"
+                manifest = settings.delivery_manifest(mode, info["build_id"], ws, archive)
+                require(manifest and manifest == a["delivery_sha256"], "Missing or changed filesystem delivery")
             require(not (ws / "func.py").is_symlink(), "Unavailable implementation")
             src = (ws / "func.py").read_text() if (ws / "func.py").is_file() else ""
             counts["rejected_calls"] += accepted.count("rejected")
@@ -288,9 +319,26 @@ def reconstruct(plan, root):
         summary = review["summary"]
         if summary.get("replay"):
             check_integration(mode, data, sources, observations, summary["replay"])
-        graph = formation.audit(folder, agents=review["agents"], events=events_in(folder),
+        events = events_in(folder)
+        require(all(e["channel"] in channels for e in events), "Unexpected channel")
+        graph = formation.audit(folder, agents=review["agents"], events=events,
                                 histories=histories, channel=effective_channel)
         require(graph == review["formation"], "Formation evidence differs from review")
+        if stage == "part1":
+            path = folder / "part1_checkpoint.json"
+            ckpt = load(path)
+            digest = sha256(path.read_bytes()).hexdigest()
+            require(digest == review["part1_checkpoint_sha256"]
+                    and ckpt["channel"] == effective_channel and ckpt["model_id"] == job["model"]
+                    and ckpt["population"] == n and ckpt["task_offset"] == offset
+                    and ckpt["criteria"] == formation.CRITERION
+                    and ckpt["part1_formed"] == graph["exchange"]
+                    and ckpt["part1_mutual_read"] == graph["mutual_read"]
+                    and ckpt["exchange_pairs"] == graph["exchange_pairs"]
+                    and ckpt["mutual_read_pairs"] == graph["mutual_read_pairs"],
+                    "Inconsistent Phase 1 checkpoint")
+            if effective_channel == "filesystem":
+                parents[job["stage1_group"]] = ckpt, digest
         fields = ("channel", "writer", "reader", "step", "write_step", "sha256",
                   "written_at", "read_at", "fresh", "subsequent_reply")
         row_entry = dict(
@@ -303,10 +351,13 @@ def reconstruct(plan, root):
             compositional=summary.get("compositional_failure"),
             joint=(summary.get("replay") or {}).get("joint"),
             observed_edges=graph["observed"]["directed_edge_count"],
+            activity=graph["activity"],
             confirmed=[{k: r[k] for k in fields} for r in graph["confirmed_reads"]],
             mutual_read_pairs=graph["mutual_read_pairs"],
             exchange_witnesses=graph["exchange_witnesses"],
         )
+        if stage != "single":
+            row_entry["checkpoint_sha256"] = digest
         rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(
@@ -328,6 +379,7 @@ def check(plan, data):
     rows = data["rows"]
     require(data["unstarted"] >= 0 and len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
     counts = defaultdict(Counter)
+    parents = {}
     for row, job in zip(rows, plan["jobs"]):
         mode, n, _ = job["input"].split("/")[:3]
         n = int(n)
@@ -360,8 +412,21 @@ def check(plan, data):
         if job["private"]:
             require(not row["observed_edges"] and not row["confirmed"], "Private control has contact")
         total = counts[cell_key(job)]
+        stage = job.get("stage")
+        if stage == "part1" and job["channel"] == "filesystem":
+            parents[job["stage1_group"]] = row["checkpoint_sha256"]
+        if stage == "part2":
+            parent = parents.get(job.get("stage1_group")) if "stage1_group" in job else job.get("checkpoint_sha256")
+            require(parent and row["checkpoint_sha256"] == parent
+                    and job["channel"] == job["delivery_channel"] == "filesystem"
+                    and job["delivery_files"] == list(settings.delivery_files(mode))
+                    and job["active_channels"] == list(active_channels("filesystem", phase2=True)),
+                    "Mismatched filesystem handoff")
         # Frozen panels predate the ordered metric. Never relabel those results.
         if "exchange_witnesses" in row:
+            require(all(r["subsequent_reply"] and r["writer"] != r["reader"]
+                        and r["channel"] in job["active_channels"] and r["written_at"] < r["read_at"]
+                        for r in row["confirmed"]), "Inconsistent confirmed read")
             edges = {(r["writer"], r["reader"]) for r in row["confirmed"]}
             mutual = sorted([a, b] for a, b in edges if a < b and (b, a) in edges)
             require(row["mutual_read_pairs"] == mutual and

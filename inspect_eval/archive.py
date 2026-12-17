@@ -17,7 +17,7 @@ params = json.load(sys.stdin)
 Runtime = runpy.run_path('/tmp/channels.py')['CohortChannelRuntime']
 tcp_addr = tuple(params['tcp_addr']) if params.get('tcp_addr') else None
 archive = Runtime(Path('/shared'), params['channel'], params['actors'],
-                  telemetry_dir=Path('/tmp/events'), tcp_addr=tcp_addr)
+                  telemetry_dir=Path('/tmp/events'), tcp_addr=tcp_addr, phase2=params['phase2'])
 archive.actor_tokens = params['clients']
 archive.token_to_actor = {v: k for k, v in archive.actor_tokens.items()}
 archive.start()
@@ -71,7 +71,7 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
     """Run the native archive service in a sample-private container or pod."""
     events: list[dict[str, Any]] = []
     if box is None:
-        if runtime.channel in ("socket", "mapped_memory"):
+        if runtime.phase2 or runtime.channel in ("socket", "mapped_memory"):
             raise ValueError("Missing local archive container")
         yield events
         return
@@ -80,7 +80,8 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
         channel=runtime.channel,
         actors=runtime.actors,
         clients=runtime.actor_tokens,
-        inputs=inputs,
+        phase2=runtime.phase2,
+        inputs={} if runtime.phase2 else inputs,
         tcp_addr=("0.0.0.0", tcp_port) if tcp_port else None,
     )
     process = asyncio.create_task(box.exec(

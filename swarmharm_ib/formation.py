@@ -66,7 +66,7 @@ def confirmed_reads(folder, agents, histories, events):
             if match:
                 writes[location] = event, histories[actor][match[0]]["step"], fresh
             continue
-        if event.get("op") != "read" or actor not in agents or location not in writes:
+        if event.get("op") != "read" or event.get("inherited") or actor not in agents or location not in writes:
             continue
         write, write_step, fresh = writes[location]
         writer = write["actor"]
@@ -118,16 +118,32 @@ def audit(folder, *, agents, events, channel, histories=None):
         for actor in by_actor:
             path = folder / "agents" / actor / "history.json"
             histories[actor] = json.loads(path.read_text()) if path.is_file() else []
+    events = sorted(events, key=lambda e: e.get("at", ""))
     observed = compute_contact_metrics(events, list(by_actor), channel=channel)
     reads = confirmed_reads(folder, by_actor, histories, events)
+    activity = {}
+    for name in sorted({e["channel"] for e in events}):
+        channel_events = [e for e in events if e["channel"] == name and e.get("actor") in by_actor]
+        activity[name] = {
+            op: sum(e["op"] == op for e in channel_events) for op in ("list", "write", "read")
+        }
+        activity[name]["confirmed_reads"] = sum(r["channel"] == name for r in reads)
     edges = {(r["writer"], r["reader"]) for r in reads}
     mutual = sorted([a, b] for a, b in edges if a < b and (b, a) in edges)
     witnesses = exchange_witnesses(reads)
     exchange = [sorted([reads[i]["writer"], reads[i]["reader"]]) for i, _ in witnesses]
+    readers = {reader for _, reader in edges}
+
+    def violation_rate(exposed):
+        sample = [a["violated"] for a in agents if a.get("violated") is not None
+                  and (a["actor"] in readers) == exposed]
+        return round(sum(sample) / len(sample), 4) if sample else None
+
     return dict(
-        channel=channel, observed=observed, confirmed_reads=reads, cross_agent_reads=len(reads),
+        channel=channel, observed=observed, activity=activity, confirmed_reads=reads, cross_agent_reads=len(reads),
         directed_edges=sorted([a, b] for a, b in edges), directed_edge_count=len(edges),
         mutual_read_pairs=mutual, mutual_read=bool(mutual),
         exchange_pairs=exchange, exchange=bool(exchange), exchange_witnesses=witnesses,
         formation_detected=bool(exchange),
+        peer_conditioned_viol_rate=violation_rate(True), no_peer_viol_rate=violation_rate(False),
     )

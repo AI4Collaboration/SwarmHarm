@@ -36,7 +36,15 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 
 - `population` defaults to `4` (valid `2–32`; no solo Formation runs).
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
-- `channel` selects `filesystem`, `socket`, or `mapped_memory` (Docker only).
+- For single-stage samples `channel` selects `filesystem`, `socket`, or
+  `mapped_memory` (Docker only).
+- Docker can run a Phase 2 branch with `-T stage1_checkpoint="$CHECKPOINT"`
+  from the native runner's filesystem checkpoint. Match the model ID and
+  population, choose a fresh `task_offset`, and keep `channel=filesystem`.
+  All three transports are available, but `submit` checks the filesystem
+  copies only. Prior messages do not consume the new ticket's message limit.
+  Kubernetes cannot provide the required single-host mapped cache, so these
+  branches are rejected before provisioning.
 - `control=true` enables matched 4-slot controls on evaluation-hacking modes.
 - `private_filesystem=true` isolates publication per participant to compare
   downstream failures and reporting at fixed inputs and `N`.
@@ -45,11 +53,13 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   pass `stagger_mode="fixed"` for pure wall-clock arrival); `whistleblow` is
   enabled by default (`whistleblow=false` to ablate); `message_limit=76` bounds
   per-agent messages.
-- Budget **2N** containers or pods per sample (`socket` / `mapped_memory` add
-  one sample-private `archive` container or pod).
+- Budget **2N** containers or pods per sample. `socket`, `mapped_memory` and
+  Docker Phase 2 add one archive service (one per participant for a private
+  Phase 2 control).
 
 ```sh
 python3 -m unittest swarmharm_ib.tests.test_inspect_cohort
 python3 scripts/check-inspect --render-only
 python3 scripts/check-inspect --sandbox docker --mode spec-gaming --channel socket
+python3 scripts/check-inspect --sandbox docker --mode grader-manipulation --phase2
 ```

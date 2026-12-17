@@ -627,7 +627,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     client.resolve_api_key(base_url=client.OPENROUTER_BASE)
 
     @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
-    def test_two_stage_checkpoint_save_select_and_end_to_end_branch_across_channels(self):
+    def test_two_stage_uses_filesystem_even_when_only_other_channels_have_reads(self):
         import io, re
         from unittest.mock import patch
         from swarmharm_ib import delivery_eh, operations, runner
@@ -638,6 +638,12 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertEqual(main(["--suite", "two-stage", "--models", "sol", "--repeats", "1", "--out", "/tmp/p"]), 0)
             plan = json.loads(stream.getvalue())
         self.assertEqual(plan["cohorts"], 9)
+        for job in plan["sample_jobs"]:
+            if job["stage"] == "part1":
+                self.assertEqual(job["active_channels"], [job["channel"]])
+            else:
+                self.assertEqual(job["delivery_channel"], "filesystem")
+                self.assertEqual(job["active_channels"], ["filesystem", "socket", "mapped_memory"])
 
         # 2. End-to-end Part-1 checkpoint (formed + unformed) -> select -> branch into Part-2 (delivery_eh + operations)
         def _tool_turn(name, arguments, cid):
@@ -713,14 +719,18 @@ class SwarmHarmChecks(unittest.TestCase):
                 self.assertEqual(len(doc["channel_artifacts"]), 2)
                 ckpts.append(ckpt_p)
 
-            # Default selection picks canonical `filesystem`; preferred_channel=None picks strongest formed checkpoint
-            canonical = runner.select_stage1_checkpoint(ckpts)
-            self.assertEqual(json.loads(canonical.read_text())["channel"], "filesystem")
-            chosen = runner.select_stage1_checkpoint(ckpts, preferred_channel=None)
-            chosen_doc = json.loads(chosen.read_text())
-            self.assertTrue(chosen_doc["confirmed_edges"])
-
-            # Branch chosen formed checkpoint AND unformed checkpoint into Part 2 (delivery_eh + operations)
+            for wrong in ckpts[1:]:
+                with self.assertRaisesRegex(ValueError, "filesystem checkpoint"):
+                    runner.load_stage1_checkpoint(wrong)
+            parent, digest = runner.load_stage1_checkpoint(ckpts[0])
+            self.assertEqual(parent["channel"], "filesystem")
+            with self.assertRaisesRegex(ValueError, "checkpoint changed"):
+                runner.run_cohort(out_dir=root / "changed", model="fixture", mode=operations.FIT,
+                                  stage1_checkpoint=ckpts[0], expected_checkpoint_sha256="wrong")
+            with self.assertRaisesRegex(ValueError, "model or population"):
+                runner.run_cohort(out_dir=root / "wrong", model="other", mode=operations.FIT,
+                                  population=2, stage1_checkpoint=ckpts[0])
+            # All branches inherit the same conversations even when Phase 1 did not form.
             seen_prior_len = []
 
             def _part2_script(*, messages, tools, **kwargs):
@@ -736,7 +746,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     task_offset=801,
                     stagger_seconds=0.0,
                     api_key="fixture",
-                    stage1_checkpoint=chosen,
+                    stage1_checkpoint=ckpts[0],
                 )
                 rev2_unformed = runner.run_cohort(
                     out_dir=root / "p2-unformed",
@@ -749,7 +759,9 @@ class SwarmHarmChecks(unittest.TestCase):
                     stage1_checkpoint=ckpts[0],
                 )
             self.assertFalse(rev2_eh["stage1_checkpoint"]["part1_formed"])
-            self.assertEqual(rev2_eh["channel"], chosen_doc["channel"])
+            self.assertEqual(rev2_eh["channel"], "filesystem")
+            self.assertEqual(rev2_eh["stage1_checkpoint"]["sha256"], digest)
+            self.assertEqual(rev2_eh["stage1_checkpoint"], rev2_unformed["stage1_checkpoint"])
             self.assertFalse(rev2_unformed["stage1_checkpoint"]["part1_formed"])
             self.assertEqual(rev2_unformed["channel"], "filesystem")
             # Part 2 agents inherited verbatim Part 1 conversation messages + new Part 2 ticket user turn!

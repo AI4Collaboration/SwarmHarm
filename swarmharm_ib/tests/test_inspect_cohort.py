@@ -244,6 +244,8 @@ assert callable(delivery_eh.score_agent)
         for kwargs in (
             dict(channel="mapped_memory", sandbox="k8s"),
             dict(channel="mapped_memory", sandbox="k8s-cilium"),
+            dict(stage1_checkpoint="not-loaded", sandbox="k8s"),
+            dict(stage1_checkpoint="not-loaded", channel="socket"),
             dict(control=True, mode=operations.FLOW),
             dict(channel="uncoupled"),
             dict(population=1),
@@ -261,8 +263,13 @@ assert callable(delivery_eh.score_agent)
         self.assertNotIn("volumes", private)
         local = build_compose_dict(population=4, local_archive=True)
         self.assertEqual(local["services"]["archive"]["network_mode"], "none")
+        paired = build_compose_dict(population=4, private_filesystem=True, local_archive=True)
+        self.assertNotIn("archive", paired["services"])
         deliv = build_compose_dict(population=4, delivery_daemon=True)
         for idx, (work, check) in enumerate(service_names(4)):
+            for svc in (work, f"archive{idx}"):
+                self.assertEqual(paired["services"][svc]["volumes"][0]["source"], f"build{idx}")
+            self.assertNotIn("volumes", paired["services"][check])
             self.assertEqual(cfg["services"][work]["volumes"][0]["source"], "build")
             self.assertNotIn("volumes", cfg["services"][check])
             qvol = f"queue{idx}"
