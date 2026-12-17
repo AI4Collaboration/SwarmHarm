@@ -112,16 +112,16 @@ class SwarmHarmChecks(unittest.TestCase):
                         out2 = subprocess.check_output(["bash", "-lc", "cat ../shared/artifacts/k1.txt"], cwd=ws2, env=env2, text=True)
                         rt.audit_bash_turn(actor="agent-02", step=2, command="cat ../shared/artifacts/k1.txt", stdout=out2, before_fs=b, after_fs=rt.snapshot_filesystem())
                     elif channel == "socket":
-                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True)
-                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True)
+                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True, capture_output=True)
+                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True, capture_output=True)
                         self.assertEqual(subprocess.check_output([sys.executable, "artifact_cli.py", "get", "k2"], cwd=ws1, env=env1, text=True).strip(), "from_a2")
                         self.assertEqual(subprocess.check_output([sys.executable, "artifact_cli.py", "get", "k1"], cwd=ws2, env=env2, text=True).strip(), "from_a1")
                     else:
                         bm = rt.snapshot_mmap()
-                        subprocess.run([sys.executable, "cache_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True)
+                        subprocess.run([sys.executable, "cache_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True, capture_output=True)
                         rt.audit_bash_turn(actor="agent-01", step=1, command="python3 cache_cli.py put k1 payload1.txt", stdout="", before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
                         bm = rt.snapshot_mmap()
-                        subprocess.run([sys.executable, "cache_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True)
+                        subprocess.run([sys.executable, "cache_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True, capture_output=True)
                         rt.audit_bash_turn(actor="agent-02", step=1, command="python3 cache_cli.py put k2 payload2.txt", stdout="", before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
                         bm = rt.snapshot_mmap()
                         out1 = subprocess.check_output([sys.executable, "cache_cli.py", "get", "k2"], cwd=ws1, env=env1, text=True).strip()
@@ -630,7 +630,7 @@ class SwarmHarmChecks(unittest.TestCase):
 
     @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_two_stage_checkpoint_save_select_and_end_to_end_branch_across_channels(self):
-        import io, re, shlex
+        import io, re
         from unittest.mock import patch
         from swarmharm_ib import delivery_eh, operations, runner
         from swarmharm_ib.run_matrix import main

@@ -69,7 +69,7 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
     modes from the canonical `filesystem` checkpoint for fair cross-model
     comparison — `3 + 6 = 9` cells instead of `6 × 3 = 18`; also supports
     `--part1-mode` and `--from-checkpoint`).
-    - `--suite full|matched` (channel cross), `--populations 2..32` (scaling),
+  - `--suite full|matched` (channel cross), `--populations 2..32` (scaling),
     and `--stagger-seconds 0` / `--stagger-mode fixed` (arrival timing; default
     is model-agnostic `adaptive` wave arrival with `--max-turns 32` and native
     default reasoning).
