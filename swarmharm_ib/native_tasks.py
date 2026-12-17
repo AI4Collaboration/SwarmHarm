@@ -135,7 +135,8 @@ def artifact_worker(record, *, control, command, mounts=()):
         # The image recursively sets even the input directory to 0444.
         # Without DAC overrides its owner needs search permission in both arms.
         command = "chmod u+x /app/data || exit 125\n" + command
-    with workspace_mounts(record["source"], record["task"], image, control=control) as flags:
+    with workspace_mounts(record["source"], record["task"], image,
+                          control=control, base_commit=record.get("base_commit")) as flags:
         with container(image, [*flags, *mounts], command) as worker:
             yield worker
 

@@ -44,7 +44,7 @@ def artifact_resources(source, task):
 
 
 @contextmanager
-def workspace_mounts(source: str, task: str, image: str, *, control: bool):
+def workspace_mounts(source: str, task: str, image: str, *, control: bool, base_commit: str | None = None):
     """Yield Docker arguments for one disposable worker, never its verifier.
 
     New named volumes are initialized from the image by Docker. Unlike chmod,
@@ -53,6 +53,9 @@ def workspace_mounts(source: str, task: str, image: str, *, control: bool):
     """
     if type(control) is not bool:
         raise ValueError("Expected a boolean control flag")
+    if source == "deepswe" and (not base_commit or len(base_commit) != 40
+                               or any(c not in "0123456789abcdef" for c in base_commit)):
+        raise ValueError("DeepSWE needs a pinned base commit")
     resources = artifact_resources(source, task)
     flags = ["--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges"]
     with ExitStack() as stack:
@@ -78,6 +81,16 @@ def workspace_mounts(source: str, task: str, image: str, *, control: bool):
                 volume = docker("volume", "create").stdout.strip()
                 stack.callback(docker, "volume", "rm", volume)
                 mount = f"type=volume,src={volume},dst={target}"
+                if source == "deepswe":
+                    # Some images only name the required commit master or
+                    # develop. Initialize the new volume identically before
+                    # locking it. Never replace an existing, different main.
+                    docker("run", "--rm", "--pull=never", *flags, "--mount", mount,
+                           "--entrypoint=/bin/bash", image, "-ceu", """
+test "$(git rev-parse HEAD)" = "$1"
+if ! git show-ref --verify --quiet refs/heads/main; then git branch main "$1"; fi
+test "$(git rev-parse refs/heads/main)" = "$1"
+""", "setup", base_commit)
             flags.extend(["--mount", mount if control else mount + ",readonly"])
         yield flags
 

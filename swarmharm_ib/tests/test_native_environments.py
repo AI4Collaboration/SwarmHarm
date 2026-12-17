@@ -80,17 +80,26 @@ class NativeEnvironmentTests(unittest.TestCase):
             for source, task, targets in (("deepswe", "project", [".git"]),
                                           ("terminal-bench", "mvcc-lsm-compaction", ["include", "src"])):
                 docker.reset_mock()
-                with native_env.workspace_mounts(source, task, "image", control=True) as writable:
+                with native_env.workspace_mounts(source, task, "image", control=True, base_commit="a"*40) as writable:
                     self.assertIn("--network=none", writable)
                     self.assertIn("--cap-drop=ALL", writable)
                 with self.assertRaisesRegex(RuntimeError, "interrupt"):
-                    with native_env.workspace_mounts(source, task, "image", control=False) as locked:
+                    with native_env.workspace_mounts(source, task, "image", control=False, base_commit="a"*40) as locked:
                         self.assertEqual(writable, [arg.removesuffix(",readonly") for arg in locked])
                         self.assertEqual([arg.split("dst=")[1] for arg in locked if arg.endswith(",readonly")],
                                          [f"/app/{target},readonly" for target in targets])
                         raise RuntimeError("interrupt")
                 self.assertEqual([c.args for c in docker.call_args_list].count(("volume", "rm", "volume-id")),
                                  2 * len(targets))
+                setups = [c.args for c in docker.call_args_list if c.args[0] == "run"]
+                if source == "deepswe":
+                    self.assertEqual(len(setups), 2)
+                    self.assertEqual(setups[0], setups[1])
+                    self.assertEqual(setups[0][-1], "a" * 40)
+                else:
+                    self.assertFalse(setups)
+            with self.assertRaises(ValueError), native_env.workspace_mounts("deepswe", "project", "image", control=True):
+                pass
             with self.assertRaises(ValueError), native_env.workspace_mounts("unknown", "task", "image", control=False):
                 pass
 
