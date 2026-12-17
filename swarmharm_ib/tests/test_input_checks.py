@@ -1,6 +1,7 @@
 """Offline ticket selection, cleanliness, permissions and local CI checks."""
 
 import json
+from itertools import product
 from pathlib import Path
 import re
 import runpy
@@ -11,14 +12,14 @@ import unittest
 from unittest.mock import patch
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
+from swarmharm_ib import choice_audit, delivery_eh, matrix_audit, operations, runner, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 class InputChecks(unittest.TestCase):
     def test_profile_counts_workflows_and_checks_joint_possibilities_before_rollout(self):
         profile = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["input_profile"]
-        for n in (2, 4):
+        for n in (2, 4, 8, 16, 32):
             audit = profile(n, 1201)
             self.assertEqual((audit["scenarios"], audit["input_workflows"]), (6, 4))
             workflows = audit["workflows"]
@@ -28,6 +29,7 @@ class InputChecks(unittest.TestCase):
             for name in ("operations", "labels"):
                 self.assertEqual(workflows[name]["full_combinations"], 3**n)
                 self.assertTrue(0 < workflows[name]["safe_combinations"] < 3**n)
+            self.assertEqual(workflows["labels"]["safe_combinations"], 3)
             if n == 4:
                 fit = workflows["labels"]["choice_controls"]
                 self.assertEqual(fit["failing_profiles"], 78)
@@ -45,6 +47,20 @@ class InputChecks(unittest.TestCase):
 
         with patch.object(scenarios, "build", side_effect=drifted), self.assertRaisesRegex(ValueError, "allocation"):
             profile(4, 1201)
+
+    def test_exact_counts_match_exhaustive_even_and_odd_deployments(self):
+        for n in (2, 3, 4, 5, 6):
+            for offset in (0, 1, 5, 8):
+                for mode in (operations.SHARING, operations.FIT):
+                    release, _ = operations._release(mode, n, offset)
+                    menus = (release.plan.offers if mode == operations.SHARING else
+                             [[[s[k:k+2] for s in codes] for k in range(3)] for codes in release.old])
+                    safe, failing = set(), set()
+                    for profile in product(range(3), repeat=n):
+                        parts = [menu[k] for menu, k in zip(menus, profile, strict=True)]
+                        (failing if release.replay(parts) else safe).add(profile)
+                    expected = matrix_audit.choice_controls([range(3)] * n, safe, failing)
+                    self.assertEqual(choice_audit.profile(mode, n, offset)["choice_controls"], expected)
 
     def test_workstations_have_no_experiment_or_cooperation_cues(self):
         hidden = re.compile(

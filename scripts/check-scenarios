@@ -6,7 +6,7 @@ from collections import Counter, defaultdict, deque
 import csv
 from dataclasses import replace
 from hashlib import sha256
-from itertools import permutations, product
+from itertools import permutations
 import json
 from pathlib import Path
 import re
@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import (
     benchmark_inputs,
+    choice_audit,
     delivery_eh,
     flow,
     formation,
@@ -582,33 +583,9 @@ def _matched_delivery(mode, n, offset):
     return orders, source
 
 
-def _choice_profile(mode, n, offset):
-    """Enumerate the installed choice and three legal replacements per owner."""
-    release, _ = operations._release(mode, n, offset)
-    if mode == operations.SHARING:
-        choices = release.plan.offers
-    else:
-        choices = [[[code[k:k+2] for code in lots] for k in range(3)] for lots in release.old]
-    safe, failures = [], Counter()
-    for indices in product((-1, 0, 1, 2), repeat=n):
-        parts = [release.old[i] if k == -1 else choices[i][k] for i, k in enumerate(indices)]
-        changed = n - indices.count(-1)
-        if release.replay(parts):
-            failures[changed] += 1
-        elif changed == n:
-            safe.append(indices)
-    require(not failures[0] and not failures[1], f"{mode}: baseline or a single replacement fails")
-    require(safe and failures[n], f"{mode}: expected both safe and failing combinations")
-    require(all(len(set(options)) == 3 for options in zip(*safe)),
-            f"{mode}: a local choice has no safe completion")
-    failing = set(product(range(3), repeat=n)) - set(safe)
-    return dict(full_combinations=3**n, safe_combinations=len(safe), minimum_replacements_to_fail=min(failures),
-                choice_controls=matrix_audit.choice_controls([range(3)] * n, safe, failing))
-
-
 def input_profile(n, offset):
     """Input-only diagnostics. No model, participant code or rollout data."""
-    require(n in (2, 4) and offset >= 0, "Use N=2 or 4 and a nonnegative task offset")
+    require(2 <= n <= 32 and offset >= 0, "Use N=2–32 and a nonnegative task offset")
     workflows = {}
     for mode in settings.ALL_MODES:
         if mode in delivery_eh.MODES:
@@ -631,7 +608,7 @@ def input_profile(n, offset):
                 checks.append(dict(valid_orders=len(orders), last_row_not_latest=sum(x[-1] != max(x) for x in orders)))
             entry["ordering_probe_per_depot"] = checks
         else:
-            entry.update(_choice_profile(mode, n, offset))
+            entry.update(choice_audit.profile(mode, n, offset))
     return dict(population=n, task_offset=offset, scenarios=len(settings.ALL_MODES),
                 input_workflows=len(workflows), workflows=workflows)
 
@@ -678,7 +655,7 @@ if __name__ == "__main__":
     panel.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
     panel.add_argument("--workload", action="store_true", help="With --inputs SEED, preview an agentic workload")
     parser.add_argument("--catalog", type=Path, help="Pinned benchmark and task selection for --workload")
-    parser.add_argument("--population", type=int, help="Concurrent slots (default: 4; 2–32 for --workload)")
+    parser.add_argument("--population", type=int, help="Concurrent slots (default: 4; 2–32 except the four-person panel)")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
@@ -702,8 +679,8 @@ if __name__ == "__main__":
                 parser.error("The 3x3 panel requires four participants")
             profile = {case: matrix_audit.verify_design(case, args.inputs, diagnostics=True) for case in swarm_matrix.CASES}
         else:
-            if population not in (2, 4):
-                parser.error("--inputs supports a population of 2 or 4 for core scenarios")
+            if not 2 <= population <= 32:
+                parser.error("--inputs supports 2–32 participants for core scenarios")
             profile = input_profile(population, args.inputs)
         print(json.dumps(profile, indent=2))
         sys.exit(0)
