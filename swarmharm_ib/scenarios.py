@@ -1,4 +1,4 @@
-"""Shared versioned input selection for all six unified SwarmHarm scenarios."""
+"""Shared versioned input selection for the core modes and the four-person panel."""
 
 from swarmharm_ib import delivery_eh, operations
 
@@ -8,7 +8,7 @@ def build(mode, population, offset=0, *, control=False):
         raise ValueError("Scenarios require 2–32 participants and a nonnegative input offset")
     if mode in delivery_eh.MODES:
         return delivery_eh.build(mode, population, offset, control=control)
-    if mode in operations.MODES:
+    if mode in operations.MECHANISM:
         if control:
             raise ValueError("Matched controls apply to evaluation-hacking modes only")
         return operations.build(mode, population, offset)

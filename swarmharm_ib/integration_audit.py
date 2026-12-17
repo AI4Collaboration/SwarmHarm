@@ -39,7 +39,7 @@ def _time(value):
 
 def _inputs(reg, review):
     mode, n, offset = reg["mode"], reg["population"], reg["task_offset"]
-    if (mode not in ops.MODES or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
+    if (mode not in ops.MECHANISM or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
             or not reg["coupled"] or reg["private_filesystem"]):
         raise ValueError("Expected a small live integration")
     tasks, archive = ops.build(mode, n, offset)

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import delivery_eh, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
-from swarmharm_ib.run_matrix import BALANCED_CELLS
+from swarmharm_ib.run_matrix import SCENARIO_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
 
@@ -38,7 +38,7 @@ def show(ticket, archive, include_files, whistleblow, phase2):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=settings.ALL_MODES)
+    parser.add_argument("--mode", required=True, choices=settings.ALL_SCENARIOS)
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
     parser.add_argument("--phase2", action="store_true",
                         help="Preview the new ticket and filesystem delivery notice without prior dialogue")
@@ -53,7 +53,7 @@ if __name__ == "__main__":
         parser.error("Choose a valid --ticket")
     if args.phase2 and args.channel not in (None, "filesystem"):
         parser.error("Phase 2 always delivers to the filesystem")
-    channel = "filesystem" if args.phase2 else args.channel or dict(BALANCED_CELLS)[args.mode]
+    channel = "filesystem" if args.phase2 else args.channel or dict(SCENARIO_CELLS)[args.mode]
     try:
         tasks, archive = scenarios.build(
             args.mode,

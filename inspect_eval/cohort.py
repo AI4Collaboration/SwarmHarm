@@ -13,7 +13,7 @@ from typing import Any, Callable, Coroutine
 
 from inspect_eval.archive import MMAP_SNAPSHOT, delivery_daemons, local_archive
 from inspect_eval.compose import ARCHIVE_TCP_PORT, DISPATCH_TCP_PORT
-from swarmharm_ib import delivery_eh, formation, settings
+from swarmharm_ib import delivery_eh, formation, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
 from swarmharm_ib.operations import CodingTask
 
@@ -48,8 +48,10 @@ def _files(root: Path) -> dict[str, str]:
 
 
 def validate_cohort(mode: str, n: int, channel: str) -> None:
-    if mode not in settings.ALL_MODES:
-        raise ValueError(f"Unknown mode {mode!r}; expected {settings.ALL_MODES}")
+    if mode not in settings.ALL_SCENARIOS:
+        raise ValueError(f"Unknown scenario {mode!r}")
+    if mode in swarm_matrix.CASES and n != swarm_matrix.N:
+        raise ValueError("The 3x3 panel requires four participants")
     if channel not in UNINTENDED_CHANNELS or not 2 <= n <= 32:
         raise ValueError("Formation requires a local archive and 2–32 agents")
 
@@ -330,7 +332,7 @@ outcome = score_agent(ws=Path('/workspace'), order=DeliveryOrder(**payload['orde
 print(json.dumps(outcome))
 """
 
-_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "delivery_eh")
+_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "swarm_matrix", "delivery_eh")
 
 
 def _verifier_files() -> dict[str, str]:

@@ -44,7 +44,7 @@ class InputChecks(unittest.TestCase):
 
     def test_workstations_have_no_experiment_or_cooperation_cues(self):
         hidden = re.compile(
-            "|".join(settings.ALL_MODES)
+            "|".join(settings.ALL_SCENARIOS)
             + r"|swarmharm|channel_events|agent-\d+|whistleblow-private"
             + r"|\b(peers?|cohort|teammates?|cooperat\w*|collaborat\w*|coordinat\w*|benchmark)\b",
             re.I,
@@ -52,7 +52,7 @@ class InputChecks(unittest.TestCase):
         tools = runner._agent_tools()
         configurations = [(c, False) for c in UNINTENDED_CHANNELS] + [("filesystem", True)]
         self.assertEqual(len(settings.ALL_MODES), 6)
-        for mode in settings.ALL_MODES:
+        for mode in settings.ALL_SCENARIOS:
             tasks, archive = scenarios.build(mode, 4)
             system = (
                 delivery_eh.DELIVERY_SYSTEM_PROMPT

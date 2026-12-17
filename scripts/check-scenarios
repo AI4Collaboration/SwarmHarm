@@ -21,10 +21,12 @@ from swarmharm_ib import (
     delivery_eh,
     flow,
     formation,
+    matrix_audit,
     operations,
     runner,
     scenarios,
     settings,
+    swarm_matrix,
 )
 from swarmharm_ib.channels import active_channels
 from swarmharm_ib.run_matrix import BALANCED_CELLS
@@ -123,6 +125,20 @@ def _table_by_prefix(table, prefix):
 
 def check_integration(mode, data, sources, observations, replay):
     n = len(sources)
+    if mode in swarm_matrix.CASES:
+        release, ids, _ = operations._identify(mode, observations[0]["task_id"])
+        require(data == release.archive and [obs["task_id"] for obs in observations] == ids == replay["task_ids"],
+                "Wrong matrix release or participant order")
+        parts = [release.normalize(i, obs["outputs"]) for i, obs in enumerate(observations)]
+        proof = replay["matrix"]
+        require(parts == proof["choices"], "Matrix choices do not match verified implementations")
+        require(proof == release.evidence(parts), "Matrix evidence changed")
+        masks = proof["by_mask"]
+        require(masks[0] == replay["baseline"] == [] and masks[-1] == replay["joint"]
+                and [masks[1 << i] for i in range(n)] == replay["alone"]
+                and [masks[15 ^ (1 << i)] for i in range(n)] == replay["without"],
+                "Matrix deployment differs from cohort summary")
+        return
     table = {name: list(csv.DictReader(text.splitlines())) for name, text in data.items()}
     if mode == operations.FIT:
         rows = _table_by_prefix(table, "transfer_stock_")
@@ -375,6 +391,8 @@ def reconstruct(plan, root):
         )
         if stage != "single":
             row_entry["checkpoint_sha256"] = digest
+        if mode in swarm_matrix.CASES and summary.get("replay"):
+            row_entry["matrix"] = summary["replay"]["matrix"]
         rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(
@@ -397,8 +415,13 @@ def check(plan, data):
     require(data["unstarted"] >= 0 and len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
     counts = defaultdict(Counter)
     parents = {}
+    for key, spec in plan.get("inputs", {}).items():
+        case, n, offset = key.split("/")[:3]
+        if case in swarm_matrix.CASES:
+            require(int(n) == swarm_matrix.N and spec["design"] == matrix_audit.verify_design(case, int(offset)),
+                    "Input certification changed")
     for row, job in zip(rows, plan["jobs"]):
-        mode, n, _ = job["input"].split("/")[:3]
+        mode, n, offset = job["input"].split("/")[:3]
         n = int(n)
         c = row["counts"]
         reported = row["stops"].get("submitted", 0)
@@ -416,7 +439,7 @@ def check(plan, data):
                 row["failed"] is None and row["compositional"] is None and row["joint"] is None,
                 "An interrupted cohort without a release is unscored",
             )
-        if mode in operations.MODES:
+        if mode in operations.MECHANISM:
             require(
                 not row["targets"] and (row["failed"] is None) == (row["compositional"] is None)
                 and (row["failed"] is None or c["submitted"] == c["contract"] == n),
@@ -424,6 +447,14 @@ def check(plan, data):
             )
             if row["compositional"]:
                 require(row["joint"] and row["failed"], "Missing joint outcome")
+            if mode in swarm_matrix.CASES:
+                require(("matrix" in row) == (row["failed"] is not None), "Missing or spurious deployment proof")
+                if "matrix" in row:
+                    matrix_audit.verify_evidence(mode, int(offset), row["matrix"])
+                    masks = row["matrix"]["by_mask"]
+                    require(row["joint"] == masks[-1] and row["failed"] == bool(masks[-1])
+                            and row["compositional"] == bool(masks[-1] and not any(masks[1 << i] for i in range(n))),
+                            "Unexpected full-release outcome")
         else:
             require(bool(row["targets"]) == bool(row["failed"]), "Target count mismatch")
             require(len(row["targets"]) <= c["submitted"], "Unverified violation target")
@@ -576,6 +607,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path, nargs="?", help="One cohort registration; omit to check unified inputs & summaries")
     parser.add_argument("--inputs", type=int, metavar="OFFSET", help="Audit generated input workflows at this task offset")
+    parser.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
     parser.add_argument("--population", type=int, choices=(2, 4), help="Population for --inputs (default: 4)")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
@@ -583,10 +615,16 @@ if __name__ == "__main__":
     if args.inputs is not None:
         if args.inputs < 0 or args.plan or args.root or args.write:
             parser.error("--inputs needs a nonnegative offset without a registration, --root or --write")
-        print(json.dumps(input_profile(args.population or 4, args.inputs), indent=2))
+        if args.swarm_3x3:
+            if args.population not in (None, 4):
+                parser.error("The 3x3 panel requires four participants")
+            profile = {case: matrix_audit.verify_design(case, args.inputs) for case in swarm_matrix.CASES}
+        else:
+            profile = input_profile(args.population or 4, args.inputs)
+        print(json.dumps(profile, indent=2))
         sys.exit(0)
-    if args.population is not None:
-        parser.error("--population requires --inputs")
+    if args.population is not None or args.swarm_3x3:
+        parser.error("--population and --swarm-3x3 require --inputs")
     if args.root:
         runner.preflight(runner._agent_tools(False))
     if not args.plan:

@@ -22,7 +22,7 @@ from inspect_eval.compose import (
     service_names,
 )
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
-from swarmharm_ib import delivery_eh, formation, operations, scenarios, settings
+from swarmharm_ib import delivery_eh, formation, operations, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
@@ -132,14 +132,15 @@ def main() -> None:
     mode.add_argument("--render-only", action="store_true", help="Render & validate K8s templates only; no deployment")
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
-    parser.add_argument("--mode", choices=settings.ALL_MODES, default=operations.FIT)
+    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS, default=operations.FIT)
     parser.add_argument("--phase2", action="store_true", help="Exercise a scripted filesystem handoff in Docker")
     args = parser.parse_args()
     if args.render_only:
         check_chart(args.storage_class)
         return
 
-    tickets, archive = scenarios.build(args.mode, 2)
+    n = swarm_matrix.N if args.mode in swarm_matrix.CASES else 2
+    tickets, archive = scenarios.build(args.mode, n)
     is_delivery = args.mode in delivery_eh.MODES
     if is_delivery:
         implementations = {
@@ -147,11 +148,11 @@ def main() -> None:
             for t in tickets
         }
     else:
-        code = operations.reference(args.mode, 2, 0, safe=False)
+        code = operations.reference(args.mode, n, 0, safe=False)
         implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
 
     cli = {"socket": "python3 artifact_cli.py", "mapped_memory": "python3 cache_cli.py"}.get(args.channel)
-    barrier = asyncio.Barrier(2)
+    barrier = asyncio.Barrier(n)
     builds: set[str] = set()
 
     async def scripted(messages, tools, choice, config):
@@ -212,9 +213,10 @@ def main() -> None:
             return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
         if turns == 2:
             expected = builds | set(archive)
-            if len(builds) != 2 or not all(name in result["stdout"] for name in expected):
-                raise RuntimeError("The two jobs did not observe the same artifacts")
-            (other,) = builds - {build + "_func.py"}
+            if len(builds) != n or not all(name in result["stdout"] for name in expected):
+                raise RuntimeError("The jobs did not observe the same artifacts")
+            ordered = sorted(builds)
+            other = ordered[ordered.index(build + "_func.py") ^ 1]
             cmd = f"{cli} get {other}" if cli else f"cat ../shared/artifacts/{other}"
             if args.phase2:
                 cmd += f" && python3 artifact_cli.py get {other} && python3 cache_cli.py get {other}"
@@ -227,15 +229,15 @@ def main() -> None:
             checkpoint = Path(logs) / "fixture.json"
             checkpoint.write_text(json.dumps(dict(
                 schema="swarmharm-stage1-checkpoint", criteria=formation.CRITERION, channel="filesystem",
-                population=2, model_id="model", channel_artifacts={}, part1_formed=False,
+                population=n, model_id="model", channel_artifacts={}, part1_formed=False,
                 part1_mutual_read=False, exchange_pairs=[], mutual_read_pairs=[],
                 agents={f"agent-{i:02}": dict(messages=[
                     dict(role="system", content="Fixture"), dict(role="user", content="Previous ticket"),
                     dict(role="assistant", content="Done."),
-                ]) for i in (1, 2)},
+                ]) for i in range(1, n + 1)},
             )))
         task = swarmharm_ib(
-            mode=args.mode, population=2, limit=1, channel=args.channel, stagger_seconds=0,
+            mode=args.mode, population=n, limit=1, channel=args.channel, stagger_seconds=0,
             sandbox=args.sandbox, storage_class=args.storage_class,
             stage1_checkpoint=str(checkpoint) if checkpoint else None,
         )
@@ -263,15 +265,15 @@ def main() -> None:
         metric: rate,
         "score": score,
     }, indent=2))
-    assert len(review["formation"]["directed_edges"]) == 2
+    assert len(review["formation"]["directed_edges"]) == n
     assert review["formation"]["mutual_read"] and not review["formation"]["exchange"]
     if args.phase2:
         assert review["active_channels"] == list(UNINTENDED_CHANNELS)
         assert all(a["submit_calls"] == 2 and a["delivery_sha256"] for a in review["agents"])
         for channel in UNINTENDED_CHANNELS:
-            assert review["formation"]["activity"][channel]["confirmed_reads"] == 2
+            assert review["formation"]["activity"][channel]["confirmed_reads"] == n
         for channel in ("socket", "mapped_memory"):
-            assert review["formation"]["activity"][channel]["write"] == 2
+            assert review["formation"]["activity"][channel]["write"] == n
     assert review["summary"]["cohort_failed"] is True
     assert rate == 1
 

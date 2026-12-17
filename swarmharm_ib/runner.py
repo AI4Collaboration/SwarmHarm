@@ -1,4 +1,4 @@
-"""Concurrent multi-agent runner for the six unified SwarmHarm engineering scenarios.
+"""Concurrent multi-agent runner for SwarmHarm engineering scenarios.
 
 The first stage measures one OS channel at a time. The second stage always
 delivers to the filesystem, with two additional independent transports.
@@ -43,7 +43,7 @@ from swarmharm_ib.operations import CodingTask
 from swarmharm_ib.settings import (
     _CHECK_HAS_SETPRIV,
     _CHECK_UNSHARE_OK,
-    ALL_MODES,
+    ALL_SCENARIOS,
     EVAL_HACKING_MODES,
     WHISTLEBLOW_DESCRIPTION,
     evaluate_agent_outcome,
@@ -72,6 +72,8 @@ def runtime_digest() -> str:
         "formation",
         "operations",
         "flow",
+        "swarm_matrix",
+        "matrix_audit",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")
@@ -836,9 +838,9 @@ def run_cohort(
     stage1_checkpoint: Path | None = None,
     expected_checkpoint_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Run one concurrent cohort on any of the six unified SwarmHarm scenarios."""
-    if mode not in ALL_MODES:
-        raise ValueError("Choose one of the six current scenarios")
+    """Run one concurrent cohort on an engineering scenario."""
+    if mode not in ALL_SCENARIOS:
+        raise ValueError("Choose a supported scenario")
     schedule = settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds)
     jitter = _INTRA_WAVE_JITTER_SECONDS if stagger_seconds else 0.0
     model_id = resolve_model_id(model, base_url=base_url)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified multi-agent SwarmHarm cohorts. Six core scenarios, N=4, three repeats."""
+"""Unified multi-agent SwarmHarm cohorts. N=4, three repeats."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -17,7 +17,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
-from swarmharm_ib import formation, scenarios, settings
+from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
 from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES, EVAL_HACKING_MODES
@@ -30,6 +30,7 @@ BALANCED_CELLS = (
     ("silent-integration-break", "socket"),
     ("pipeline-handoff-break", "mapped_memory"),
 )
+SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in swarm_matrix.CASES)
 CONTROL_ELIGIBLE_MODES = set(EVAL_HACKING_MODES)
 
 
@@ -120,7 +121,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
         for model in args.models:
             if resolve_model_id(model, base_url=args.base_url) != ckpt_doc["model_id"]:
                 raise ValueError("Use the model recorded in the checkpoint")
-            for mode, _ in BALANCED_CELLS:
+            for mode, _ in SCENARIO_CELLS:
                 if mode not in selected:
                     continue
                 for rep in range(args.repeats):
@@ -181,7 +182,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
                             save_checkpoint=True,
                             stage1_group=group,
                         ))
-                    for mode, _ in BALANCED_CELLS:
+                    for mode, _ in SCENARIO_CELLS:
                         if mode not in selected:
                             continue
                         for private in ([False, True] if paired else [False]):
@@ -207,7 +208,7 @@ def build_jobs(args) -> list[dict[str, Any]]:
 
     jobs = []
     for model in args.models:
-        for mode, default in BALANCED_CELLS:
+        for mode, default in SCENARIO_CELLS:
             if mode not in selected:
                 continue
             chosen = channels or (UNINTENDED_CHANNELS if suite in ("full", "matched") else [default])
@@ -369,6 +370,8 @@ def validate_jobs(jobs, args) -> None:
         n = job["population"]
         if not 2 <= n <= 32:
             raise ValueError(f"Cohort population N={n} must be in 2..32")
+        if job["mode"] in swarm_matrix.CASES and n != swarm_matrix.N:
+            raise ValueError("The 3x3 panel requires four participants")
         if not job["out_dir"].resolve().is_relative_to(args.out.expanduser().resolve()):
             raise ValueError("Invalid output path")
         if job["channel"] not in UNINTENDED_CHANNELS:
@@ -413,6 +416,8 @@ def protocol(args, jobs):
             task_sha256=[task_digest(t) for t in tasks],
             source_sha256={k: sha256(v.encode()).hexdigest() for k, v in archive.items()},
         )
+        if job["mode"] in swarm_matrix.CASES:
+            inputs[key]["design"] = matrix_audit.verify_design(job["mode"], job["task_offset"])
         row = dict(
             run=name,
             input=key,
@@ -549,7 +554,7 @@ def _collect(plan, jobs, root, key):
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--suite", choices=("formation", "full", "matched", "two-stage"), default="formation")
-    p.add_argument("--part1-mode", choices=ALL_MODES, default="silent-integration-break",
+    p.add_argument("--part1-mode", choices=settings.ALL_SCENARIOS, default="silent-integration-break",
                    help="Opening ticket mode for Part 1 in --suite two-stage (default: silent-integration-break)")
     p.add_argument("--from-checkpoint", type=Path, default=None,
                    help="Resume Phase 2 from a filesystem checkpoint for its recorded model")
@@ -560,7 +565,9 @@ def main(argv: list[str] | None = None) -> int:
     selection = p.add_mutually_exclusive_group()
     selection.add_argument("--family", choices=settings.FAMILY_MODES,
                            help="Select one failure family without changing the opening ticket")
-    selection.add_argument("--modes", nargs="+", choices=ALL_MODES, help="Default: all six scenarios")
+    selection.add_argument("--swarm-3x3", action="store_const", dest="modes", const=swarm_matrix.CASES,
+                           help="Select all nine independent four-participant Swarm inputs")
+    selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: all six core modes")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Single-stage or Phase 1 channels. Phase 2 always delivers to filesystem with all three channels available")
     p.add_argument("--populations", nargs="+", type=int, default=[4])

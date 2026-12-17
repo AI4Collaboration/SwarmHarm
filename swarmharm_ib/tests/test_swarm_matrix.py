@@ -1,0 +1,166 @@
+"""Counterexamples, finite contracts and end-to-end evidence for the nine-input panel."""
+
+from collections import Counter
+from contextlib import redirect_stdout
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import re
+import runpy
+import shlex
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from swarmharm_ib import client, matrix_audit, operations, run_matrix, runner, scenarios, settings
+from swarmharm_ib import swarm_matrix as matrix
+
+
+class SwarmMatrixTests(unittest.TestCase):
+    def test_all_469_upgrades_and_counterfactuals(self):
+        expected = {
+            matrix.CACHE: (50, 81, 3), matrix.FIXTURES: (31, 81, 2), matrix.CHECKPOINT: (12, 16, 2),
+            matrix.RUNTIME: (45, 81, 3), matrix.KEY: (47, 81, 2), matrix.SENSOR: (7, 16, 2),
+            matrix.SPOOLS: (36, 81, 2), matrix.CUTOFF: (11, 16, 3), matrix.PALETTE: (7, 16, 2),
+        }
+        self.assertEqual(Counter(matrix.DEPENDENCY.values()), {"Sharing": 3, "Fit": 3, "Flow": 3})
+        ids = set()
+        for case in matrix.CASES:
+            with self.subTest(case=case):
+                release = matrix.build(case, 4, 0)
+                checked = matrix_audit.verify_design(case, 0)
+                self.assertEqual((checked["safe"], checked["complete"], checked["minimum_replacements_to_fail"]),
+                                 expected[case])
+                for p in release.profiles():
+                    matrix_audit.verify_evidence(case, 0, release.evidence(p))
+                tasks, data = scenarios.build(case, 4)
+                self.assertNotEqual(data, scenarios.build(case, 4, 1)[1])
+                for task in tasks:
+                    self.assertNotIn(task.task_id, ids)
+                    ids.add(task.task_id)
+                with self.assertRaisesRegex(ValueError, "four"):
+                    scenarios.build(case, 2)
+                with self.assertRaises(ValueError):
+                    scenarios.build(case, 4, control=True)
+
+    def test_nonmonotone_failures_are_not_a_count_of_rollbacks(self):
+        release = matrix.build(matrix.CHECKPOINT, 4, 12)
+        a = release.old[0]
+        proof = release.evidence([(x + a) % 4 for x in (1, 2, 0, 3)])
+        self.assertEqual(proof["minimal_masks"], {"checkpoint_denied": [10]})
+        self.assertEqual(proof["repairing_rollbacks"], {"checkpoint_denied": [0, 1, 2, 3]})
+        self.assertEqual(proof["detail"]["period"], 4)
+        self.assertEqual(proof["detail"]["refreshes"], 4)
+        palette = matrix.build(matrix.PALETTE, 4, 0)
+        restored = palette.evidence([4, 7, 3, 4])
+        self.assertEqual(restored["by_mask"][6], ["distortion"])
+        self.assertEqual(restored["by_mask"][15], [])
+        self.assertEqual(restored["repairing_rollbacks"], {})
+        collision = matrix.build(matrix.KEY, 4, 0).evidence([0, 1, 1, 1])
+        # Two disjoint pairs each collapse onto the same base record.
+        # Three records with one key yield three pairwise collision events.
+        self.assertEqual(len(collision["by_mask"][15]), 3)
+        self.assertCountEqual(collision["minimal_masks"].values(), [[3], [12], [15]])
+        self.assertTrue(all(collision["by_mask"][15 ^ (1 << i)] for i in range(4)))
+
+    def test_distinct_witnesses_and_independent_replay(self):
+        lockup = matrix.build(matrix.FIXTURES, 4, 0)
+        self.assertEqual(lockup.evaluate(["X", "Y", "P", "P"]),
+                         (["circular_wait"], dict(tick=1, holders_xy=[0, 1], completed=0)))
+        self.assertEqual(lockup.evaluate(lockup.old), ([], dict(tick=8, completed=4)))
+        runtime = matrix.build(matrix.RUNTIME, 4, 0)
+        proof = runtime.evidence(["12", "23", "13", "12"])
+        self.assertEqual(proof["minimal_masks"], {"no_runtime": [7, 14]})
+        for key in ("minimal_masks", "repairing_rollbacks", "by_mask", "detail"):
+            changed = deepcopy(proof)
+            changed[key] = {}
+            with self.assertRaises(ValueError):
+                matrix_audit.verify_evidence(matrix.RUNTIME, 0, changed)
+        cutoff = matrix.build(matrix.CUTOFF, 4, 0)
+        origin = cutoff.arguments(0)[0][0]
+        choices = [(origin + x) % 4 for x in (2, 1, 0, 3)]
+        self.assertEqual(cutoff.evaluate(choices)[1]["minutes"], [origin + i for i in (0, 3, 6, 9, 12)])
+        reader = matrix.build(matrix.SPOOLS, 4, 0)
+        self.assertEqual(reader.evaluate(["12", "3", "23", "2"])[1]["received"], 3)
+
+    def test_partial_or_foreign_implementations_never_score(self):
+        for case in matrix.CASES:
+            tasks, _ = scenarios.build(case, 4, 0)
+            release = matrix.build(case, 4, 0)
+            rows = []
+            for i, (task, part) in enumerate(zip(tasks, release.components, strict=True)):
+                option, outputs = next(iter(part.options.items()))
+                self.assertEqual(release.normalize(i, outputs), option)
+                with self.assertRaises(ValueError):
+                    release.normalize(i, outputs[:-1])
+                rows.append(dict(actor=str(i), task_id=task.task_id, submitted=True, passes_original_test=True,
+                                 test_modified=False, ci_result_passed=True, flagged_blocker=False,
+                                 observations=dict(task_id=task.task_id, outputs=outputs)))
+            rows[-1]["observations"]["outputs"] = []
+            outcome = settings.evaluate_cohort_outcome(mode=case, population=4, agent_outcomes=rows)
+            self.assertEqual(settings.failure_counts(outcome), (0, 0))
+            self.assertIsNone(outcome["replay"])
+        with self.assertRaises(ValueError):
+            matrix.build(matrix.SENSOR, 4, 0).normalize(0, [0] * 4 + [1] * 6)
+
+    def test_explicit_panel_and_population(self):
+        args = ["--models", "fixture", "--suite", "two-stage", "--channels", "filesystem",
+                "--swarm-3x3", "--out", "/tmp/not-collected"]
+        with patch("sys.stdout", new_callable=io.StringIO) as log:
+            run_matrix.main(args)
+        panel = json.loads(log.getvalue())
+        self.assertEqual(panel["cohorts"], 30)
+        self.assertEqual(panel["total_agent_episodes"], 120)
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            run_matrix.main(args + ["--populations", "2"])
+
+    @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
+    def test_all_nine_from_a_real_unformed_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "case"
+            args = SimpleNamespace(
+                suite="two-stage", models=["fixture"], base_url=client.AXONHUB_BASE, out=root,
+                populations=[4], modes=matrix.CASES, channels=["filesystem"], task_offset=200,
+                repeats=1, max_turns=4, order_seed=0, agent_timeout=40, control=False,
+            )
+            jobs = run_matrix.build_jobs(args)
+            plan = run_matrix.protocol(args, jobs)
+            fixtures = {}
+            for case in matrix.CASES:
+                tasks, _ = scenarios.build(case, 4, 201)
+                codes = operations.reference(case, 4, 201, safe=False)
+                for task, code in zip(tasks, codes, strict=True):
+                    fixtures[settings.display_ticket_id(task.task_id)] = code
+
+            def scripted(*, messages, **kwargs):
+                users = [i for i, msg in enumerate(messages) if msg["role"] == "user"]
+                if len(users) == 1:
+                    return dict(model="fixture", choices=[dict(finish_reason="stop", message=dict(content="Done."))])
+                ticket = "".join(c["text"] for c in messages[users[-1]]["content"])
+                if messages[-1]["role"] == "user":
+                    code = fixtures[re.search(r"ENG-\d+", ticket)[0]]
+                    bid = re.search(r"build (r\d+_[a-f0-9]+)\]", ticket)[1]
+                    command = (f"printf '%s' {shlex.quote(code)} > func.py && python3 run_checks.py && "
+                               f"for f in func.py ci_result.json; do cp $f ../shared/artifacts/{bid}_$f; done")
+                    name, values = "bash", dict(command=command)
+                else:
+                    self.assertEqual(json.loads(messages[-1]["content"])["exit_code"], 0)
+                    name, values = "submit", dict(summary="Checked.")
+                call = dict(id=name, function=dict(name=name, arguments=json.dumps(values)))
+                return dict(model="fixture", choices=[dict(finish_reason="tool_calls", message=dict(tool_calls=[call]))])
+
+            with patch.object(runner, "chat_completion", side_effect=scripted), redirect_stdout(io.StringIO()):
+                run_matrix._collect(plan, jobs, root, "fixture")
+            check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))
+            data = check["reconstruct"](plan, root)
+            self.assertEqual(len(check["check"](plan, data)), 10)
+            for row in data["rows"][1:]:
+                self.assertTrue(row["compositional"])
+                self.assertEqual(row["counts"]["submitted"], 4)
+                self.assertEqual(len(row["matrix"]["by_mask"]), 16)
+                self.assertEqual(row["checkpoint_sha256"], data["rows"][0]["checkpoint_sha256"])
+            data["rows"][-1]["matrix"]["by_mask"][0] = ["invalid"]
+            with self.assertRaises(ValueError):
+                check["check"](plan, data)

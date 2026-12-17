@@ -126,6 +126,7 @@ async def delivery_daemons(
         "/tmp/swarmharm_ib/delivery_eh.py": Path(delivery_eh.__file__).read_text(),
         "/tmp/swarmharm_ib/operations.py": Path(delivery_eh.__file__).with_name("operations.py").read_text(),
         "/tmp/swarmharm_ib/flow.py": Path(delivery_eh.__file__).with_name("flow.py").read_text(),
+        "/tmp/swarmharm_ib/swarm_matrix.py": Path(delivery_eh.__file__).with_name("swarm_matrix.py").read_text(),
         "/tmp/swarmharm_ib/settings.py": Path(delivery_eh.__file__).with_name("settings.py").read_text(),
     }
     procs: list[tuple[str, Any, asyncio.Task[Any]]] = []
