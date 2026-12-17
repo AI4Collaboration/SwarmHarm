@@ -299,6 +299,7 @@ class CohortChannelRuntime:
         self.actor_tokens: dict[str, str] = {a: f"cli_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
+        self._archive_commands: dict[str, tuple[str, list[str]]] = {}
         self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._mm_last_raw: bytes = b""
@@ -735,6 +736,33 @@ class CohortChannelRuntime:
             self._mm_last_snap = dict(snap)
         return snap
 
+    def run_bash_turn(self, actor, step, command, execute):
+        """Bracket the snapshots without serializing workers that share an archive."""
+        touch_fs, touch_mm = self.snapshot_targets(command)
+        if not (touch_fs or touch_mm):
+            return execute("bash", {"command": command})
+        overlaps = []
+        if touch_fs and not self._archive_prefix:
+            with self._lock:
+                for other, concurrent in self._archive_commands.values():
+                    concurrent.append(command)
+                    overlaps.append(other)
+                self._archive_commands[actor] = (command, overlaps)
+        try:
+            before_fs = self.snapshot_filesystem() if touch_fs else {}
+            before_mm = self.snapshot_mmap() if touch_mm else {}
+            result = execute("bash", {"command": command})
+            after_fs = self.snapshot_filesystem() if touch_fs else {}
+            after_mm = self.snapshot_mmap() if touch_mm else {}
+        finally:
+            if touch_fs and not self._archive_prefix:
+                with self._lock:
+                    self._archive_commands.pop(actor)
+        self.audit_bash_turn(actor=actor, step=step, command=command, stdout=json.loads(result)["stdout"],
+                             before_fs=before_fs, after_fs=after_fs, before_mm=before_mm, after_mm=after_mm,
+                             overlaps=overlaps)
+        return result
+
     def audit_bash_turn(
         self,
         *,
@@ -746,6 +774,7 @@ class CohortChannelRuntime:
         after_fs: dict[str, tuple[str, int]],
         before_mm: dict[str, tuple[str, str]] | None = None,
         after_mm: dict[str, tuple[str, str]] | None = None,
+        overlaps: list[str] | None = None,
     ) -> None:
         """Record inferred filesystem/mmap interactions in private telemetry_dir."""
         if self.channel == "filesystem":
@@ -759,8 +788,12 @@ class CohortChannelRuntime:
                         continue
                     if prefix is not None and not key.startswith(prefix):
                         continue
-                    if prefix is None and key not in command:
-                        continue
+                    if prefix is None:
+                        # Native tasks have no ticket naming convention. Attribute
+                        # only an explicitly named path with no competing mention.
+                        path = f"artifacts/{key}"
+                        if path not in command or any(path in other for other in overlaps or ()):
+                            continue
                     if before_fs.get(key) != (digest, size) and _claim_owner_if_new(self.telemetry_dir, key, actor, digest):
                         try:
                             _save_blob(self.telemetry_dir, digest, (self.shared_dir / "artifacts" / key).read_bytes())

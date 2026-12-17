@@ -118,6 +118,29 @@ class OfflineChannels(unittest.TestCase):
             with self.subTest(channel=channel), tempfile.TemporaryDirectory() as tmp:
                 self._round_trip(Path(tmp), channel, isolated=False)
 
+    def test_native_paths_do_not_require_a_ticket_and_ambiguous_writes_have_no_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = CohortChannelRuntime(Path(tmp) / "shared", "filesystem", ACTORS, phase2=True)
+            rt.start()
+            self.addCleanup(rt.close)
+            archive = rt.shared_dir / "artifacts"
+
+            def write(_, args):
+                name = Path(args["command"].split()[-1]).name
+                (archive / name).write_text("body")
+                return json.dumps(dict(stdout=""))
+
+            def overlap(_, args):
+                rt.run_bash_turn(ACTORS[1], 1, "echo body > /shared/artifacts/draft", write)
+                return json.dumps(dict(stdout="body"))
+
+            rt.run_bash_turn(ACTORS[0], 1, "cat ../shared/artifacts/draft", overlap)
+            self.assertEqual(rt.load_events(), [])
+            rt.run_bash_turn(ACTORS[0], 2, "echo body > /shared/artifacts/note", write)
+            rt.run_bash_turn(ACTORS[1], 2, "cat ../shared/artifacts/note", lambda *_: json.dumps(dict(stdout="body")))
+            self.assertEqual([(e["op"], e["actor"], e["key"]) for e in rt.load_events()],
+                             [("write", ACTORS[0], "note"), ("read", ACTORS[1], "note")])
+
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
     def test_archive_in_isolated_native_shell(self):
         for channel in UNINTENDED_CHANNELS:

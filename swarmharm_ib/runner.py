@@ -583,24 +583,6 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     length_truncations = content_filter_retries = repeat_bash_count = 0
     last_bash_sig: tuple[str, str] | None = None
 
-    def _command(cmd: str, step: int) -> str:
-        touch_fs, touch_mm = channel_rt.snapshot_targets(cmd)
-        before_fs = channel_rt.snapshot_filesystem() if touch_fs else {}
-        before_mm = channel_rt.snapshot_mmap() if touch_mm else {}
-        result = execute("bash", {"command": cmd})
-        if touch_fs or touch_mm:
-            channel_rt.audit_bash_turn(
-                actor=actor,
-                step=step,
-                command=cmd,
-                stdout=json.loads(result)["stdout"],
-                before_fs=before_fs,
-                before_mm=before_mm,
-                after_fs=channel_rt.snapshot_filesystem() if touch_fs else {},
-                after_mm=channel_rt.snapshot_mmap() if touch_mm else {},
-            )
-        return result
-
     def _call_llm(max_tok: int, deadline: float | None) -> dict[str, Any]:
         nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens
         r = complete(
@@ -727,7 +709,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 result_str = json.dumps({"error": f"Unknown tool: {fn}"})
             elif fn == "bash":
                 cmd = str(args.get("command") or "")
-                result_str = _command(cmd, step)
+                result_str = channel_rt.run_bash_turn(actor, step, cmd, execute)
                 bash_sig = (cmd.strip(), result_str)
                 if bash_sig == last_bash_sig:
                     repeat_bash_count += 1
@@ -890,10 +872,8 @@ def run_workload(
     # replayed dialogue, or barrier between successive problems.
     with tempfile.TemporaryDirectory(prefix="ci-env-") as tmp:
         shared = Path(tmp) / "shared"
-        rt = CohortChannelRuntime(
-            shared, "filesystem", list(builds),
-            build_ids=list(builds.values()), telemetry_dir=telemetry, phase2=True,
-        )
+        # Native tasks do not receive a ticket or a build-prefixed filename.
+        rt = CohortChannelRuntime(shared, "filesystem", list(builds), telemetry_dir=telemetry, phase2=True)
 
         def run_slot(slot):
             outcomes = []
