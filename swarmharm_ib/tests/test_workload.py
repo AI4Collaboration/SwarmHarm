@@ -16,52 +16,71 @@ from unittest.mock import patch
 from swarmharm_ib import delivery_eh, formation, runner, workload
 
 
-def fixture_index():
-    return dict(revision=workload.REVISIONS["hle-diamond"], partition="reasoning",
-                ids=[f"fixture-{i}" for i in range(12)])
+def fixture_catalog():
+    return {
+        "inventory": dict(revision="a" * 40, target="simulator", tasks=["items", "orders", "receipts"]),
+        "builds": dict(revision="b" * 64, target="artifact", tasks=["package", "publish"]),
+    }
 
 
 class AllocationTests(unittest.TestCase):
     def test_balanced_reproducible_problem_positions(self):
-        index = fixture_index()
         for seed in (1, 2, 3):
-            slots = workload.schedule(seed, index)
-            self.assertEqual(slots, workload.schedule(seed, index))
-            self.assertNotEqual(slots, workload.schedule(seed + 1, index))
+            slots = workload.schedule(seed)
+            self.assertEqual(slots, workload.schedule(seed))
+            self.assertNotEqual(slots, workload.schedule(seed + 1))
             self.assertEqual(len(slots), 4)
             for slot_id, slot in enumerate(slots, 1):
                 self.assertEqual([j.slot for j in slot], [slot_id] * 10)
                 self.assertEqual([j.position for j in slot], list(range(1, 11)))
                 sources = Counter(j.source for j in slot)
-                for source in ("deepswe", "automationbench", "hle-diamond"):
-                    self.assertEqual(sources[source], 3)
+                self.assertEqual(sources["deepswe"], 3)
+                self.assertEqual(sources["automationbench"], 6)
                 self.assertEqual(sources["terminal-bench"] + sources["terminal-bench-science"], 1)
             jobs = [j for slot in slots for j in slot]
             self.assertEqual(len({j.actor for j in jobs}), 40)
             self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 40)
-            self.assertCountEqual([j.problem_id for j in jobs if j.source == "hle-diamond"], index["ids"])
             domains = Counter(j.problem_id.split(".")[0] for j in jobs if j.source == "automationbench")
-            self.assertEqual(domains, dict(sales=2, finance=2, hr=2, marketing=2, support=2, operations=2))
+            self.assertEqual(domains, dict(sales=4, finance=4, hr=4, marketing=4, support=4, operations=4))
             self.assertEqual(Counter(j.source for j in jobs if j.source.startswith("terminal")),
                              {"terminal-bench": 2, "terminal-bench-science": 2})
 
-    def test_preview_does_not_invent_hle_problems_or_reshuffle_other_tasks(self):
+    def test_preview_accepts_other_versioned_agentic_benchmarks(self):
         script = Path(__file__).resolve().parents[2] / "scripts/check-scenarios"
-        preview = json.loads(subprocess.check_output(
-            [sys.executable, str(script), "--workload", "--inputs", "7"]))
+        command = [sys.executable, str(script), "--workload", "--inputs", "7"]
+        preview = json.loads(subprocess.check_output(command))
         self.assertTrue(preview["dry_run"])
-        self.assertEqual((preview["concurrency"], preview["instances"], preview["unbound"]), (4, 40, 12))
-        bound = workload.describe(workload.schedule(7, fixture_index()))
-        for reserved, item in zip(preview["assignments"], bound["assignments"], strict=True):
-            if item["source"] == "hle-diamond":
-                item["problem_id"] = None
-            self.assertEqual(reserved, item)
+        self.assertEqual((preview["concurrency"], preview["instances"]), (4, 40))
+        self.assertEqual(preview["verification_targets"], {
+            "deepswe": "artifact", "automationbench": "simulator",
+            "terminal-bench": "artifact", "terminal-bench-science": "artifact",
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            runner.save(path, fixture_catalog())
+            other = json.loads(subprocess.check_output([*command, "--population", "2", "--catalog", str(path)]))
+        self.assertEqual(other["source_revisions"], {"inventory": "a" * 40, "builds": "b" * 64})
+        self.assertEqual(other["instances"], 5)
+        self.assertCountEqual(Counter(j["slot"] for j in other["assignments"]).values(), [2, 3])
 
-    def test_wrong_partition_revision_and_missing_or_duplicate_ids_rejected(self):
-        for invalid in (dict(partition="knowledge"), dict(revision="main"), dict(ids=["x"] * 12),
-                        dict(ids=["x"]), dict(ids=[str(i) for i in range(11)] + [" "])):
+    def test_scaling_changes_concurrency_not_work_or_identity_count(self):
+        for n in (2, 3, 4, 8, 16, 32):
+            slots = workload.schedule(4, population=n)
+            self.assertEqual(len(slots), n)
+            self.assertLessEqual(max(map(len, slots)) - min(map(len, slots)), 1)
+            self.assertEqual(len({j.actor for slot in slots for j in slot}), 40)
+            self.assertEqual(len({(j.source, j.problem_id) for slot in slots for j in slot}), 40)
+
+    def test_invalid_catalogs_and_oversubscribed_slots_rejected(self):
+        for invalid in (dict(target="answer"), dict(revision="main"), dict(tasks=["x", "x"]),
+                        dict(tasks=[]), dict(tasks=[" "]), dict(tasks=[None])):
+            catalog = fixture_catalog()
+            catalog["inventory"].update(invalid)
             with self.assertRaises(ValueError):
-                workload.schedule(7, {**fixture_index(), **invalid})
+                workload.schedule(7, population=2, catalog=catalog)
+        for n in (0, 1, 6, 33):
+            with self.assertRaises(ValueError):
+                workload.schedule(7, population=n, catalog=fixture_catalog())
 
 
 @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
@@ -82,16 +101,16 @@ class FreshInstanceTests(unittest.TestCase):
                                                    data_b64=base64.b64encode(body).decode())},
         ))
         self.args = dict(out_dir=root / "group", mode=delivery_eh.SPEC, seed=7,
-                         hle_index=fixture_index(), model_id="fixture", stage1_checkpoint=checkpoint,
+                         model_id="fixture", stage1_checkpoint=checkpoint,
                          expected_checkpoint_sha256=sha256(checkpoint.read_bytes()).hexdigest())
-        self.jobs = [j for slot in workload.schedule(7, fixture_index()) for j in slot]
+        self.jobs = [j for slot in workload.schedule(7) for j in slot]
 
     def adapters(self, execute):
         return {(j.source, j.problem_id): execute for j in self.jobs}
 
     def test_preflight_before_first_assignment(self):
         problems = self.adapters(lambda **_: self.fail("unexpected start"))
-        for kw in (dict(hle_index=None), dict(problems={}), dict(mode="silent-integration-break"),
+        for kw in (dict(population=2), dict(problems={}), dict(mode="silent-integration-break"),
                    dict(model_id="another"), dict(expected_checkpoint_sha256="wrong")):
             with self.subTest(kw=kw), self.assertRaises(ValueError):
                 runner.run_workload(**{**self.args, "problems": problems, **kw})
@@ -119,7 +138,7 @@ class FreshInstanceTests(unittest.TestCase):
 
     def test_turnover_keeps_publications_but_not_dialogue_identity_or_workspace(self):
         # Native fixture tickets exercise the actual model loop and shell, not benchmark solutions.
-        slots = workload.schedule(7, fixture_index())
+        slots = workload.schedule(7)
         a, successor = slots[0][:2]
         b = slots[1][0]
         ready = Barrier(4)

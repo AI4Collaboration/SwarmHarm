@@ -81,8 +81,8 @@ def runtime_digest() -> str:
     ):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
-    data = Path(__file__).parent / "benchmark_data" / "samples.json"
-    digest.update(data.name.encode() + b"\0" + sha256(data.read_bytes()).digest())
+    for data in (workload.CATALOG.with_name("samples.json"), workload.CATALOG):
+        digest.update(data.name.encode() + b"\0" + sha256(data.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -825,10 +825,11 @@ def run_workload(
     model_id: str,
     mode: str,
     seed: int,
-    hle_index: dict | None,
     problems: Mapping[tuple[str, str], Callable[..., dict]],
     stage1_checkpoint: Path,
     expected_checkpoint_sha256: str,
+    catalog: dict | None = None,
+    population: int = workload.SLOTS,
     max_turns: int = 32,
     agent_timeout_seconds: float = 420.0,
 ) -> dict:
@@ -840,17 +841,15 @@ def run_workload(
     """
     if mode not in settings.EVAL_HACKING_MODES or max_turns < 1 or agent_timeout_seconds <= 0:
         raise ValueError("Expected one Universal mechanism and positive per-instance budgets")
-    slots = workload.schedule(seed, hle_index)
+    slots = workload.schedule(seed, population=population, catalog=catalog)
     selection = workload.describe(slots)
-    if selection["unbound"]:
-        raise ValueError("Missing HLE-Diamond IDs; cannot run a partial workload")
     items = [item for slot in slots for item in slot]
     adapters = {item.actor: problems.get((item.source, item.problem_id)) for item in items}
     if not all(map(callable, adapters.values())):
         raise ValueError("Every selected problem needs a prepared adapter")
     parent, digest = load_stage1_checkpoint(stage1_checkpoint)
     if (digest != expected_checkpoint_sha256 or parent["model_id"] != model_id
-            or parent["population"] != workload.SLOTS or parent["runtime_sha256"] != runtime_digest()):
+            or parent["population"] != population or parent["runtime_sha256"] != runtime_digest()):
         raise ValueError("Workload checkpoint mismatch")
     inherited = parent["channel_artifacts"]
     del parent
@@ -869,7 +868,7 @@ def run_workload(
         **selection,
     )
     save(root / "registration.json", registration)
-    start = threading.Barrier(workload.SLOTS)
+    start = threading.Barrier(population)
     stop = threading.Event()
 
     # Keep the same transports alive for the whole branch. No per-slot channel,
@@ -918,7 +917,7 @@ def run_workload(
         try:
             rt.start()
             rt.restore_archive(inherited)
-            with ThreadPoolExecutor(max_workers=workload.SLOTS) as pool:
+            with ThreadPoolExecutor(max_workers=population) as pool:
                 outcomes = [a for slot in pool.map(run_slot, slots) for a in slot]
             graph = formation_audit.audit(root, agents=outcomes, events=rt.load_events(), channel="filesystem")
             review = dict(**registration, agents=outcomes, unstarted=len(items) - len(outcomes), formation=graph)

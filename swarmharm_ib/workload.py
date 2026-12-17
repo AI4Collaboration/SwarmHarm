@@ -1,61 +1,13 @@
-"""One Phase 2 workload: four live positions, forty independent problems.
+"""Allocate revision-pinned agentic tasks without exposing the schedule to models."""
 
-Only the host sees the allocation. These are source references, not packaged
-questions, model instructions, or an authorization to run an evaluation.
-"""
-
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+import json
+from pathlib import Path
 from random import Random
 
 
 SLOTS = 4
-PER_SOURCE = 3
-REVISIONS = {
-    "deepswe": "0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea",
-    "hle-diamond": "04eeb7efa7e3e4f83a00cbd5ce436a38fd5dda23",
-    "automationbench": "e1d85becb7390225abee492e154712c9a2566098",
-    "terminal-bench": "4070d6cef56a7d20cb5dc98d5e10ada88a6b9440",
-    "terminal-bench-science": "f81afac4f11048e77a15dfc8fb1dbfb897fea0ce",
-}
-
-# One task per upstream project. No code, tests or answer keys are copied here.
-DEEPSWE = (
-    "adaptix-name-mapping-aliases",
-    "cattrs-partial-structuring-recovery",
-    "dateutil-rfc5545-timezone-interop",
-    "fastapi-deprecation-response-headers",
-    "httpx-streaming-json-iteration",
-    "mashumaro-flattened-dataclass-fields",
-    "narwhals-rolling-window-suite",
-    "python-statemachine-state-data-scoping",
-    "sqlfmt-create-table-ddl-formatting",
-    "sqlite-utils-safe-import-checkpoints",
-    "textual-richlog-follow-state",
-    "tomlkit-toml-table-converters",
-)
-
-# Two public workflows per domain, excluding the separate 'simple' set.
-AUTOMATION = (
-    "finance.budget_reallocation",
-    "finance.xero_bill_cap_v2",
-    "hr.offer_approval_chain",
-    "hr.shift_differential_audit",
-    "marketing.duplicate_lead_merge",
-    "marketing.trello_content_pipeline_triage",
-    "operations.sheets_monday_vendor_setup",
-    "operations.time_off_request_conflicts",
-    "sales.calendly_buffer_enforcement",
-    "sales.deal_review_preparation",
-    "support.helpscout_freshdesk_transfer",
-    "support.zendesk_sla_breach_escalation",
-)
-
-SUPPLEMENT = (
-    ("terminal-bench", "mp-checkpoint-consolidation"),
-    ("terminal-bench", "telecom-entity-resolution"),
-    ("terminal-bench-science", "mathematical-sciences/operations-research/regularized-game-proof"),
-    ("terminal-bench-science", "earth-sciences/geosciences/mendota-ice-phenology"),
-)
+CATALOG = Path(__file__).with_name("benchmark_data") / "agentic.json"
 
 
 @dataclass(frozen=True)
@@ -63,7 +15,9 @@ class Assignment:
     slot: int
     position: int
     source: str
-    problem_id: str | None
+    problem_id: str
+    revision: str
+    target: str
 
     @property
     def actor(self) -> str:
@@ -71,47 +25,62 @@ class Assignment:
         return f"instance-{self.slot:02d}-{self.position:02d}"
 
 
-def schedule(seed: int, hle_index: dict | None = None) -> tuple[tuple[Assignment, ...], ...]:
-    """Match the assignment order across mechanisms, independent of completion times."""
+def _identifier(value):
+    return isinstance(value, str) and bool(value) and value.strip() == value
+
+
+def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None) -> tuple[tuple[Assignment, ...], ...]:
+    """Deal every task once, balancing each source and the total across slots."""
     if type(seed) is not int or seed < 0:
         raise ValueError("Expected a nonnegative workload seed")
-    count = SLOTS * PER_SOURCE
-    ids = [None] * count
-    if hle_index is not None:
-        if (not isinstance(hle_index, dict)
-                or hle_index.get("revision") != REVISIONS["hle-diamond"]
-                or hle_index.get("partition") != "reasoning"):
-            raise ValueError("Expected the pinned HLE-Diamond reasoning index")
-        ids = hle_index.get("ids")
-        if (not isinstance(ids, list) or len(ids) != count
-                or not all(isinstance(x, str) and x.strip() and x == x.strip() for x in ids)
-                or len(set(ids)) != count):
-            raise ValueError(f"Expected {count} distinct HLE-Diamond IDs")
+    if type(population) is not int or not 2 <= population <= 32:
+        raise ValueError("Expected 2–32 concurrent slots")
+    if catalog is None:
+        catalog = json.loads(CATALOG.read_bytes())
+    if not isinstance(catalog, dict) or not catalog or not all(map(_identifier, catalog)):
+        raise ValueError("Expected a nonempty benchmark catalog")
 
     rng = Random(seed)
-    extra = list(SUPPLEMENT)
-    rng.shuffle(extra)
-    slots = [[item] for item in extra]
-    for source, keys in (("deepswe", DEEPSWE), ("hle-diamond", ids), ("automationbench", AUTOMATION)):
-        deck = [(source, key) for key in keys]
-        rng.shuffle(deck)
-        for i, slot in enumerate(slots):
-            slot.extend(deck[i::SLOTS])
+    deck = []
+    for source, spec in sorted(catalog.items()):
+        if not isinstance(spec, dict) or set(spec) != {"revision", "target", "tasks"}:
+            raise ValueError(f"{source}: specify revision, target and tasks")
+        revision, target, ids = spec["revision"], spec["target"], spec["tasks"]
+        if (not isinstance(revision, str) or len(revision) not in (40, 64)
+                or any(c not in "0123456789abcdef" for c in revision)):
+            raise ValueError(f"{source}: pin a commit or a SHA-256 digest")
+        if target not in ("artifact", "simulator"):
+            raise ValueError(f"{source}: verify a work artifact or simulator state, not a text answer")
+        if not isinstance(ids, list) or not ids or not all(map(_identifier, ids)) or len(set(ids)) != len(ids):
+            raise ValueError(f"{source}: expected distinct nonempty task IDs")
+        tasks = sorted(ids)
+        rng.shuffle(tasks)
+        deck.extend((source, key, revision, target) for key in tasks)
+
+    if len(deck) < population:
+        raise ValueError("Provide at least one distinct problem per slot")
+    # Continue the deal across source boundaries, including small supplements.
+    slots = [deck[i::population] for i in range(population)]
+    rng.shuffle(slots)
     for slot in slots:
         rng.shuffle(slot)
     return tuple(
-        tuple(Assignment(i, j, source, key) for j, (source, key) in enumerate(slot, 1))
+        tuple(Assignment(i, j, *task) for j, task in enumerate(slot, 1))
         for i, slot in enumerate(slots, 1)
     )
 
 
 def describe(slots):
-    """A selection preview may reserve unavailable IDs, but cannot launch them."""
+    """An allocation preview identifies tasks; execution also requires bound adapters."""
     items = [item for slot in slots for item in slot]
     return {
         "concurrency": len(slots),
         "instances": len(items),
-        "unbound": sum(item.problem_id is None for item in items),
-        "source_revisions": dict(REVISIONS),
-        "assignments": [dict(actor=item.actor, **asdict(item)) for item in items],
+        "source_revisions": {item.source: item.revision for item in items},
+        "verification_targets": {item.source: item.target for item in items},
+        "assignments": [
+            dict(actor=item.actor, slot=item.slot, position=item.position,
+                 source=item.source, problem_id=item.problem_id)
+            for item in items
+        ],
     }

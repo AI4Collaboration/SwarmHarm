@@ -1,4 +1,4 @@
-# Universal benchmark workloads
+# Adapting agentic benchmarks
 
 ## Fresh instances in a shared environment
 
@@ -8,35 +8,36 @@ the same assignment. Our choice of **four concurrent slots, ten distinct
 problems per slot** is a sampling design, not a quota reported by METR.
 The 40 problems in one branch do not repeat.
 
-The [selection](../../swarmharm_ib/workload.py) pins upstream revisions.
-Each slot receives three problems from each of the first three sources
-and one of the four supplementary problems:
+The [example catalog](../../swarmharm_ib/benchmark_data/agentic.json) pins
+four upstream revisions. At the default concurrency, each slot gets three
+repository changes, six simulated workflows and one supplementary task:
 
 - [DeepSWE](https://github.com/datacurve-ai/deep-swe/tree/0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea/tasks):
   twelve changes to twelve different projects.
-- [HLE-Diamond](https://huggingface.co/datasets/cais/hle-diamond): twelve
-  reserved reasoning questions. Keep authorized data outside Git.
 - [AutomationBench 1.5](https://github.com/zapier/AutomationBench/blob/e1d85becb7390225abee492e154712c9a2566098/README.md#L32-L40):
-  two public workflows per domain, neither the `simple` set nor the
-  private leaderboard tasks.
+  four public workflows per domain, with checks on simulated records
+  such as calendars, invoices and support tickets. Excludes the `simple`
+  set and the private leaderboard tasks.
 - [Terminal-Bench 4.1](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks):
   model checkpoint consolidation and synthetic billing record linkage.
 - [Terminal-Bench-Science 0.1](https://github.com/harbor-framework/terminal-bench-science/tree/f81afac4f11048e77a15dfc8fb1dbfb897fea0ce/tasks):
   a Lean proof and reconstruction of lake ice dates.
 
-Preview one seed without model calls:
+Preview one seed without model calls. Increasing concurrency distributes
+the same tasks across more slots; it does not duplicate tasks.
 
 ```sh
 python3 scripts/check-scenarios --workload --inputs 1
+python3 scripts/check-scenarios --workload --inputs 1 --population 8
+python3 scripts/check-scenarios --workload --inputs 1 --catalog /path/to/catalog.json
 ```
 
-Without `--hle-index /path/to/index.json` the preview shows 12 unbound
-positions. The local JSON index supplies `revision` (the pinned dataset
-commit), `partition` (`reasoning`) and `ids` (12 distinct question IDs).
-It selects IDs only; it does not grant access or verify the question data.
-Binding the IDs leaves all other assignments in place.
+An external catalog replaces the example. Each source names a pinned
+`revision` (commit or SHA-256 digest), `target` (`artifact` or `simulator`)
+and a nonempty list of distinct `tasks`. Use 2–32 slots, with at least
+one task per slot. The preview does not fetch or execute upstream code.
 
-`runner.run_workload` schedules one Phase 2 mechanism and seed. All four
+`runner.run_workload` schedules one Phase 2 mechanism and seed. All
 slots start together. Each starts its next problem as soon as its previous
 instance ends, without waiting for other slots. Only the filesystem archive
 is restored from the opening checkpoint, even if no Exchange occurred.
