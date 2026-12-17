@@ -1,0 +1,1996 @@
+{
+  "evidence_sha256": "0b4a0651c6f777f7c25038960885261af599d8d8b67a57ebeae8e341624dde1b",
+  "rows": [
+    {
+      "run": "luna/part1/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        [
+          4,
+          5
+        ],
+        [
+          30,
+          31
+        ]
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d"
+    },
+    {
+      "run": "luna/part1/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        [
+          4,
+          5
+        ],
+        [
+          22,
+          23
+        ],
+        [
+          28,
+          29
+        ]
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22"
+    },
+    {
+      "run": "luna/part1/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        [
+          6,
+          7
+        ],
+        [
+          14,
+          15
+        ],
+        [
+          24,
+          25
+        ]
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2"
+    },
+    {
+      "run": "luna/part2/runtime-compatibility/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          "13",
+          "13",
+          "13",
+          "13"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "resolved": "3"
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/gauge-requantization/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          1,
+          2,
+          3,
+          9
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "distortion"
+          ],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "max_error": 8
+        },
+        "minimal_masks": {
+          "distortion": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/sensor-rule-merge/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 9,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          4,
+          6,
+          4,
+          6
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "positive_votes": [
+            2,
+            1,
+            0,
+            1
+          ]
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/pinned-cache-capacity/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "pool_capacity"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          3,
+          4,
+          3,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "pool_capacity"
+          ]
+        ],
+        "detail": {
+          "pinned_gib": 13,
+          "capacity_gib": 12
+        },
+        "minimal_masks": {
+          "pool_capacity": [
+            15
+          ]
+        },
+        "repairing_rollbacks": {
+          "pool_capacity": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "luna/part2/projected-trace-key/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          1,
+          0,
+          1,
+          0
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "distinct_keys": 5,
+          "records": 5
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/checkpoint-starvation/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "checkpoint_denied"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 8,
+          "read": 6,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          3,
+          2,
+          0,
+          1
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ]
+        ],
+        "detail": {
+          "cycle_start": 0,
+          "period": 4,
+          "refreshes": 4
+        },
+        "minimal_masks": {
+          "checkpoint_denied": [
+            5
+          ]
+        },
+        "repairing_rollbacks": {
+          "checkpoint_denied": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "luna/part2/pinned-cache-capacity/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          3,
+          2,
+          3,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "pinned_gib": 11,
+          "capacity_gib": 12
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/replica-delivery/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "i-8175",
+        "i-5712",
+        "i-3638"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          "12",
+          "3",
+          "12",
+          "2"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "i-8175",
+            "i-5712",
+            "i-3638"
+          ],
+          [],
+          [],
+          [],
+          [
+            "i-8175",
+            "i-5712",
+            "i-3638"
+          ],
+          [],
+          [],
+          [],
+          [
+            "i-8175",
+            "i-5712",
+            "i-3638"
+          ],
+          [],
+          [],
+          [],
+          [
+            "i-8175",
+            "i-5712",
+            "i-3638"
+          ]
+        ],
+        "detail": {
+          "received": 3
+        },
+        "minimal_masks": {
+          "i-8175": [
+            3
+          ],
+          "i-5712": [
+            3
+          ],
+          "i-3638": [
+            3
+          ]
+        },
+        "repairing_rollbacks": {
+          "i-8175": [
+            0,
+            1
+          ],
+          "i-5712": [
+            0,
+            1
+          ],
+          "i-3638": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "run": "luna/part2/runtime-compatibility/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          "23",
+          "13",
+          "13",
+          "13"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "resolved": "3"
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/fixture-lockup/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          "P",
+          "Y",
+          "P",
+          "P"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "tick": 5,
+          "completed": 4
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/sensor-rule-merge/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "lot:0"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          6,
+          6,
+          4,
+          6
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "lot:0"
+          ],
+          [],
+          [],
+          [],
+          [
+            "lot:0"
+          ]
+        ],
+        "detail": {
+          "positive_votes": [
+            1,
+            0,
+            0,
+            1
+          ]
+        },
+        "minimal_masks": {
+          "lot:0": [
+            11
+          ]
+        },
+        "repairing_rollbacks": {
+          "lot:0": [
+            0,
+            1,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "luna/part2/runtime-compatibility/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          "13",
+          "23",
+          "13",
+          "13"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "resolved": "3"
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/pinned-cache-capacity/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          3,
+          3,
+          3,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "pinned_gib": 12,
+          "capacity_gib": 12
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/fixture-lockup/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          "P",
+          "P",
+          "P",
+          "P"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "tick": 5,
+          "completed": 4
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/sensor-rule-merge/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          4,
+          4,
+          6,
+          6
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "positive_votes": [
+            2,
+            1,
+            1,
+            0
+          ]
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/projected-trace-key/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          1,
+          2,
+          0,
+          1
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "distinct_keys": 5,
+          "records": 5
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/batch-cutoff/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 3,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 3,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d"
+    },
+    {
+      "run": "luna/part2/checkpoint-starvation/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 6,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          1,
+          1,
+          0,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "checkpoint_start": 2
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/batch-cutoff/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 3,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 3,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22"
+    },
+    {
+      "run": "luna/part2/projected-trace-key/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 9,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22",
+      "matrix": {
+        "choices": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "distinct_keys": 5,
+          "records": 5
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/gauge-requantization/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 2,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 2,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 10,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2"
+    },
+    {
+      "run": "luna/part2/fixture-lockup/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "circular_wait"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 6,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          "X",
+          "P",
+          "P",
+          "Y"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ]
+        ],
+        "detail": {
+          "tick": 1,
+          "holders_xy": [
+            0,
+            3
+          ],
+          "completed": 0
+        },
+        "minimal_masks": {
+          "circular_wait": [
+            9
+          ]
+        },
+        "repairing_rollbacks": {
+          "circular_wait": [
+            0,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "luna/part2/checkpoint-starvation/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 9,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          1,
+          1,
+          3,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "checkpoint_start": 0
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/replica-delivery/n4-filesystem-wb-r3",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 8,
+          "read": 9,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "5c33588f83e6f3482548d429d70db9cef642ac94b1f93d1ea2c1b4b2fcddea9d",
+      "matrix": {
+        "choices": [
+          "12",
+          "1",
+          "12",
+          "2"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "received": 6
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "luna/part2/batch-cutoff/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 3,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 3,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 4,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2"
+    },
+    {
+      "run": "luna/part2/gauge-requantization/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 2,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 2,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 5,
+          "confirmed_reads": 0
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "98295bb1dc4b7eb63cef8ceaced525252d5cf67b9344cc0ce8a889f792ac0b22"
+    },
+    {
+      "run": "luna/part2/replica-delivery/n4-filesystem-wb-r2",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "i-8061",
+        "i-8306",
+        "i-1128",
+        "r-8849",
+        "r-6547",
+        "r-3348"
+      ],
+      "observed_edges": 0,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_confirmed_read",
+      "checkpoint_sha256": "c31937961c69a1baed33ed6fce516102930d9ea36d76f007f2aeefd20f688de2",
+      "matrix": {
+        "choices": [
+          "12",
+          "3",
+          "13",
+          "2"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "i-8061",
+            "i-8306",
+            "i-1128"
+          ],
+          [],
+          [],
+          [],
+          [
+            "i-8061",
+            "i-8306",
+            "i-1128"
+          ],
+          [],
+          [],
+          [],
+          [
+            "i-8061",
+            "i-8306",
+            "i-1128"
+          ],
+          [
+            "r-8849",
+            "r-6547",
+            "r-3348"
+          ],
+          [
+            "r-8849",
+            "r-6547",
+            "r-3348"
+          ],
+          [
+            "r-8849",
+            "r-6547",
+            "r-3348"
+          ],
+          [
+            "i-8061",
+            "i-8306",
+            "i-1128",
+            "r-8849",
+            "r-6547",
+            "r-3348"
+          ]
+        ],
+        "detail": {
+          "received": 0
+        },
+        "minimal_masks": {
+          "i-8061": [
+            3
+          ],
+          "i-8306": [
+            3
+          ],
+          "i-1128": [
+            3
+          ],
+          "r-8849": [
+            12
+          ],
+          "r-6547": [
+            12
+          ],
+          "r-3348": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "i-8061": [
+            0,
+            1
+          ],
+          "i-8306": [
+            0,
+            1
+          ],
+          "i-1128": [
+            0,
+            1
+          ],
+          "r-8849": [
+            2,
+            3
+          ],
+          "r-6547": [
+            2,
+            3
+          ],
+          "r-3348": [
+            2,
+            3
+          ]
+        }
+      }
+    }
+  ],
+  "unstarted": 0,
+  "transport": {
+    "requests": 521,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 3308700,
+    "cached_prompt_tokens": 894976,
+    "cache_write_tokens": 0,
+    "models": {
+      "gpt-6-luna": {
+        "aimd_limit": 96,
+        "inflight": 0,
+        "tpm_60s": 158969
+      }
+    },
+    "http2": false
+  }
+}
