@@ -8,6 +8,7 @@ argument. Docker images and upstream data are supplied outside this package.
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict
+from functools import partial
 from hashlib import sha256
 import importlib
 import json
@@ -15,7 +16,7 @@ from pathlib import Path
 import subprocess
 import tomllib
 
-from swarmharm_ib.native_env import BUSINESS_RESOURCES, artifact_resources, docker, workspace_mounts
+from swarmharm_ib.native_env import BUSINESS_RESOURCES, BusinessSession, artifact_resources, docker, workspace_mounts
 
 
 def digest(value) -> str:
@@ -57,6 +58,36 @@ def business_task(task: str):
     initialize_protected_rows(world, info["assertions"])
     methods = {name: getattr(tools, name) for name in info["zapier_tools"]}
     return example, world, methods
+
+
+def _trello_read_view(world, card_view):
+    """Make the original search tool read the same current lists as the simulator API."""
+    # The Zapier search scans seeded card records, while moves append to
+    # card_update. Project into a disposable view, never rewrite the journal.
+    board = deepcopy(world.trello)
+    for key in ("organization_card", "card"):
+        for card in board.actions.get(key, ()):
+            current = card_view(world.trello, card.params.get("card") or card.id)
+            if current:
+                card.params.update(list=current["idList"], board=current["idBoard"],
+                                   name=current["name"], desc=current["desc"])
+    return world.model_copy(update={"trello": board})
+
+
+def business_session(example, world, methods, request, *, control):
+    """Same tool contract, clock and committed read view in both environments."""
+    from automationbench.schema.clock import scenario_clock
+
+    def invoke(name, /, *, world, **values):
+        with scenario_clock(world.meta.current_time):
+            if name == "trello_find_card" and world.trello.actions.get("card_update"):
+                from automationbench.tools.api.impl.trello import card_view
+
+                world = _trello_read_view(world, card_view)
+            return methods[name](world=world, **values)
+
+    bound = {name: partial(invoke, name) for name in methods}
+    return BusinessSession(example["task"], world, bound, tools=request["tools"], control=control)
 
 
 def business_grade(info, world):

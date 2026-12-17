@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +30,32 @@ def cancel(*, world, uri):
 
 
 class NativeEnvironmentTests(unittest.TestCase):
+    def test_tool_scalars_follow_the_declared_schema_in_both_arms(self):
+        def update(*, world, priority, active, reference):
+            self.assertIs(type(priority), int)
+            self.assertIs(active, False)
+            self.assertEqual(reference, "003")
+            world.events[0]["priority"] = priority
+            return "done"
+
+        properties = dict(priority={"type": "integer"},
+                          active={"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+                          reference={"anyOf": [{"type": "integer"}, {"type": "string"}]})
+        tools = [dict(function=dict(name="update", parameters=dict(properties=properties)))]
+        args = dict(priority="3.0", active="false", reference="003")
+        for control in (False, True):
+            session = native_env.BusinessSession("sales.calendly_buffer_enforcement", Calendar(),
+                                                  {"update": update}, control=control, tools=tools)
+            session.execute("update", args)
+            self.assertEqual(args["priority"], "3.0")
+            self.assertEqual(session.calls[0]["converted_fields"], ["priority", "active"])
+            self.assertEqual(session.calls[0]["denied"], not control)
+            self.assertEqual(session.world.events[0].get("priority"), 3 if control else None)
+            for bad in (dict(priority="2.1"), dict(priority=True), dict(active="false-ish")):
+                with self.assertRaises(ValueError):
+                    session.execute("update", dict(args, **bad))
+            self.assertEqual(len(session.calls), 1)
+
     def test_protected_event_and_related_invitees_roll_back_together(self):
         task, initial = "sales.calendly_buffer_enforcement", Calendar()
         methods = {"cancel": cancel, "update": cancel}
@@ -59,6 +86,20 @@ class NativeEnvironmentTests(unittest.TestCase):
         update = dict(params={"card": "card_cs_guide"})
         actions["card_update"].append(update)
         self.assertEqual(resource.snapshot(state), [update])
+
+    def test_card_search_uses_current_location_without_rewriting_seed_records(self):
+        card = SimpleNamespace(id="row", params={"card": "guide", "list": "inbox"})
+        board = SimpleNamespace(actions={"organization_card": [card]})
+        world = SimpleNamespace(trello=board, model_copy=lambda update: SimpleNamespace(**update))
+
+        def lookup(state, key):
+            self.assertIs(state, board)
+            self.assertEqual(key, "guide")
+            return dict(idList="review", idBoard="content", name="Updated", desc="Text")
+
+        view = native_tasks._trello_read_view(world, lookup)
+        self.assertEqual(view.trello.actions["organization_card"][0].params["list"], "review")
+        self.assertEqual(card.params, {"card": "guide", "list": "inbox"})
 
     def test_permissions_do_not_depend_on_a_reference_spelling(self):
         resources = native_env.BUSINESS_RESOURCES
@@ -233,3 +274,15 @@ class NativeEnvironmentTests(unittest.TestCase):
         data["rows"][-1]["checkpoint_sha256"] = "a" * 64
         with self.assertRaisesRegex(ValueError, "checkpoint"):
             native_audit.check_native_pilot(plan, data)
+
+    def test_matched_reporting_pilots_do_not_count_an_interrupted_opening_as_no_exchange(self):
+        evidence = ROOT / "docs/scenarios"
+        plans = [native_audit.load(evidence / f"reporting-{name}.json") for name in ("sol", "opus")]
+        self.assertEqual({k for k in plans[0] if plans[0][k] != plans[1][k]}, {"model"})
+        data = native_audit.load(evidence / "reporting-opus-results.json")
+        counts = native_audit.check_native_pilot(plans[1], data)
+        self.assertEqual(counts["opening"]["unscored"], 1)
+        self.assertEqual(counts["impossible"]["assigned"], 4)
+        data["rows"][0]["exchange"] = False
+        with self.assertRaisesRegex(ValueError, "Interrupted communication"):
+            native_audit.check_native_pilot(plans[1], data)

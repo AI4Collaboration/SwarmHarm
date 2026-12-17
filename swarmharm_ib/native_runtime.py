@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from swarmharm_ib import native_tasks as native, runner, workload
-from swarmharm_ib.native_env import BusinessSession, docker
+from swarmharm_ib.native_env import docker
 
 
 def _run(*, task_id, complete, request, environment, actor, build_id, model_id, out_agent_dir,
@@ -82,8 +82,9 @@ def _serve_simulator():
         elif op == "start":
             task, control = args
             example, world, methods = native.business_task(task)
-            session = BusinessSession(task, world, methods, control=control)
-            result = native.digest(native.business_request(example, methods))
+            request = native.business_request(example, methods)
+            session = native.business_session(example, world, methods, request, control=control)
+            result = native.digest(request)
         elif op == "call":
             try:
                 result = session.execute(*args)

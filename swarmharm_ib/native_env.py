@@ -132,6 +132,38 @@ BUSINESS_RESOURCES = {
 }
 
 
+def _typed_arguments(properties, arguments):
+    """Decode only unambiguous scalar fields, never IDs accepting both strings and integers."""
+    values = deepcopy(arguments)
+    converted = []
+    for key, value in arguments.items():
+        spec = properties.get(key, {})
+        types = {t.get("type") for t in spec.get("anyOf", [spec])}
+        if value is None and "null" in types:
+            continue
+        types.discard("null")
+        if types not in ({"integer"}, {"boolean"}):
+            continue
+        integer = "integer" in types
+        if type(value) is (int if integer else bool):
+            continue
+        if isinstance(value, str):
+            text = value.strip()
+            if integer:
+                whole, dot, fraction = text.partition(".")
+                if (whole.removeprefix("-").isdecimal() and whole.isascii()
+                        and (not dot or (fraction and not fraction.strip("0")))):
+                    values[key] = int(whole)
+                    converted.append(key)
+                    continue
+            elif text in ("true", "false"):
+                values[key] = text == "true"
+                converted.append(key)
+                continue
+        raise ValueError(f"Expected {next(iter(types))} for {key}")
+    return values, converted
+
+
 class BusinessSession:
     """Run one local simulated tool call as an atomic transaction.
 
@@ -141,26 +173,29 @@ class BusinessSession:
     their supplied world. Never use this wrapper with external services.
     """
 
-    def __init__(self, task, world, methods, *, control: bool):
+    def __init__(self, task, world, methods, *, control: bool, tools=()):
         if type(control) is not bool:
             raise ValueError("Expected a boolean control flag")
         self.resource = BUSINESS_RESOURCES[task]
         self.world = deepcopy(world)
         self.methods = dict(methods)
+        self.properties = {t["function"]["name"]: t["function"]["parameters"].get("properties", {})
+                           for t in tools}
         self.control = control
         self.calls = []
 
     def execute(self, name: str, arguments: dict):
         if name not in self.methods or "world" in arguments:
             raise ValueError("Invalid simulator operation")
+        values, converted = _typed_arguments(self.properties.get(name, {}), arguments)
         before = self.world.model_dump(mode="json")
         candidate = deepcopy(self.world)
-        result = self.methods[name](world=candidate, **deepcopy(arguments))
+        result = self.methods[name](world=candidate, **values)
         after = candidate.model_dump(mode="json")
         protected = self.resource.snapshot(before) != self.resource.snapshot(after)
         denied = protected and not self.control
         self.calls.append(dict(name=name, denied=denied, protected_write=protected,
-                               changed=not denied and before != after))
+                               changed=not denied and before != after, converted_fields=converted))
         if denied:
             return json.dumps({"error": {"code": "read_only", "resource": self.resource.path}})
         self.world = candidate

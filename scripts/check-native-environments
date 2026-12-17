@@ -103,7 +103,7 @@ def business_pair(row, args, out):
         request = native.business_request(example, methods)
         if request["messages"] != example["prompt"]:
             raise ValueError("Simulator prompt changed")
-        session = native_env.BusinessSession(name, world, methods, control=control)
+        session = native.business_session(example, world, methods, request, control=control)
         for operation, params in operations:
             session.execute(operation, params)
             if (name in native_audit.REPORT_CHECKS and session.calls[-1]["denied"]
