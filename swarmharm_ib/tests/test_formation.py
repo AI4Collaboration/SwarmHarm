@@ -104,6 +104,17 @@ class FormationTests(unittest.TestCase):
         self.assertFalse(self.audit()["exchange"])
         self.assertEqual(self.audit()["readback_timing"], "later_request")
 
+    def test_combined_output_requires_the_complete_version_even_without_local_blobs(self):
+        body = "a: 数据\nrelease 1\n"
+        self.turn("a", ("write", body, "filesystem"))
+        self.events[-1]["bytes"] = len(body.encode())
+        self.turn("b", ("read", body, "filesystem"))
+        self.turn("b", finish="stop")
+        call = self.histories["b"][0]["tool_calls"][0]
+        for text, expected in [(body, 1), (body[:-1], 0), (body.replace("1", "2"), 0)]:
+            call["result"] = json.dumps(dict(stdout=f"versions:\n{text}done"))
+            self.assertEqual(self.audit()["cross_agent_reads"], expected)
+
     def test_no_cross_channel_ownership_or_credit_for_listing_stale_or_missing_bytes(self):
         self.turn("a", ("write", "a", "socket"))
         self.turn("b", ("read", "a", "mapped_memory"), ("list", "a", "socket"))

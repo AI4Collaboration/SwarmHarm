@@ -29,7 +29,7 @@ def _tool_turn(history, event):
     return None
 
 
-def _returned(folder, digest, call):
+def _returned(folder, digest, call, size):
     """Require the actual version in model-visible stdout, not a listing or a saved path."""
     try:
         stdout = json.loads(call["result"])["stdout"].encode()
@@ -37,14 +37,23 @@ def _returned(folder, digest, call):
         return False
     if not stdout.strip():
         return False
-    # The CLIs can add a final newline. Combined reads require retained payloads.
+    # The CLIs can add a final newline.
     if any(sha256(b).hexdigest() == digest for b in (stdout, stdout.removesuffix(b"\n"))):
         return True
     path = folder / "_telemetry" / "blobs" / digest
-    if not path.is_file() or path.is_symlink():
+    if path.is_symlink():
         return False
-    body = path.read_bytes()
-    return bool(body.strip() and sha256(body).hexdigest() == digest and body in stdout)
+    if path.is_file():
+        body = path.read_bytes()
+        return bool(body.strip() and sha256(body).hexdigest() == digest and body in stdout)
+    # Inspect snapshots expose only hashes and sizes, not file contents. Match
+    # the complete version inside bounded tool output even for multi-file reads.
+    if isinstance(size, int) and 0 < size < len(stdout):
+        for start in range(len(stdout) - size + 1):
+            body = stdout[start:start + size]
+            if sha256(body).hexdigest() == digest:
+                return bool(body.strip())
+    return False
 
 
 def _trace(folder, agents, histories, events):
@@ -84,7 +93,7 @@ def _trace(folder, agents, histories, events):
         if not match:
             continue
         i, call = match
-        if not _returned(folder, digest, call):
+        if not _returned(folder, digest, call, write.get("bytes")):
             continue
         if not any(t.get("response_model") and t.get("finish_reason") != "content_filter"
                    for t in history[i + 1:]):

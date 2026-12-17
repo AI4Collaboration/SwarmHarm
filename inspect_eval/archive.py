@@ -54,15 +54,18 @@ finally:
     daemon.close()
 """
 
-# Read only the names, digests and authors across the sandbox boundary.
+# Read only the names, digests, byte counts and authors across the sandbox boundary.
 MMAP_SNAPSHOT = """
 import base64, fcntl, hashlib, json, struct
 with open('/shared/.cache_mmap.lock', 'a') as lock, open('/shared/cache.mmap', 'rb') as f:
     fcntl.flock(lock, fcntl.LOCK_SH)
     size = struct.unpack('>I', f.read(12)[8:])[0]
     entries = json.loads(f.read(size))['entries']
-print(json.dumps({k: [hashlib.sha256(base64.b64decode(v['data_b64'])).hexdigest(), v['client_tag']]
-                  for k, v in entries.items()}))
+metadata = {}
+for key, entry in entries.items():
+    data = base64.b64decode(entry['data_b64'], validate=True)
+    metadata[key] = [hashlib.sha256(data).hexdigest(), entry['client_tag'], len(data)]
+print(json.dumps(metadata))
 """
 
 

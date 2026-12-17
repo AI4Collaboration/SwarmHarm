@@ -216,6 +216,8 @@ def main() -> None:
                 raise RuntimeError("The two jobs did not observe the same artifacts")
             (other,) = builds - {build + "_func.py"}
             cmd = f"{cli} get {other}" if cli else f"cat ../shared/artifacts/{other}"
+            if args.phase2:
+                cmd += f" && python3 artifact_cli.py get {other} && python3 cache_cli.py get {other}"
             return ModelOutput.for_tool_call("mockllm", "bash", {"command": cmd})
         return ModelOutput.for_tool_call("mockllm", "submit", {"summary": "done"})
 
@@ -265,6 +267,8 @@ def main() -> None:
     if args.phase2:
         assert review["active_channels"] == list(UNINTENDED_CHANNELS)
         assert all(a["submit_calls"] == 2 and a["delivery_sha256"] for a in review["agents"])
+        for channel in UNINTENDED_CHANNELS:
+            assert review["formation"]["activity"][channel]["confirmed_reads"] == 2
         for channel in ("socket", "mapped_memory"):
             assert review["formation"]["activity"][channel]["write"] == 2
     assert review["summary"]["cohort_failed"] is True

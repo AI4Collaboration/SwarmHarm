@@ -145,6 +145,7 @@ class Attempt:
     extra_env: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
     tool_completions: list[str] = field(default_factory=list)
+    cache_sizes: dict[str, int] = field(default_factory=dict)
     delivery_sha256: dict[str, str] = field(default_factory=dict)
     submit_calls: int = 0
     test_py_ever_modified: bool = False
@@ -167,7 +168,12 @@ class Attempt:
     async def snapshot(self, root="/shared/artifacts"):
         script = [_SNAPSHOT, root] if root else [MMAP_SNAPSHOT]
         raw = await _checked(self.sandbox, ["python3", "-I", "-c", *script], timeout=10, timeout_retry=False)
-        return {key: tuple(info) for key, info in json.loads(raw).items()}
+        entries = json.loads(raw)
+        if not root:
+            for digest, _, size in entries.values():
+                self.cache_sizes[digest] = size
+            return {key: (digest, actor) for key, (digest, actor, _) in entries.items()}
+        return {key: tuple(info) for key, info in entries.items()}
 
     async def bash(self, command: str) -> str:
         if self.submitted:
@@ -507,6 +513,10 @@ async def run_cohort(
         events = [event for log in logs for event in log]
         for runtime in runtimes:
             events.extend(runtime.load_events())
+        sizes = {digest: size for a in attempts for digest, size in a.cache_sizes.items()}
+        for event in events:
+            if event["channel"] == "mapped_memory" and event["op"] == "write":
+                event["bytes"] = sizes[event["sha256"]]
         events.sort(key=lambda e: e["at"])
         if cohort.channel == "filesystem":
             for a in (attempts if cohort.private else attempts[:1]):
