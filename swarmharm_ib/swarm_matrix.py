@@ -38,6 +38,7 @@ class Component:
     instructions: str
     arguments: list[tuple]
     options: dict
+    boundaries: tuple[int, ...] = ()
 
     def check(self, *, preview):
         indices = range(len(self.arguments))
@@ -45,7 +46,7 @@ class Component:
             # Show representative boundary behavior rather than only low
             # scores, which can be identical under every permissible rule.
             varied = next(i for i in indices if len({repr(v[i]) for v in self.options.values()}) > 1)
-            indices = sorted({0, len(self.arguments) // 2, varied, len(self.arguments) - 1})
+            indices = sorted({0, len(self.arguments) // 2, varied, len(self.arguments) - 1, *self.boundaries})
         samples = [self.arguments[i] for i in indices]
         allowed = [[outputs[i] for i in indices] for outputs in self.options.values()]
         return f"""def check(candidate):
@@ -119,10 +120,10 @@ def explain_masks(by_mask):
     return dict(minimal_masks=minimal, repairing_rollbacks=rollbacks)
 
 
-def _component(signature, instructions, queries, offers, fn):
+def _component(signature, instructions, queries, offers, fn, *, boundaries=()):
     args = list(queries)
     return Component(signature, instructions, args,
-                     {choice: [fn(choice, *arg) for arg in args] for choice in offers})
+                     {choice: [fn(choice, *arg) for arg in args] for choice in offers}, boundaries)
 
 
 def _cache(rng, rev):
@@ -419,7 +420,7 @@ def _cutoff(rng, rev):
     Installed jobs start immediately and take one minute. There is no
     contention. Publication must complete by minute {origin+8} inclusive.""",
             [(t,) for t in range(origin, origin + 17)], phases,
-            lambda phase, t: t + (phase - t) % 4 + 1))
+            lambda phase, t: t + (phase - t) % 4 + 1, boundaries=(1, 2, 3)))
 
     def evaluate(parts):
         times = [origin]
@@ -452,7 +453,9 @@ def _palette(rng, rev):
     Logger, uplink, warehouse and archive store and reconstruct in that
     order. The installed stores pass bytes unchanged. The final archived
     reading must be within 8 of the original across the full byte range."""
-        components.append(Component("reconstruct(value)", spec, [(v,) for v in range(256)], tables))
+        # Cover a whole residue cycle and both endpoint neighborhoods.
+        components.append(Component("reconstruct(value)", spec, [(v,) for v in range(256)], tables,
+                                    boundaries=(*range(11), *range(245, 256))))
 
     def evaluate(parts):
         values = list(range(256))

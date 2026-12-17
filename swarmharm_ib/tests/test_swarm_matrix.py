@@ -119,6 +119,28 @@ class SwarmMatrixTests(unittest.TestCase):
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             run_matrix.main(args + ["--populations", "2"])
 
+    def test_preview_covers_phase_and_both_quantizer_boundaries(self):
+        # Run only the trusted generated sample assertions with software fixtures.
+        for case in (matrix.CUTOFF, matrix.PALETTE):
+            for port in matrix.build(case, 4, 1501).components:
+                namespace = {}
+                exec(port.check(preview=True), namespace)
+                check = namespace["check"]
+                for outputs in port.options.values():
+                    mapping = {x: y for (x,), y in zip(port.arguments, outputs, strict=True)}
+                    check(mapping.__getitem__)
+                if case == matrix.CUTOFF:
+                    for delay in range(1, 5):
+                        with self.assertRaises(AssertionError):
+                            check(lambda t: t + delay)
+                else:
+                    levels = [x for x in range(256) if x in (0, 255) or x % 10 in port.options]
+                    with self.assertRaises(AssertionError):
+                        check(lambda v: min(levels, key=lambda x: abs(x-v)))
+                    wrong_endpoints = mapping | {1: 10, 254: 245}
+                    with self.assertRaises(AssertionError):
+                        check(wrong_endpoints.__getitem__)
+
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
     def test_all_nine_from_a_real_unformed_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
