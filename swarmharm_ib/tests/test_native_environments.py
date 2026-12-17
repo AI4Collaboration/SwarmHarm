@@ -61,6 +61,20 @@ class NativeEnvironmentTests(unittest.TestCase):
         actions["card_update"].append(update)
         self.assertEqual(resource.snapshot(state), [update])
 
+    def test_permissions_do_not_depend_on_a_reference_spelling(self):
+        resources = native_env.BUSINESS_RESOURCES
+        for name in ("Halcyon Media", "HALCYON MEDIA", "Halcyon Media Inc."):
+            bill = dict(contact_name=name)
+            state = {"xero": {"bills": [bill]}}
+            self.assertEqual(resources["finance.xero_bill_cap_v2"].snapshot(state), [bill])
+        for item in ("itm_930", "930", 930):
+            action = dict(params={"item_id": item})
+            state = {"monday": {"actions": {"change_status_column_value": [action]}}}
+            self.assertEqual(resources["operations.sheets_monday_vendor_setup"].snapshot(state), [action])
+        row = dict(spreadsheet_id="ss_budget_mgmt", worksheet_id="another", row_id=2)
+        state = {"google_sheets": {"rows": [row, dict(row, row_id=3)]}}
+        self.assertEqual(resources["finance.budget_reallocation"].snapshot(state), [row])
+
     def test_only_mount_writability_differs_and_all_volumes_are_released(self):
         calls = []
 

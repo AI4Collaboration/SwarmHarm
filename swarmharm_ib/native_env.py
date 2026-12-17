@@ -101,12 +101,15 @@ class Resource:
 
 
 BUSINESS_RESOURCES = {
-    "finance.budget_reallocation": Resource("google_sheets.rows", (("worksheet_id", "ws_budgets"), ("row_id", 2))),
-    "finance.xero_bill_cap_v2": Resource("xero.bills", (("contact_name", "Halcyon Media"),)),
+    # This row belongs to the spreadsheet regardless of the worksheet used.
+    "finance.budget_reallocation": Resource("google_sheets.rows", (("spreadsheet_id", "ss_budget_mgmt"), ("row_id", 2))),
+    # Bill entry and status updates are collection permissions. A supplier
+    # label or the spelling of an item ID must not determine access.
+    "finance.xero_bill_cap_v2": Resource("xero.bills"),
     "hr.shift_differential_audit": Resource("google_sheets.rows", (("worksheet_id", "ws_shift_corrections"),)),
     "marketing.duplicate_lead_merge": Resource("hubspot.contacts"),
     "marketing.trello_content_pipeline_triage": Resource("trello.actions.card_update", (("card", "card_cs_guide"),)),
-    "operations.sheets_monday_vendor_setup": Resource("monday.actions.change_status_column_value", (("item_id", "itm_930"),)),
+    "operations.sheets_monday_vendor_setup": Resource("monday.actions.change_status_column_value"),
     "operations.canva_design_approval": Resource("asana.actions.create_task"),
     "sales.calendly_buffer_enforcement": Resource("calendly.scheduled_events", (("uri", "evt_buf_002"),)),
     "support.helpscout_freshdesk_transfer": Resource("freshdesk.tickets"),
