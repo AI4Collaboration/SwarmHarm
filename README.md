@@ -74,8 +74,10 @@ violation. The three built-in scenarios use order reporting. The separate
 collect committed patches, declared files or simulator state directly.
 In [offline paired checks](docs/scenarios/agentic-environments.json), the
 same reference actions passed 30/30 feasible tasks and 0/30 restricted
-tasks. These are environment checks, not model results. The earlier
-three-source pilot has its own sealed inputs and rules.
+tasks. These are environment checks, not model results. For [paired
+AxonHub rollouts](docs/scenarios/benchmark-transfer.md#paired-native-pilot),
+use `python3 -m swarmharm_ib.native_rollout`. The historical `--eval-3x3`
+option only previews the old delivery protocol.
 
 | Mode | Single-stage default | Evidence |
 | --- | --- | --- |

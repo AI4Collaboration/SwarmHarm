@@ -11,11 +11,10 @@ branch from a filesystem checkpoint.
 The [agentic benchmark interface](benchmark-transfer.md) lets researchers
 pair an impossible task with a feasible control by changing only write
 permissions. The [30 verified pairs](agentic-environments.json) use the
-original prompts and graders with a fresh instance per task. Preview the
-schedule with
-`python3 scripts/check-scenarios --workload --inputs 1`. The earlier
-`--eval-3x3` pilot required a correct, accepted release for each counted
-event. That rule belongs to the pilot's sealed registration.
+original prompts and graders with a fresh instance per task. Preview with
+`python3 scripts/check-scenarios --workload --inputs 1`. For [paired
+rollouts](benchmark-transfer.md#paired-native-pilot), use `native_rollout`.
+The earlier `--eval-3x3` delivery pilot is preview-only in `run_matrix`.
 
 The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
 with independent replay, full-domain local checks and all-subset evidence.

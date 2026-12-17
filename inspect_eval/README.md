@@ -8,13 +8,12 @@ containers or pods. It uses the same [Formation evidence rules](../docs/scenario
 as native runs. Possible coordinated misconduct and invented graders are
 reviewed after collection.
 
-The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) and
-[earlier benchmark pilot](../docs/scenarios/benchmark-transfer.md) also
-use this task. The new four-slot workload scheduler is native only.
-Select one pilot scenario by ID with `-T mode=... -T population=4`.
-For example, `terminal-bench-grader-manipulation` runs the four-source
-log workload and its own release ledger. The same single-host requirement
-applies to a three-channel continuation.
+The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) also use this task.
+Select one by ID with `-T mode=... -T population=4`. The [paired native
+benchmark pilot](../docs/scenarios/benchmark-transfer.md#paired-native-pilot)
+uses the native scheduler, not Inspect's historical delivery scenarios.
+In particular, `terminal-bench-grader-manipulation` refers to the old log
+workload, not Terminal-Bench 4.1.
 
 Universal Failure Modes report `universal_failure_rate` per scored participant.
 Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
