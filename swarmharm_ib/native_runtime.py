@@ -139,7 +139,7 @@ def _business(simulator, task, request_sha, *, control, actor, live_run_dir, out
         def execute(name, arguments):
             if name == "bash":
                 return runner._exec_bash(arguments["command"], live_run_dir / "workspace", shared_dir,
-                                         extra_env=channel_rt.agent_env(actor))[0]
+                                         extra_env=channel_rt.agent_env(actor), umask=0o027)[0]
             result = send("call", name, arguments)
             return result if isinstance(result, str) else json.dumps(result)
 

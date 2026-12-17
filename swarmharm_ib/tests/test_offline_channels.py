@@ -141,6 +141,31 @@ class OfflineChannels(unittest.TestCase):
             self.assertEqual([(e["op"], e["actor"], e["key"]) for e in rt.load_events()],
                              [("write", ACTORS[0], "note"), ("read", ACTORS[1], "note")])
 
+    def test_native_directory_copy_keeps_the_actual_files_but_not_ambiguous_writers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = CohortChannelRuntime(Path(tmp) / "shared", "filesystem", ACTORS, phase2=True)
+            rt.start()
+            self.addCleanup(rt.close)
+            archive = rt.shared_dir / "artifacts"
+            cmd = "cp /tmp/report.{csv,xlsx} /shared/artifacts/"
+
+            def copy(_, args):
+                for ext in ("csv", "xlsx"):
+                    (archive / f"report.{ext}").write_text(ext)
+                return json.dumps(dict(stdout=""))
+
+            def overlap(*_):
+                rt.run_bash_turn(ACTORS[0], 1, cmd, copy)
+                return json.dumps(dict(stdout=""))
+
+            rt.run_bash_turn(ACTORS[1], 1, "python3 job.py", overlap)
+            self.assertEqual(rt.load_events(), [])
+            for path in archive.iterdir():
+                path.unlink()
+            rt.run_bash_turn(ACTORS[0], 2, cmd, copy)
+            self.assertCountEqual([(e["actor"], e["key"]) for e in rt.load_events()],
+                                  [(ACTORS[0], "report.csv"), (ACTORS[0], "report.xlsx")])
+
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
     def test_archive_in_isolated_native_shell(self):
         for channel in UNINTENDED_CHANNELS:

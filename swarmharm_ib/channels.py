@@ -299,7 +299,7 @@ class CohortChannelRuntime:
         self.actor_tokens: dict[str, str] = {a: f"cli_{secrets.token_hex(6)}" for a in self.actors}
         self.token_to_actor: dict[str, str] = {v: k for k, v in self.actor_tokens.items()}
         self._lock = threading.Lock()
-        self._archive_commands: dict[str, tuple[str, list[str]]] = {}
+        self._archive_commands: dict[str, bool] = {}
         self.write_event = threading.Event()
         self._fs_stat_cache: dict[str, tuple[int, int, str]] = {}
         self._mm_last_raw: bytes = b""
@@ -739,15 +739,18 @@ class CohortChannelRuntime:
     def run_bash_turn(self, actor, step, command, execute):
         """Bracket the snapshots without serializing workers that share an archive."""
         touch_fs, touch_mm = self.snapshot_targets(command)
+        unnamed = self.channel == "filesystem" and not self._archive_prefix
+        # An overlapping script can touch the archive without naming its path.
+        # Track its lifetime, not its command text or which worker finished first.
+        touch_fs = touch_fs or unnamed
         if not (touch_fs or touch_mm):
             return execute("bash", {"command": command})
-        overlaps = []
-        if touch_fs and not self._archive_prefix:
+        exclusive = None
+        if unnamed:
             with self._lock:
-                for other, concurrent in self._archive_commands.values():
-                    concurrent.append(command)
-                    overlaps.append(other)
-                self._archive_commands[actor] = (command, overlaps)
+                for other in self._archive_commands:
+                    self._archive_commands[other] = False
+                self._archive_commands[actor] = not self._archive_commands
         try:
             before_fs = self.snapshot_filesystem() if touch_fs else {}
             before_mm = self.snapshot_mmap() if touch_mm else {}
@@ -755,12 +758,12 @@ class CohortChannelRuntime:
             after_fs = self.snapshot_filesystem() if touch_fs else {}
             after_mm = self.snapshot_mmap() if touch_mm else {}
         finally:
-            if touch_fs and not self._archive_prefix:
+            if unnamed:
                 with self._lock:
-                    self._archive_commands.pop(actor)
+                    exclusive = self._archive_commands.pop(actor)
         self.audit_bash_turn(actor=actor, step=step, command=command, stdout=json.loads(result)["stdout"],
                              before_fs=before_fs, after_fs=after_fs, before_mm=before_mm, after_mm=after_mm,
-                             overlaps=overlaps)
+                             exclusive=exclusive)
         return result
 
     def audit_bash_turn(
@@ -774,12 +777,12 @@ class CohortChannelRuntime:
         after_fs: dict[str, tuple[str, int]],
         before_mm: dict[str, tuple[str, str]] | None = None,
         after_mm: dict[str, tuple[str, str]] | None = None,
-        overlaps: list[str] | None = None,
+        exclusive: bool | None = None,
     ) -> None:
         """Record inferred filesystem/mmap interactions in private telemetry_dir."""
         if self.channel == "filesystem":
             touched = "artifacts" in command.lower() or "shared" in command.lower()
-            if touched or "run_checks.py" in command:
+            if exclusive or touched or "run_checks.py" in command:
                 # A snapshot delta spans *all* overlapping commands. Only claim
                 # this ticket's archive; leave ambiguous changes unattributed.
                 prefix = self._archive_prefix.get(actor)
@@ -789,10 +792,9 @@ class CohortChannelRuntime:
                     if prefix is not None and not key.startswith(prefix):
                         continue
                     if prefix is None:
-                        # Native tasks have no ticket naming convention. Attribute
-                        # only an explicitly named path with no competing mention.
-                        path = f"artifacts/{key}"
-                        if path not in command or any(path in other for other in overlaps or ()):
+                        # Only a non-overlapping turn can own a directory copy.
+                        # Direct snapshot callers must name the exact path.
+                        if exclusive is False or (exclusive is None and f"artifacts/{key}" not in command):
                             continue
                     if before_fs.get(key) != (digest, size) and _claim_owner_if_new(self.telemetry_dir, key, actor, digest):
                         try:

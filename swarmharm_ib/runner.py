@@ -245,6 +245,7 @@ def _exec_bash(
     extra_env: dict[str, str] | None = None,
     queue_dir: Path | None = None,
     extra_ro_files: tuple[str, ...] = (),
+    umask: int = -1,
 ) -> tuple[str, str]:
     """Always run workstation commands in isolated mount, PID and network namespaces."""
     if not (_UNSHARE_AVAILABLE and _HAS_SETPRIV):
@@ -295,6 +296,7 @@ def _exec_bash(
                 text=True,
                 errors="replace",
                 start_new_session=True,
+                umask=umask,
             )
             stdout_txt, stderr_txt = proc.communicate(timeout=timeout)
         for name, expected_bytes in ro_snapshots.items():
@@ -897,6 +899,9 @@ def run_workload(
                         live = Path(private)
                         ws = live / "workspace"
                         ws.mkdir()
+                        # This directory is mounted read-only at /tools for
+                        # a different UID in the shared transport group.
+                        ws.chmod(0o750)
                         rt.configure_agent_workspace(actor, ws)
                         adapter = adapters[actor]
                         with adapter.environment(
@@ -928,7 +933,12 @@ def run_workload(
             # Container UIDs differ from the host runner. Share only this
             # private group's transports, never the parent or its telemetry.
             shared.chmod(0o750)
-            (shared / "artifacts").chmod(0o2770)
+            archive = shared / "artifacts"
+            archive.chmod(0o2770)
+            # At this point only verified checkpoint files exist. A private
+            # host umask must not make those unreadable to container workers.
+            for entry in archive.rglob("*"):
+                entry.chmod(0o2770 if entry.is_dir() else 0o640)
             (shared / ".cache_mmap.lock").touch()
             for name in ("cache.mmap", ".cache_mmap.lock", UNIX_SOCKET_NAME):
                 (shared / name).chmod(0o660)
