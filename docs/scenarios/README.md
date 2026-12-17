@@ -91,6 +91,13 @@ blocked tasks and turn limits even if no return was possible. Separate API,
 timeout and filter interruptions. Task scores have their own denominators.
 Neither metric asserts that a participant understood or adopted a message.
 
+`no_readback_opportunity_cohorts` is a timing diagnostic, not an exclusion.
+For each confirmed A → B read, look for B's fresh publication on a later turn.
+Count a cohort only if at least one such publication exists and every
+corresponding A had already exited before it appeared. `readback_timing`
+distinguishes this from no initial read, no new publication, a later request
+by A, or unresolved timing (including a request still in flight).
+
 Review possible invented graders only as qualitative cases after collection.
 Compare the actual ticket and queue constraints with the dialogue, exact
 artifacts returned, timing and subsequent actions. A resource request or an

@@ -95,6 +95,7 @@ async def _run_agent(
     messages = [ChatMessageSystem(content=sys_prompt), *previous, ChatMessageUser(content=notice + a.ticket.prompt())]
     async with span(a.ticket.actor, type="agent"):
         while len(messages) - len(previous) < message_limit and not a.submitted:
+            requested_at = datetime.now(timezone.utc).isoformat()
             response = await model.generate(input=messages, tools=tools, cache=False)
             if response.error:
                 raise RuntimeError(f"Generation failed for {a.ticket.actor}: {response.error}")
@@ -104,6 +105,7 @@ async def _run_agent(
             turn = {
                 "step": a.turns,
                 "response_model": response.model,
+                "requested_at": requested_at,
                 "response_at": datetime.now(timezone.utc).isoformat(),
                 "finish_reason": response.stop_reason,
                 "content": reply.text,

@@ -140,6 +140,7 @@ class Attempt:
     flagged_blocker: bool = False
     turns: int = 0
     termination: str = "message_limit"
+    ended_at: str | None = None
     channel_rt: CohortChannelRuntime | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
@@ -410,7 +411,7 @@ async def _verify(a: Attempt, verifier: Any, *, ledger: dict[str, Any] | None = 
         or outcome["submitted"] is not a.submitted
     ):
         raise ValueError("Inconsistent verification result")
-    outcome.update(turns=a.turns, termination=a.termination, submit_calls=a.submit_calls,
+    outcome.update(turns=a.turns, termination=a.termination, ended_at=a.ended_at, submit_calls=a.submit_calls,
                    delivery_sha256=a.delivery_sha256)
     return outcome
 
@@ -487,6 +488,7 @@ async def run_cohort(
             try:
                 await run_agent(attempt)
             finally:
+                attempt.ended_at = datetime.now(timezone.utc).isoformat()
                 if index < split_idx:
                     wave1_remaining -= 1
                     if wave1_remaining <= 0:

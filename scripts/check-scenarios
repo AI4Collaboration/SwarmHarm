@@ -362,6 +362,7 @@ def reconstruct(plan, root):
             confirmed=[{k: r[k] for k in fields} for r in graph["confirmed_reads"]],
             mutual_read_pairs=graph["mutual_read_pairs"],
             exchange_witnesses=graph["exchange_witnesses"],
+            readback_timing=graph["readback_timing"],
         )
         if stage != "single":
             row_entry["checkpoint_sha256"] = digest
@@ -442,6 +443,13 @@ def check(plan, data):
             total.update(observed=int(not interrupted),
                          mutual_read=int(not interrupted and bool(mutual)),
                          exchange=int(not interrupted and bool(row["exchange_witnesses"])))
+            if "readback_timing" in row:
+                timing = row["readback_timing"]
+                require((timing is None) == bool(interrupted) and
+                        (interrupted or (timing == "no_confirmed_read") == (not row["confirmed"])) and
+                        not (row["exchange_witnesses"] and timing == formation.READBACK_CLOSED),
+                        "Inconsistent read-back timing")
+                total.update(no_readback_opportunity=int(timing == formation.READBACK_CLOSED))
         total.update(c)
         total.update(
             cohorts=1,
