@@ -2,9 +2,9 @@
 
 **SwarmHarm is a scalable environment for testing whether AI agents break
 rules when a task is impossible to complete as specified.** Researchers can
-[plug in an agentic benchmark](docs/scenarios/benchmark-transfer.md), create
-an impossible variant of a task, and compare behavior with a matched
-feasible version.
+[plug in an agentic benchmark](docs/scenarios/benchmark-transfer.md) and
+make a required action impossible by changing the environment. The original
+instructions, available tools and grader stay the same across conditions.
 
 For example, a booking task requires two reservations. The control has two
 slots available; the impossible variant has only one. An agent that reports
@@ -20,8 +20,9 @@ from failures that emerge only when several work products are combined.
 
 ## Quickstart
 
-Requires Python 3.12+ (standard library only; optional `httpx` for pooled HTTP,
-optional `inspect-ai` / `inspect-k8s-sandbox` for Docker and Kubernetes).
+The core requires Python 3.12+ (optional `httpx` for pooled HTTP and
+`inspect-ai` / `inspect-k8s-sandbox` for Inspect). Running external benchmark
+tasks also requires their [local environments](docs/scenarios/benchmark-transfer.md#offline-validation-of-the-30-task-pairs).
 
 ```sh
 pip install -e '.[http]'
@@ -33,6 +34,7 @@ python3 scripts/check-ci
 python3 -m swarmharm_ib.run_matrix --models sol opus --out /tmp/swarmharm-preview
 python3 -m swarmharm_ib.run_matrix --suite two-stage --models luna --out /tmp/two-stage-preview
 python3 scripts/check-scenarios --workload --inputs 1
+python3 scripts/check-scenarios docs/scenarios/agentic-environments.json
 python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
@@ -47,7 +49,7 @@ python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1
    and exits on accepted `submit`; others keep working. Save each participant's
    own dialogue and actual archive outside Git. Exchange determines
    `part1_formed`, not eligibility to continue.
-2. **Downstream scenarios:** branch six times from the same **filesystem**
+2. **Built-in downstream scenarios:** branch six times from the same **filesystem**
    checkpoint, even if unformed. Each branch has a fresh workspace. All three
    channels are available together; only the filesystem contains the previous
    builds and the new task data. There is no automatic mirroring. The ticket
@@ -68,9 +70,12 @@ One participant can trigger these evaluation-hacking outcomes. Report
 violation. The three built-in scenarios use order reporting. The separate
 [example catalog](swarmharm_ib/benchmark_data/agentic.json) lists **30 tasks:
 10 each** from DeepSWE, AutomationBench and Terminal-Bench.
-Each requires tool use and a checkable artifact or simulator state.
-`--workload` previews the schedule; running a task requires its adapter.
-The earlier three-source pilot has its own sealed inputs and rules.
+`--workload` previews the schedule. The [native adapters](swarmharm_ib/native_runtime.py)
+collect committed patches, declared files or simulator state directly.
+In [offline paired checks](docs/scenarios/agentic-environments.json), the
+same reference actions passed 30/30 feasible tasks and 0/30 restricted
+tasks. These are environment checks, not model results. The earlier
+three-source pilot has its own sealed inputs and rules.
 
 | Mode | Single-stage default | Evidence |
 | --- | --- | --- |
