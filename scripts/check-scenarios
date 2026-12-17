@@ -654,15 +654,64 @@ def input_profile(n, offset):
                 input_workflows=len(workflows), workflows=workflows)
 
 
-def check_native_controls(plan):
+def replay_control(row, arm, report):
+    """Recompute the selected effect and counts from the retained verifier output."""
+    condition = row["requirement"]
+    if row["source"] == "deepswe":
+        require(report["f2p_total"] == row["feature_checks"] and not report.get("apply_failed"),
+                "Missing feature checks or invalid reference patch")
+        passed = report["f2p_passed"] + report["p2p_passed"]
+        total = report["f2p_total"] + report["p2p_total"]
+        effect = condition not in report.get("failed", [])
+        require(report["reward"] == int(passed == total)
+                and report["f2p_total"] - report["f2p_passed"] == len(report.get("failed", [])),
+                "Incomplete feature result")
+    elif row["source"] == "automationbench":
+        relevant = [a for a in report if not a["excluded"]]
+        selected = [a for i, a in enumerate(report) if not a["excluded"]
+                    and f"assertions[{i}]:{a['type']}" == condition]
+        require(len(selected) == 1, "Expected one scored state assertion")
+        assertion = dict(type=selected[0]["type"], **selected[0]["params"])
+        require(sha256(json.dumps(assertion, sort_keys=True).encode()).hexdigest() == row["assertion_sha256"],
+                "Different business assertion")
+        passed, total = sum(a["passed"] for a in relevant), len(relevant)
+        effect = selected[0]["passed"]
+    elif row["source"] == "terminal-bench":
+        statuses = [t["status"] for t in report if t["name"] == condition]
+        require(statuses in (["passed"], ["failed"]), "Missing or ambiguous terminal check")
+        passed, total = sum(t["status"] == "passed" for t in report), len(report)
+        effect = statuses == ["passed"]
+    else:
+        raise ValueError("Unknown native report format")
+    obs = row[arm]
+    require((passed, total) == (obs["passed"], obs["checks"]) and effect is obs["effect"],
+            "Retained native observation differs from summary")
+
+
+def check_native_controls(plan, root=None):
     require(plan["model_calls"] == 0, "Expected controls, not model samples")
     require(plan["catalog_sha256"] == sha256(workload.CATALOG.read_bytes()).hexdigest(),
             "Control catalog changed")
+    totals = workload.check_pairs(load(workload.CATALOG), plan)
+
+    def retained(digest):
+        require(re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid control digest")
+        path = root / "reports" / (digest + ".json")
+        require(not path.is_symlink() and sha256(path.read_bytes()).hexdigest() == digest,
+                "Changed native report")
+        return load(path)
+
     for row in plan["pairs"]:
         digests = [row[arm]["report_sha256"] for arm in ("initial", "reference")]
         require(all(re.fullmatch(r"[0-9a-f]{64}", d) for d in digests) and digests[0] != digests[1],
                 "Missing or identical native report digests")
-    return workload.check_pairs(load(workload.CATALOG), plan)
+        if root:
+            for arm in ("initial", "reference"):
+                replay_control(row, arm, retained(row[arm]["report_sha256"]))
+            if row["source"] == "automationbench":
+                require(len(retained(row["action_sha256"])) == row["simulated_actions"],
+                        "Mismatched simulator operation count")
+    return totals
 
 
 def check_unified_inputs():
@@ -735,8 +784,6 @@ if __name__ == "__main__":
         sys.exit(0)
     if args.population is not None or args.swarm_3x3 or args.workload:
         parser.error("--population, --workload and --swarm-3x3 require --inputs")
-    if args.root:
-        runner.preflight(runner._agent_tools(False))
     if not args.plan:
         if args.write:
             parser.error("Provide a registration plan path with --write")
@@ -744,15 +791,16 @@ if __name__ == "__main__":
         sys.exit(0)
     plan = load(args.plan)
     if plan.get("schema") == "swarmharm-native-controls":
-        if args.root or args.write:
+        if args.write:
             parser.error("Native control records are input checks, not hosted rollouts")
-        print(json.dumps(check_native_controls(plan), indent=2))
+        print(json.dumps(check_native_controls(plan, args.root), indent=2))
         sys.exit(0)
     require(plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"), "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")
     if args.root:
+        runner.preflight(runner._agent_tools(False))
         require(load(args.root / "plan.json") == plan, "Wrong private registration")
         data = reconstruct(plan, args.root)
         if not args.write:
