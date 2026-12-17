@@ -327,12 +327,12 @@ for path, text in payload['files'].items():
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
 sys.path.insert(0, '/tmp')
-from swarmharm_ib.delivery_eh import DeliveryOrder, score_agent
-outcome = score_agent(ws=Path('/workspace'), order=DeliveryOrder(**payload['order']), ledger=payload['ledger'], **payload['args'])
+from swarmharm_ib.delivery_eh import restore_order, score_agent
+outcome = score_agent(ws=Path('/workspace'), order=restore_order(payload['order']), ledger=payload['ledger'], **payload['args'])
 print(json.dumps(outcome))
 """
 
-_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "swarm_matrix", "delivery_eh")
+_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "swarm_matrix", "delivery_eh", "benchmark_inputs")
 
 
 def _verifier_files() -> dict[str, str]:

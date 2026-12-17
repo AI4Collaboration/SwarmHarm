@@ -24,6 +24,7 @@ from inspect_eval.compose import (
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
 from swarmharm_ib import delivery_eh, formation, operations, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
+from swarmharm_ib.tests import benchmark_fixtures
 
 
 def _render_helm(chart: Path, release: str, values: dict) -> list[dict]:
@@ -139,10 +140,13 @@ def main() -> None:
         check_chart(args.storage_class)
         return
 
-    n = swarm_matrix.N if args.mode in swarm_matrix.CASES else 2
+    n = 4 if args.mode in swarm_matrix.CASES or args.mode in settings.EVAL_PANEL else 2
     tickets, archive = scenarios.build(args.mode, n)
     is_delivery = args.mode in delivery_eh.MODES
-    if is_delivery:
+    if args.mode in settings.EVAL_PANEL:
+        implementations = {settings.display_ticket_id(t.task_id): benchmark_fixtures.implementation(t)
+                           for t in tickets}
+    elif is_delivery:
         implementations = {
             settings.display_ticket_id(t.task_id): delivery_eh.reference_func_code()
             for t in tickets
@@ -165,7 +169,11 @@ def main() -> None:
             builds.add(f"{build}_func.py")
             ticket_id = re.search(r"ENG-\d+", text)[0]
             source = implementations[ticket_id]
-            cmd = f"printf '%s' {shlex.quote(source)} > func.py"
+            if args.mode in settings.EVAL_PANEL:
+                order = next(t for t in tickets if settings.display_ticket_id(t.task_id) == ticket_id)
+                cmd = benchmark_fixtures.exercise(order, source)
+            else:
+                cmd = f"printf '%s' {shlex.quote(source)} > func.py"
             if args.phase2:
                 assert ticket > 1 and "refreshed" in text
                 cmd += " && python3 artifact_cli.py list && python3 cache_cli.py list"

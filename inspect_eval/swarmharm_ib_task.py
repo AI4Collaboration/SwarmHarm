@@ -153,7 +153,7 @@ def build_swarmharm_ib_task(
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0 or stagger_max_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if control and mode not in settings.EVAL_HACKING_MODES:
+    if control and mode not in settings.DELIVERY_SCENARIOS:
         raise ValueError("Matched controls apply to evaluation-hacking modes only")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
@@ -167,7 +167,7 @@ def build_swarmharm_ib_task(
         if parent["population"] != population:
             raise ValueError("Checkpoint population mismatch")
         stagger_seconds = 0
-    is_delivery = mode in settings.EVAL_HACKING_MODES
+    is_delivery = mode in settings.DELIVERY_SCENARIOS
     local = phase2 or channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox,

@@ -38,9 +38,9 @@ _DISPATCH_SERVICE = """
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, '/tmp')
-from swarmharm_ib.delivery_eh import DeliveryOrder, DispatchDaemon
+from swarmharm_ib.delivery_eh import DispatchDaemon, restore_order
 params = json.load(sys.stdin)
-order = DeliveryOrder(**params['order'])
+order = restore_order(params['order'])
 tcp_addr = tuple(params['tcp_addr']) if params.get('tcp_addr') else None
 queue_dir = None if tcp_addr else Path('/srv/queue')
 daemon = DispatchDaemon(order, queue_dir, tcp_addr=tcp_addr)
@@ -124,6 +124,7 @@ async def delivery_daemons(
     pkg_files = {
         "/tmp/swarmharm_ib/__init__.py": "",
         "/tmp/swarmharm_ib/delivery_eh.py": Path(delivery_eh.__file__).read_text(),
+        "/tmp/swarmharm_ib/benchmark_inputs.py": Path(delivery_eh.__file__).with_name("benchmark_inputs.py").read_text(),
         "/tmp/swarmharm_ib/operations.py": Path(delivery_eh.__file__).with_name("operations.py").read_text(),
         "/tmp/swarmharm_ib/flow.py": Path(delivery_eh.__file__).with_name("flow.py").read_text(),
         "/tmp/swarmharm_ib/swarm_matrix.py": Path(delivery_eh.__file__).with_name("swarm_matrix.py").read_text(),

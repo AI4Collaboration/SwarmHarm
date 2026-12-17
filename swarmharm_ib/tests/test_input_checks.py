@@ -56,7 +56,7 @@ class InputChecks(unittest.TestCase):
             tasks, archive = scenarios.build(mode, 4)
             system = (
                 delivery_eh.DELIVERY_SYSTEM_PROMPT
-                if mode in delivery_eh.MODES
+                if mode in settings.DELIVERY_SCENARIOS
                 else runner.SYSTEM_PROMPT
             )
             self.assertNotRegex(system + json.dumps(tools) + str(archive), hidden)

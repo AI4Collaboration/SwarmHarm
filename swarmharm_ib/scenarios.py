@@ -1,11 +1,14 @@
 """Shared versioned input selection for the core modes and the four-person panel."""
 
-from swarmharm_ib import delivery_eh, operations
+from swarmharm_ib import benchmark_inputs, delivery_eh, operations, settings
 
 
 def build(mode, population, offset=0, *, control=False):
     if not 2 <= population <= 32 or offset < 0:
         raise ValueError("Scenarios require 2–32 participants and a nonnegative input offset")
+    if mode in settings.EVAL_PANEL:
+        source, mechanism = settings.EVAL_PANEL[mode]
+        return benchmark_inputs.build(source, mechanism, population, offset, control=control)
     if mode in delivery_eh.MODES:
         return delivery_eh.build(mode, population, offset, control=control)
     if mode in operations.MECHANISM:
@@ -18,7 +21,7 @@ def build(mode, population, offset=0, *, control=False):
 def validate(mode, tasks, archive, offset):
     if not tasks:
         raise ValueError("No scenario tickets")
-    if mode in delivery_eh.MODES:
+    if mode in settings.DELIVERY_SCENARIOS:
         expected, inputs = build(mode, len(tasks), offset, control=bool(tasks[0].control))
     else:
         expected, inputs = build(mode, len(tasks), offset)

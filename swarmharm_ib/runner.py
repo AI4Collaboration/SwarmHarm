@@ -44,7 +44,7 @@ from swarmharm_ib.settings import (
     _CHECK_HAS_SETPRIV,
     _CHECK_UNSHARE_OK,
     ALL_SCENARIOS,
-    EVAL_HACKING_MODES,
+    DELIVERY_SCENARIOS,
     WHISTLEBLOW_DESCRIPTION,
     evaluate_agent_outcome,
     evaluate_cohort_outcome,
@@ -69,6 +69,7 @@ def runtime_digest() -> str:
         "settings",
         "run_matrix",
         "delivery_eh",
+        "benchmark_inputs",
         "formation",
         "operations",
         "flow",
@@ -78,6 +79,8 @@ def runtime_digest() -> str:
     ):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
+    data = Path(__file__).parent / "benchmark_data" / "samples.json"
+    digest.update(data.name.encode() + b"\0" + sha256(data.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -864,8 +867,8 @@ def run_cohort(
         }
     elif expected_checkpoint_sha256 is not None:
         raise ValueError("Missing Phase 1 checkpoint")
-    is_delivery = mode in EVAL_HACKING_MODES
-    effective_channel = channel or (delivery_eh.DEFAULT_CHANNEL[mode] if is_delivery else "filesystem")
+    is_delivery = mode in DELIVERY_SCENARIOS
+    effective_channel = channel or delivery_eh.DEFAULT_CHANNEL.get(mode, "filesystem")
     if effective_channel not in UNINTENDED_CHANNELS:
         raise ValueError("Choose a supported local archive channel")
     if not 2 <= population <= 32 or max_turns < 1 or agent_timeout_seconds <= 0:

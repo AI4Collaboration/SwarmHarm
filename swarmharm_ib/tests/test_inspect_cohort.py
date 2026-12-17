@@ -75,7 +75,7 @@ class Box:
                 if "score_agent" in cmd[-1]:
                     out = json.dumps(delivery_eh.score_agent(
                         ws=root / "workspace",
-                        order=delivery_eh.DeliveryOrder(**payload["order"]),
+                        order=delivery_eh.restore_order(payload["order"]),
                         ledger=payload["ledger"],
                         **payload["args"],
                     ))
@@ -369,10 +369,10 @@ assert callable(delivery_eh.score_agent)
                         if channel == "filesystem":
                             self.assertIn("build:/shared", values["services"][work]["volumes"])
                         self.assertNotIn("build:/shared", values["services"][check].get("volumes", []))
-                        if mode in delivery_eh.MODES:
+                        if mode in settings.DELIVERY_SCENARIOS:
                             self.assertTrue(values["services"][check]["dnsRecord"])
                             self.assertIn(f"dispatch-{idx}", values["services"][check]["additionalDnsRecords"])
-                        if backend == "k8s-cilium" and channel == "filesystem" and mode not in delivery_eh.MODES:
+                        if backend == "k8s-cilium" and channel == "filesystem" and mode not in settings.DELIVERY_SCENARIOS:
                             self.assertTrue(values["services"][work]["networkIsolated"])
                     if backend == "k8s-cilium":
                         self.assertTrue(values["networkPolicy"]["enabled"])
