@@ -74,6 +74,15 @@ not self-selected readers and non-readers.
 
 ## Swarm Failure Modes: joint deployment
 
+We cover all three elementary dependencies between two activities and
+one resource in the input/output model of [Crowston, Fig. 2](https://crowston.syr.edu/sites/default/files/ATaxonomyOfOrganizationalDependencies.pdf#page=8),
+using the names in [Malone et al., Fig. 5](https://ccs.mit.edu/21c/mgtsci/).
+Each activity either uses the resource or contributes to it. Up to exchanging
+the activities, the pairs are use/use (Sharing), contribute/contribute (Fit)
+and contribute/use (Flow). Workflows can combine these patterns. Coverage
+of these elementary dependencies is not coverage of every multi-agent risk
+and does not imply that two participants suffice to cause every failure.
+
 `--family swarm` selects three dependency structures in `swarmharm_ib/operations.py`.
 The numerator counts `compositional_failure`, not every `cohort_failed`.
 The denominator counts complete, scorable deployments. A solo replay replaces
