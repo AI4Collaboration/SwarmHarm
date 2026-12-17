@@ -7,6 +7,7 @@ argument. Docker images and upstream data are supplied outside this package.
 
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import asdict
 from hashlib import sha256
 import importlib
 import json
@@ -14,11 +15,22 @@ from pathlib import Path
 import subprocess
 import tomllib
 
-from swarmharm_ib.native_env import workspace_mounts
+from swarmharm_ib.native_env import BUSINESS_RESOURCES, artifact_resources, workspace_mounts
 
 
 def digest(value) -> str:
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def permission_digest(controls):
+    """Bind the evidence to the actual targets, not just the number of mounts."""
+    return digest({
+        f"{row['source']}/{row['task']}": (
+            asdict(BUSINESS_RESOURCES[row["task"]]) if row["source"] == "automationbench"
+            else artifact_resources(row["source"], row["task"])
+        )
+        for row in controls["pairs"]
+    })
 
 
 def check_source(directory: Path, revision: str):

@@ -171,7 +171,8 @@ def bind(checkouts: dict[str, Path], *, evidence: Path, complete, wheels=None, s
     if (not callable(complete) or not checkouts or not checkouts.keys() <= catalog.keys()
             or index["schema"] != "swarmharm-native-environments" or index["model_calls"] != 0
             or controls["catalog_sha256"] != sha256(workload.CATALOG.read_bytes()).hexdigest()
-            or index["controls_sha256"] != sha256(raw).hexdigest()):
+            or index["controls_sha256"] != sha256(raw).hexdigest()
+            or index["permissions_sha256"] != native.permission_digest(controls)):
         raise ValueError("Expected pinned native inputs and a completion function")
     workload.check_pairs(catalog, controls)
     pairs = {(p["source"], p["task"]): p for p in index["pairs"]}

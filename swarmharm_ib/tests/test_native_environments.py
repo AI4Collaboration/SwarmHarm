@@ -164,6 +164,9 @@ class NativeEnvironmentTests(unittest.TestCase):
         catalog = json.loads(workload.CATALOG.read_bytes())
         self.assertEqual(set(catalog["automationbench"]["tasks"]), set(native_env.BUSINESS_RESOURCES))
         self.assertEqual(set(catalog["terminal-bench"]["tasks"]), set(native_env.TERMINAL_RESOURCES))
+        with patch.dict(native_env.TERMINAL_RESOURCES, {"coq-block-bound": ("other.v",)}):
+            with self.assertRaisesRegex(ValueError, "pinned"):
+                check(plan)
         for field, value in (("request", "0" * 64), ("actions", "0" * 64), ("native_passed", True),
                              ("write_status", ["ok"]), ("scratch", "EROFS"), ("denied", 0), ("changed", 0)):
             changed = deepcopy(plan)

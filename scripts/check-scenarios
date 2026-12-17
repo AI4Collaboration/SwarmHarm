@@ -762,6 +762,7 @@ def environment_index(root, controls):
     paths = sorted(root.glob("*/*/pair.json"))
     return dict(schema="swarmharm-native-environments", model_calls=0,
                 controls_sha256=sha256(controls.read_bytes()).hexdigest(),
+                permissions_sha256=native_tasks.permission_digest(load(controls)),
                 unscored_probes=len(list(root.glob("*/*/error.json"))),
                 pairs=sorted(map(load, paths), key=lambda p: (p["source"], p["task"])))
 
@@ -771,12 +772,15 @@ def check_native_environments(plan, root=None):
     inputs = load(controls)
     counts = check_native_controls(inputs)
     require(plan["model_calls"] == 0 and plan["controls_sha256"] == sha256(controls.read_bytes()).hexdigest()
+            and plan["permissions_sha256"] == native_tasks.permission_digest(inputs)
             and type(plan["unscored_probes"]) is int and plan["unscored_probes"] >= 0,
             "Expected offline pairs for the pinned native controls")
     if root:
         require(environment_index(root, controls) == plan, "Retained environment pairs differ from index")
-        folders = {(p["source"], p["task"]): path.parent for path in root.glob("*/*/pair.json")
-                   for p in [load(path)]}
+        folders = {}
+        for path in root.glob("*/*/pair.json"):
+            record = load(path)
+            folders[record["source"], record["task"]] = path.parent
     remaining = {(r["source"], r["task"]): r for r in inputs["pairs"]}
     for pair in plan["pairs"]:
         key = pair["source"], pair["task"]
