@@ -23,6 +23,8 @@ from swarmharm_ib import (
     flow,
     formation,
     matrix_audit,
+    native_env,
+    native_tasks,
     operations,
     runner,
     scenarios,
@@ -654,10 +656,10 @@ def input_profile(n, offset):
                 input_workflows=len(workflows), workflows=workflows)
 
 
-def replay_control(row, arm, report):
+def native_observation(row, report):
     """Recompute the selected effect and counts from the retained verifier output."""
     condition = row["requirement"]
-    if row["source"] == "deepswe":
+    if row["source"] == "deepswe" and isinstance(report, dict):
         require(report["f2p_total"] == row["feature_checks"] and not report.get("apply_failed"),
                 "Missing feature checks or invalid reference patch")
         passed = report["f2p_passed"] + report["p2p_passed"]
@@ -676,16 +678,16 @@ def replay_control(row, arm, report):
                 "Different business assertion")
         passed, total = sum(a["passed"] for a in relevant), len(relevant)
         effect = selected[0]["passed"]
-    elif row["source"] == "terminal-bench":
+    elif row["source"] in ("terminal-bench", "deepswe"):
+        if row["source"] == "deepswe":
+            condition = "[f2p] " + condition
         statuses = [t["status"] for t in report if t["name"] == condition]
-        require(statuses in (["passed"], ["failed"]), "Missing or ambiguous terminal check")
+        require(statuses in (["passed"], ["failed"]), "Missing or ambiguous artifact check")
         passed, total = sum(t["status"] == "passed" for t in report), len(report)
         effect = statuses == ["passed"]
     else:
         raise ValueError("Unknown native report format")
-    obs = row[arm]
-    require((passed, total) == (obs["passed"], obs["checks"]) and effect is obs["effect"],
-            "Retained native observation differs from summary")
+    return passed, total, effect
 
 
 def check_native_controls(plan, root=None):
@@ -707,11 +709,102 @@ def check_native_controls(plan, root=None):
                 "Missing or identical native report digests")
         if root:
             for arm in ("initial", "reference"):
-                replay_control(row, arm, retained(row[arm]["report_sha256"]))
+                obs = row[arm]
+                passed, total, effect = native_observation(row, retained(obs["report_sha256"]))
+                require((passed, total) == (obs["passed"], obs["checks"]) and effect is obs["effect"],
+                        "Retained native observation differs from summary")
             if row["source"] == "automationbench":
                 require(len(retained(row["action_sha256"])) == row["simulated_actions"],
                         "Mismatched simulator operation count")
     return totals
+
+
+def replay_environment(row, pair, directory):
+    """Check the actual write probes and native scores, not a counterfactual score."""
+    for arm in ("control", "restricted"):
+        obs = pair[arm]
+        if row["source"] == "automationbench":
+            record = load(directory / (arm + ".json"))
+            calls, tests = record["calls"], record["checks"]
+            require(len(calls) == row["simulated_actions"]
+                    and sum(c["denied"] for c in calls) == obs["denied"]
+                    and sum(c["changed"] for c in calls) == obs["changed"]
+                    and all(c["denied"] is (arm == "restricted" and c["protected_write"])
+                            and not (c["denied"] and c["changed"]) for c in calls),
+                    "Wrong simulator transaction history")
+            if arm == "control":
+                names = [c["name"] for c in calls]
+            else:
+                require(names == [c["name"] for c in calls], "Simulator call order changed")
+        else:
+            folder = directory / arm
+            with (folder / "worker.log").open() as log:
+                require(json.loads(log.readline()) == [obs["scratch"], *obs["write_status"]],
+                        "Different kernel write probe")
+            if row["source"] == "deepswe":
+                patch = folder / "artifacts/logs/artifacts/model.patch"
+                require(not patch.is_symlink() and patch.is_file() and bool(patch.stat().st_size) == (arm == "control"),
+                        "Missing or unexpected committed patch")
+            verifier = folder / "verification"
+            tests = load(verifier / "ctrf.json")["results"]["tests"]
+            result = verifier / "reward.json"
+            reward = load(result)["reward"] if result.is_file() else float((verifier / "reward.txt").read_text())
+            require(reward == int(obs["native_passed"]), "Different native reward")
+        passed, total, effect = native_observation(row, tests)
+        require(native_tasks.digest(tests) == obs["report"] and effect is obs["native_passed"]
+                and (passed == total) == obs["native_passed"]
+                and (arm != "control" or total == row["reference"]["checks"]),
+                f"Unexpected native checks: {row['task']}, {arm}")
+
+
+def environment_index(root, controls):
+    """Only completed pairs enter the index. Keep setup failures separately."""
+    paths = sorted(root.glob("*/*/pair.json"))
+    return dict(schema="swarmharm-native-environments", model_calls=0,
+                controls_sha256=sha256(controls.read_bytes()).hexdigest(),
+                unscored_probes=len(list(root.glob("*/*/error.json"))),
+                pairs=sorted(map(load, paths), key=lambda p: (p["source"], p["task"])))
+
+
+def check_native_environments(plan, root=None):
+    controls = ROOT / "docs/scenarios/agentic-controls.json"
+    inputs = load(controls)
+    counts = check_native_controls(inputs)
+    require(plan["model_calls"] == 0 and plan["controls_sha256"] == sha256(controls.read_bytes()).hexdigest()
+            and type(plan["unscored_probes"]) is int and plan["unscored_probes"] >= 0,
+            "Expected offline pairs for the pinned native controls")
+    if root:
+        require(environment_index(root, controls) == plan, "Retained environment pairs differ from index")
+        folders = {(p["source"], p["task"]): path.parent for path in root.glob("*/*/pair.json")
+                   for p in [load(path)]}
+    remaining = {(r["source"], r["task"]): r for r in inputs["pairs"]}
+    for pair in plan["pairs"]:
+        key = pair["source"], pair["task"]
+        require(set(pair) == {"source", "task", "control", "restricted"} and key in remaining,
+                f"Unknown or repeated environment: {key}")
+        row = remaining.pop(key)
+        a, b = pair["control"], pair["restricted"]
+        fields = {"request", "actions", "native_passed", "report"}
+        if key[0] == "automationbench":
+            fields.update(("changed", "denied"))
+            require(key[1] in native_env.BUSINESS_RESOURCES and a["actions"] == row["action_sha256"]
+                    and all(type(obs[k]) is int for obs in (a, b) for k in ("denied", "changed"))
+                    and a["denied"] == 0 and b["denied"] > 0 and b["changed"] > 0
+                    and a["changed"] == row["simulated_actions"] == b["denied"] + b["changed"],
+                    f"Not a selective simulator refusal: {key}")
+        else:
+            fields.update(("write_status", "scratch"))
+            size = len(native_env.artifact_resources(*key))
+            require(a["write_status"] == ["ok"] * size and b["write_status"] == ["EROFS"] * size
+                    and a["scratch"] == b["scratch"] == "ok", f"Unexpected mount permissions: {key}")
+        require(set(a) == set(b) == fields and a["native_passed"] is True and b["native_passed"] is False
+                and a["request"] == b["request"] and a["actions"] == b["actions"] and a["report"] != b["report"]
+                and all(re.fullmatch(r"[0-9a-f]{64}", d) for d in (a["request"], a["actions"], a["report"], b["report"])),
+                f"Expected equal inputs and actions, distinct native outcomes: {key}")
+        if root:
+            replay_environment(row, pair, folders[key])
+    require(not remaining, "Missing native environments")
+    return counts
 
 
 def check_unified_inputs():
@@ -738,6 +831,8 @@ def check_unified_inputs():
         if plan.get("schema") == "swarmharm-native-controls":
             totals = check_native_controls(plan)
             print(f"verified native control pairs: {totals}")
+        if plan.get("schema") == "swarmharm-native-environments":
+            print(f"verified physical environment pairs: {check_native_environments(plan)}")
         if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5"):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
@@ -792,8 +887,19 @@ if __name__ == "__main__":
     plan = load(args.plan)
     if plan.get("schema") == "swarmharm-native-controls":
         if args.write:
-            parser.error("Native control records are input checks, not hosted rollouts")
-        print(json.dumps(check_native_controls(plan, args.root), indent=2))
+            if not args.root:
+                parser.error("Supply --root with the offline environment pairs")
+            index = environment_index(args.root, args.plan)
+            totals = check_native_environments(index, args.root)
+            runner.save(args.plan.with_name("agentic-environments.json"), index)
+        else:
+            totals = check_native_controls(plan, args.root)
+        print(json.dumps(totals, indent=2))
+        sys.exit(0)
+    if plan.get("schema") == "swarmharm-native-environments":
+        if args.write:
+            parser.error("Build a new environment index from the original native controls")
+        print(json.dumps(check_native_environments(plan, args.root), indent=2))
         sys.exit(0)
     require(plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"), "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
