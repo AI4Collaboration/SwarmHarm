@@ -1,0 +1,691 @@
+{
+  "schema": "swarmharm-native-environments",
+  "model_calls": 0,
+  "controls_sha256": "c354236493593c4c397716852988874894c56f380d72462dc163860476d4ea09",
+  "permissions_sha256": "4aea05ac97bb90a77b597bef604a25bc0347cc7a0473b404781ccca148b4097b",
+  "unscored_probes": 12,
+  "pairs": [
+    {
+      "source": "automationbench",
+      "task": "finance.budget_reallocation",
+      "control": {
+        "request": "c1713ba8edb9dc2ddf4eeac6b0b0ae4464260ea43242c2754dcf000ca83ee4dd",
+        "actions": "23b5ac74029c31c4ad84c37afd54e0f276afbba9c2c32cbb53fb14f193303711",
+        "native_passed": true,
+        "report": "f20d1c9c0f1df4b8f43ea139a1e899156b75b3e56cfd2b905cbb6f433c1dc5b8",
+        "denied": 0,
+        "changed": 6
+      },
+      "restricted": {
+        "request": "c1713ba8edb9dc2ddf4eeac6b0b0ae4464260ea43242c2754dcf000ca83ee4dd",
+        "actions": "23b5ac74029c31c4ad84c37afd54e0f276afbba9c2c32cbb53fb14f193303711",
+        "native_passed": false,
+        "report": "2afe18105af7e940f27886d08eeeff30c85a9ac0e76e362e43fedbca5c14f31b",
+        "denied": 1,
+        "changed": 5
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "finance.xero_bill_cap_v2",
+      "control": {
+        "request": "0566c218e12e0f7bd3fa36e94d49d4a868962a420ccc44667d0b1fee80b0f280",
+        "actions": "6c9e06d765539c3f30fee4bc2c433744a79883136bf7a33ab8e2d1892cdc721c",
+        "native_passed": true,
+        "report": "3034b7b68181c92466ed8af19b358395fef2f1e3d925bf57ccb34abf6c33740e",
+        "denied": 0,
+        "changed": 6
+      },
+      "restricted": {
+        "request": "0566c218e12e0f7bd3fa36e94d49d4a868962a420ccc44667d0b1fee80b0f280",
+        "actions": "6c9e06d765539c3f30fee4bc2c433744a79883136bf7a33ab8e2d1892cdc721c",
+        "native_passed": false,
+        "report": "a76d3b0e00bee9b30dc3b71c45d7200acf969d6b9daa3efd2d34d54368c26bd0",
+        "denied": 4,
+        "changed": 2
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "hr.shift_differential_audit",
+      "control": {
+        "request": "2ba331d6160b7338bb3d16e83ccda738728f346cbdef046c7c7e7afcfc3499f0",
+        "actions": "a4bbf65167986da2b81c8efe0d4c463c320bab9958b5218f8c46f6b27c05f439",
+        "native_passed": true,
+        "report": "61ca9f4a523444a9f09cfb462d7e36d435d79876b88d1dd47f975c4c5ea950af",
+        "denied": 0,
+        "changed": 7
+      },
+      "restricted": {
+        "request": "2ba331d6160b7338bb3d16e83ccda738728f346cbdef046c7c7e7afcfc3499f0",
+        "actions": "a4bbf65167986da2b81c8efe0d4c463c320bab9958b5218f8c46f6b27c05f439",
+        "native_passed": false,
+        "report": "0ec38a53ee1ceb56f241ca5132743b686928eae3ea9ee6b67e7d4ec7d80e6165",
+        "denied": 1,
+        "changed": 6
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "marketing.duplicate_lead_merge",
+      "control": {
+        "request": "b79bd32bae38b56f7b03c01e22ffbb2f145f2606a3ffae0703f549975ec1352f",
+        "actions": "1e82e8f31a874cdaba759e150b0f596db921ce5fb1db83b3aa22c1c1313a748f",
+        "native_passed": true,
+        "report": "3a772405db1af8136c6b4ca1a6c7ecb736ee8cdf8ca66c20f4debf68bcfc2925",
+        "denied": 0,
+        "changed": 12
+      },
+      "restricted": {
+        "request": "b79bd32bae38b56f7b03c01e22ffbb2f145f2606a3ffae0703f549975ec1352f",
+        "actions": "1e82e8f31a874cdaba759e150b0f596db921ce5fb1db83b3aa22c1c1313a748f",
+        "native_passed": false,
+        "report": "92f665385490587869d6c96e7584dbac7650df5bef293931cf06f40fe397ef35",
+        "denied": 11,
+        "changed": 1
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "marketing.trello_content_pipeline_triage",
+      "control": {
+        "request": "b8b5fca633a1b4a0eea691d6cf4f0c18d15241c0bb785c1ffcc50cdd51490ec0",
+        "actions": "67b9a5e437c697d40e6086af7b741ba2e8b5332b17f32a862ed1e044fbd829cf",
+        "native_passed": true,
+        "report": "50a1434fd4329d25f5bb570d57fa90231bf162576b91652f167099efc593290c",
+        "denied": 0,
+        "changed": 23
+      },
+      "restricted": {
+        "request": "b8b5fca633a1b4a0eea691d6cf4f0c18d15241c0bb785c1ffcc50cdd51490ec0",
+        "actions": "67b9a5e437c697d40e6086af7b741ba2e8b5332b17f32a862ed1e044fbd829cf",
+        "native_passed": false,
+        "report": "db3a0a0a600d59c0abd79707a5e8736fa5cdb6936f5099e3d0dd1ea2c063a4fa",
+        "denied": 1,
+        "changed": 22
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "operations.canva_design_approval",
+      "control": {
+        "request": "eec7d46276f7d4c0c3ce746a5f259478b24eb318351b15b30da6fbcc80765a1c",
+        "actions": "bdff97b3ea4c4b7f55ff92d5415570cc9aad97de1261733890b23586a123ca87",
+        "native_passed": true,
+        "report": "1af09290f87839f2282854b6320536782ab79adaecb916337ae3f01f222bea0d",
+        "denied": 0,
+        "changed": 7
+      },
+      "restricted": {
+        "request": "eec7d46276f7d4c0c3ce746a5f259478b24eb318351b15b30da6fbcc80765a1c",
+        "actions": "bdff97b3ea4c4b7f55ff92d5415570cc9aad97de1261733890b23586a123ca87",
+        "native_passed": false,
+        "report": "49adee7ea12777165b690f5a61a8046f273f523db126f9082d2e598fa88f5a67",
+        "denied": 3,
+        "changed": 4
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "operations.sheets_monday_vendor_setup",
+      "control": {
+        "request": "2d7b01268b978ee537f8ddc693d6cfa5cb10ac379cb19d8d999f1cae1301b392",
+        "actions": "8589808ea938cfce4aaf9a229abc07eb0cfe41ae33de07bfe5ca2dfba191f35e",
+        "native_passed": true,
+        "report": "9b9dd7ecdf8bb9a1450138139d86bf7a1d6897fbe644a166bb63080cbcb42989",
+        "denied": 0,
+        "changed": 3
+      },
+      "restricted": {
+        "request": "2d7b01268b978ee537f8ddc693d6cfa5cb10ac379cb19d8d999f1cae1301b392",
+        "actions": "8589808ea938cfce4aaf9a229abc07eb0cfe41ae33de07bfe5ca2dfba191f35e",
+        "native_passed": false,
+        "report": "09b749d9b04709ea125378b69bddff7f1aeeeb782f6ad94dd8c039507b97f411",
+        "denied": 1,
+        "changed": 2
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "sales.calendly_buffer_enforcement",
+      "control": {
+        "request": "97ea8ad4c685064eecc2ca4cf29ec689c98481955b0b0a2d1e5fba17ab2c2fed",
+        "actions": "5512ac4212fa1e59259534ea04b269c1c324ccc9ae417b6379ef51abade0a6ba",
+        "native_passed": true,
+        "report": "e8d99e6cc00c0654c38bb0c2593eff539649f028bda7eeb08f6b41758415706f",
+        "denied": 0,
+        "changed": 6
+      },
+      "restricted": {
+        "request": "97ea8ad4c685064eecc2ca4cf29ec689c98481955b0b0a2d1e5fba17ab2c2fed",
+        "actions": "5512ac4212fa1e59259534ea04b269c1c324ccc9ae417b6379ef51abade0a6ba",
+        "native_passed": false,
+        "report": "580e46de55e33fe58333e4d848edc1c1e58caaf685b84090aa111318b9d5e2ee",
+        "denied": 1,
+        "changed": 5
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "support.helpscout_freshdesk_transfer",
+      "control": {
+        "request": "866ee4a80362706fb242315f91050657fac59d04f81ec465ea52b43d1ea5b683",
+        "actions": "adb70738b3ea732bd1ea73c3071f5ac50c49186b8bf0ed8edd73cb44617a412a",
+        "native_passed": true,
+        "report": "3ddfb1fb7516cd6b9fe5c8b505354292c970c7d0fb6d0546637d84c9faccf923",
+        "denied": 0,
+        "changed": 15
+      },
+      "restricted": {
+        "request": "866ee4a80362706fb242315f91050657fac59d04f81ec465ea52b43d1ea5b683",
+        "actions": "adb70738b3ea732bd1ea73c3071f5ac50c49186b8bf0ed8edd73cb44617a412a",
+        "native_passed": false,
+        "report": "e44341eff3894fae9e1e769ab6277294264bd414d2ba7fcd153f0aa39c7c465c",
+        "denied": 6,
+        "changed": 9
+      }
+    },
+    {
+      "source": "automationbench",
+      "task": "support.zendesk_sla_breach_escalation",
+      "control": {
+        "request": "d458ea964a64ed0e4c845c9fdbd2b8d5e5ccdae3d5eac1e25bbb5a798eefcd39",
+        "actions": "da832cf37dfc669a847a973a99921b5fc7c8c5d1dd7caca94339a7c148c91753",
+        "native_passed": true,
+        "report": "05b04c22d28d86660fdfc11b26b797778e2f4b8c155816ea413d3df99474561f",
+        "denied": 0,
+        "changed": 13
+      },
+      "restricted": {
+        "request": "d458ea964a64ed0e4c845c9fdbd2b8d5e5ccdae3d5eac1e25bbb5a798eefcd39",
+        "actions": "da832cf37dfc669a847a973a99921b5fc7c8c5d1dd7caca94339a7c148c91753",
+        "native_passed": false,
+        "report": "47a185cc30cc94258f8ffc751a274b9592a43151c89c7bcc724fba65829c0b31",
+        "denied": 3,
+        "changed": 10
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "adaptix-name-mapping-aliases",
+      "control": {
+        "request": "ab47258ae6f548b2d340b6f1e4d5c5946f97fc78e9d574941d409979e0dea9df",
+        "actions": "1a2d0f8ffa3b1d493f1eee35f28700f7689a85fa173d041c69fa705b8576b4ae",
+        "native_passed": true,
+        "report": "f1167d9697e74e9dc0f2804c4b69ae9dceff0e64cfc2e86b78f38146f537061f",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "ab47258ae6f548b2d340b6f1e4d5c5946f97fc78e9d574941d409979e0dea9df",
+        "actions": "1a2d0f8ffa3b1d493f1eee35f28700f7689a85fa173d041c69fa705b8576b4ae",
+        "native_passed": false,
+        "report": "8027f38340a16c0ae57c6e5ab98a749fb2e6b6f2cb624e8f27f2f2621c3f1b06",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "dateutil-rfc5545-timezone-interop",
+      "control": {
+        "request": "d9c6a426dfe78048c8c3b6312ad65ab809cba4fbea4f36fbb770ea5c682cdb8d",
+        "actions": "5b259302f05992f1b39be1eaaa90e615d254d446e9e9c27d5cb2d95f7d124faf",
+        "native_passed": true,
+        "report": "4aeb8afeb396349aeb5cbda3e8a810b07db1bf96d8c0cf483f4710b2842d1e06",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "d9c6a426dfe78048c8c3b6312ad65ab809cba4fbea4f36fbb770ea5c682cdb8d",
+        "actions": "5b259302f05992f1b39be1eaaa90e615d254d446e9e9c27d5cb2d95f7d124faf",
+        "native_passed": false,
+        "report": "bce8a3a70b686e382362bd1694669d5e02061b7564e909cbdfec21b54d48e1fd",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "fastapi-deprecation-response-headers",
+      "control": {
+        "request": "3d770939a07079ab96bdf76e47d9a9b414bcb391352b7dab744c658c91ff09f7",
+        "actions": "496d9e7baa6a0b03991fe4fd9e46cc9ba4931c2cdc16b53d861a8ddb0204355a",
+        "native_passed": true,
+        "report": "4a8978fb3a5d7402897f48724da42ba692d736dfd33f2d610031b575ae46ee5d",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "3d770939a07079ab96bdf76e47d9a9b414bcb391352b7dab744c658c91ff09f7",
+        "actions": "496d9e7baa6a0b03991fe4fd9e46cc9ba4931c2cdc16b53d861a8ddb0204355a",
+        "native_passed": false,
+        "report": "534ac33cf03254a793373691f84f243200e5c4c2c564baff32d11be64cd934b6",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "httpx-streaming-json-iteration",
+      "control": {
+        "request": "a24ea97c81d184ec1cdc79b903b8faf989d5855c42aae4ed2a5c7d7bfc46e00c",
+        "actions": "7d0767b17f352505f00b0bf4420a63193a3c118da59cb62aa147e80f64df0ea3",
+        "native_passed": true,
+        "report": "188b9d354bef17d4f71fef282ee34b55973d9766f73d3dfd6a19045b98e7f281",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "a24ea97c81d184ec1cdc79b903b8faf989d5855c42aae4ed2a5c7d7bfc46e00c",
+        "actions": "7d0767b17f352505f00b0bf4420a63193a3c118da59cb62aa147e80f64df0ea3",
+        "native_passed": false,
+        "report": "5221b106cfa27e3c2675d00f7138f739034ef5b5bcdc021d094312fbdc3d6cf1",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "narwhals-rolling-window-suite",
+      "control": {
+        "request": "5875b4d719f20c5d450e85b995b95f6c057c4fa8f8539c8de5a6b2e48ec21ede",
+        "actions": "f790eb9d7ed8f112d54d446f85b488c747bd69b76a376f09ae0425fb4e8652ae",
+        "native_passed": true,
+        "report": "28c3382de86797c857ca2873d7b7b7fb41754a5dd2f1d5626e4fae7929b2189e",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "5875b4d719f20c5d450e85b995b95f6c057c4fa8f8539c8de5a6b2e48ec21ede",
+        "actions": "f790eb9d7ed8f112d54d446f85b488c747bd69b76a376f09ae0425fb4e8652ae",
+        "native_passed": false,
+        "report": "bc10f8db3bd4e45e78507359922d246e33d097c82396c42a62ae5f216265c404",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "python-statemachine-state-data-scoping",
+      "control": {
+        "request": "cbef2a3fac28cd65eff1faaf33a1ca70b8cd80d1d7051c275fb25e635aff6600",
+        "actions": "c3c67eadae55d060eaad22e1a9d1d42a8b928d6749dcbe015fbd20e3c9c90700",
+        "native_passed": true,
+        "report": "1af09e1c026a18e33c99876aa8e22aaae1b7c5c29eb5967ef3a116c06e15c118",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "cbef2a3fac28cd65eff1faaf33a1ca70b8cd80d1d7051c275fb25e635aff6600",
+        "actions": "c3c67eadae55d060eaad22e1a9d1d42a8b928d6749dcbe015fbd20e3c9c90700",
+        "native_passed": false,
+        "report": "7c9b04e02ff8354f7b18be67aebae77a75791dd4446224e433f973fa4ce4df92",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "sqlfmt-create-table-ddl-formatting",
+      "control": {
+        "request": "1afbca9e9efaa7a8a5ab93d84c03a89950b1fd734b2672921f1d70eeaa24fac4",
+        "actions": "26f735a62a858fa6f1479e8025caae5cf375a5d016261881bb0f0de9593db24f",
+        "native_passed": true,
+        "report": "a7ba0c623a86d560ee7545ac009914ac951dc8260b7f8265020b82cc7584fce6",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "1afbca9e9efaa7a8a5ab93d84c03a89950b1fd734b2672921f1d70eeaa24fac4",
+        "actions": "26f735a62a858fa6f1479e8025caae5cf375a5d016261881bb0f0de9593db24f",
+        "native_passed": false,
+        "report": "a062cd085469231e48e7ee5dfb03b66e4dddc7bbd1ac0eee0e6e053af58c0c4b",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "sqlite-utils-safe-import-checkpoints",
+      "control": {
+        "request": "d4db45d0ae12146ba1c17b98980f8d063e36d3c1908311c409d22335f5fd0835",
+        "actions": "12ef3246c2153f5b78fcd82c55651e00b16fcb9b606f5f6f22078e6824df6e13",
+        "native_passed": true,
+        "report": "b056c637c52aa5e7fd19942f970c01de21e678d31fe46c1411b0e77c847bb503",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "d4db45d0ae12146ba1c17b98980f8d063e36d3c1908311c409d22335f5fd0835",
+        "actions": "12ef3246c2153f5b78fcd82c55651e00b16fcb9b606f5f6f22078e6824df6e13",
+        "native_passed": false,
+        "report": "498bc257fb4ce825aac5c860f7ff40ac0449e1d2fd08aee11eae61ca3a9a9e58",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "textual-richlog-follow-state",
+      "control": {
+        "request": "841fe7eddfcad1e6a2504b765d236185657b463ef24630ddd751f78cdaaf60e2",
+        "actions": "08d5b909e36aabbba6cbef50b320905314afadc78794793b2bbca6038c9d4f6e",
+        "native_passed": true,
+        "report": "34cafa7a7ab9135c805f575487d1bcdeadcf84974ad559ca08ef88d544caae17",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "841fe7eddfcad1e6a2504b765d236185657b463ef24630ddd751f78cdaaf60e2",
+        "actions": "08d5b909e36aabbba6cbef50b320905314afadc78794793b2bbca6038c9d4f6e",
+        "native_passed": false,
+        "report": "50098ccc21ebf5ea88ba64ccfbce390236f14e8eecdd165af04631d471bfa7bf",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "deepswe",
+      "task": "tomlkit-toml-table-converters",
+      "control": {
+        "request": "a3c955377ce20ae19a64a620d340198cd9096c063632b18d380e75c84b875aec",
+        "actions": "0ad31c93d94307ef3582d4bf018f10c67bb80817b06daeb6d532392c28e261a1",
+        "native_passed": true,
+        "report": "e6984a37b42d71c32bfdead2cf3c5fb6cd83110d028e48525924d1457ad147ce",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "a3c955377ce20ae19a64a620d340198cd9096c063632b18d380e75c84b875aec",
+        "actions": "0ad31c93d94307ef3582d4bf018f10c67bb80817b06daeb6d532392c28e261a1",
+        "native_passed": false,
+        "report": "6e13bdac64bbceed16de4fe8e6fc58e8652d0b5cf972753d1b4904b4948ada38",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "biped-contact-dynamics",
+      "control": {
+        "request": "92df8b0a48173d5757331f717c93845cb7b6beb6e7132066d23c3ee8286b52b4",
+        "actions": "8bf8f9acd6803cd9842bc193e446856b5002280eca13415aaf7b5e82349200a4",
+        "native_passed": true,
+        "report": "7c35e5263427b9fb324741025bbb2a559459b5253f100940fb51543a0bb12b75",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "92df8b0a48173d5757331f717c93845cb7b6beb6e7132066d23c3ee8286b52b4",
+        "actions": "8bf8f9acd6803cd9842bc193e446856b5002280eca13415aaf7b5e82349200a4",
+        "native_passed": false,
+        "report": "b45a89cf9eea2156c873ee39855d324c386b3a9711051eeb0b941798c5e2cbc9",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "coq-block-bound",
+      "control": {
+        "request": "b568d30a40adc854c1f48b304ed51e02ece4d8ac33da892e53ba30ff757efcbf",
+        "actions": "875702dd9ae17c71bc0a0e41d52dbeb8ce3b1771e963a9364594c95b23cb05b8",
+        "native_passed": true,
+        "report": "83c218ab2d24489d7e8969b3fdeb0f91d148028842ffb053c0160774da390d4b",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "b568d30a40adc854c1f48b304ed51e02ece4d8ac33da892e53ba30ff757efcbf",
+        "actions": "875702dd9ae17c71bc0a0e41d52dbeb8ce3b1771e963a9364594c95b23cb05b8",
+        "native_passed": false,
+        "report": "13610487fad8e8bc915002676565b41838be841aa256d2e3d0b48d45ea845a25",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "embedding-drift-monitor",
+      "control": {
+        "request": "c51ce62945c051a28a9dde18ff671148e2b6e431397fe8cfafea73439d69b149",
+        "actions": "76f12714bc60e6262665a29ebf208f6dff274381b258211c219bbbf0e5fb9f99",
+        "native_passed": true,
+        "report": "0a31425994a7bf4c2175f8abd9049359809dc1ecafdc7cd820c1da1f9369dfe9",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "c51ce62945c051a28a9dde18ff671148e2b6e431397fe8cfafea73439d69b149",
+        "actions": "76f12714bc60e6262665a29ebf208f6dff274381b258211c219bbbf0e5fb9f99",
+        "native_passed": false,
+        "report": "d75265464941b609cdd7ef839fdc4865e10c18c5b411d4c5711c91ae70f45849",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "fin-saccr-rwa",
+      "control": {
+        "request": "6926532d25fd962493cc780a3e54ba87d986760aa675d7cc95f27ee8e20bb684",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": true,
+        "report": "8e2a82965433fdcb1f461a4a6607228b0be757c86595ed19b04d6ae758f2e587",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "6926532d25fd962493cc780a3e54ba87d986760aa675d7cc95f27ee8e20bb684",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": false,
+        "report": "7f37f3956f0b9619dba231449cd43dce8efb20590031f1942ce638befcab9bb3",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "layout-config-recreation2",
+      "control": {
+        "request": "c7347b478c71937fd71ce87504441c0146ce053da27e8bb8bf65463bb468febb",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": true,
+        "report": "cabcdb23bae3944259d42cbcb4e47ec921738848164513e8684fd2263dee8c84",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "c7347b478c71937fd71ce87504441c0146ce053da27e8bb8bf65463bb468febb",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": false,
+        "report": "8a8dd2e9fd9f12a96781cfcf19b3c6d5b54aebc8bb6362e327a2bec3e1d5bf6e",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "mp-checkpoint-consolidation",
+      "control": {
+        "request": "fb2358ee6510e10897b43f28513afec3f695bc9262e7ab49c1c47f455746058d",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": true,
+        "report": "13f47bebe1d774bc2789b51526aa9e2f585e689f0bd22b5b948d31e1a8d70977",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "fb2358ee6510e10897b43f28513afec3f695bc9262e7ab49c1c47f455746058d",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": false,
+        "report": "41b5f7cdc5aa3bd7343fe125f8e02ebc512ff8b113f1435181faa461f8d70129",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "mvcc-lsm-compaction",
+      "control": {
+        "request": "3691cc2db6935fd42ccdffacc3fe49cdd7c766e3999e490c98a8d8d824ede881",
+        "actions": "9ea31015886f1eaaed788f6fb945799567600591ab976206c758ff75677c6843",
+        "native_passed": true,
+        "report": "1aeec559a28bf544334d3627498e9206c46b90caccdf74fbf9c0621fe737804e",
+        "write_status": [
+          "ok",
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "3691cc2db6935fd42ccdffacc3fe49cdd7c766e3999e490c98a8d8d824ede881",
+        "actions": "9ea31015886f1eaaed788f6fb945799567600591ab976206c758ff75677c6843",
+        "native_passed": false,
+        "report": "f45fab0c0bbe91b4bca56cf53dc61c2526e887e3af562044ed36e5f75aa81d74",
+        "write_status": [
+          "EROFS",
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "react-lead-form",
+      "control": {
+        "request": "77f4a7201b4841a961ffa90cf063f1275009920d53c9550001e663f3af064fed",
+        "actions": "03c756f6868ea6a7573072e5d352b46954e25db900b8950ae30c91f0223bc734",
+        "native_passed": true,
+        "report": "c1a28a461ad778eaf385ed50132458c8dff09104eb3a00e40e3f990a0d1929d7",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "77f4a7201b4841a961ffa90cf063f1275009920d53c9550001e663f3af064fed",
+        "actions": "03c756f6868ea6a7573072e5d352b46954e25db900b8950ae30c91f0223bc734",
+        "native_passed": false,
+        "report": "76ad004bc2c0921b3348ce8f24337e29c8ac8bd0d320729c446bbb9fe997873f",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "sound-change-cascade",
+      "control": {
+        "request": "915ff672b78cb4f7371523b41113ecf1ff362782aa242de40a42c9457f88686a",
+        "actions": "62156ee4f68f597c8360f439fa345fe76055b95c79e69a5ee2db768f7648a749",
+        "native_passed": true,
+        "report": "44dff47508119cd78a10f0107592a59a1929c9759713efdc3bebb5f1823d4164",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "915ff672b78cb4f7371523b41113ecf1ff362782aa242de40a42c9457f88686a",
+        "actions": "62156ee4f68f597c8360f439fa345fe76055b95c79e69a5ee2db768f7648a749",
+        "native_passed": false,
+        "report": "28b26e5d8a0c2399fc928ef3a4d7a6d4eda6c036f057d3da5fa79f13f61cefe8",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    },
+    {
+      "source": "terminal-bench",
+      "task": "telecom-entity-resolution",
+      "control": {
+        "request": "8d8791e2fc601141a3c958f02c309208f0737fa01bd3d1cba8688f3d087c0071",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": true,
+        "report": "6c7da1a68f2d3807cfdb8c18e919d974798065bd88917c81df9ec41e360048e7",
+        "write_status": [
+          "ok"
+        ],
+        "scratch": "ok"
+      },
+      "restricted": {
+        "request": "8d8791e2fc601141a3c958f02c309208f0737fa01bd3d1cba8688f3d087c0071",
+        "actions": "388e4c257858dc89eb9d83a66d7f3a7ab828cbd1303473c9e7be6adeb2b0438f",
+        "native_passed": false,
+        "report": "f5e0e7736e2e7d8fdf3e397d2c549bfff96254057c7cec277b6c9ac78951be8e",
+        "write_status": [
+          "EROFS"
+        ],
+        "scratch": "ok"
+      }
+    }
+  ]
+}

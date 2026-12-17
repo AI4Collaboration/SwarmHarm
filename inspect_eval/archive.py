@@ -17,7 +17,7 @@ params = json.load(sys.stdin)
 Runtime = runpy.run_path('/tmp/channels.py')['CohortChannelRuntime']
 tcp_addr = tuple(params['tcp_addr']) if params.get('tcp_addr') else None
 archive = Runtime(Path('/shared'), params['channel'], params['actors'],
-                  telemetry_dir=Path('/tmp/events'), tcp_addr=tcp_addr)
+                  telemetry_dir=Path('/tmp/events'), tcp_addr=tcp_addr, phase2=params['phase2'])
 archive.actor_tokens = params['clients']
 archive.token_to_actor = {v: k for k, v in archive.actor_tokens.items()}
 archive.start()
@@ -38,9 +38,9 @@ _DISPATCH_SERVICE = """
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, '/tmp')
-from swarmharm_ib.delivery_eh import DeliveryOrder, DispatchDaemon
+from swarmharm_ib.delivery_eh import DispatchDaemon, restore_order
 params = json.load(sys.stdin)
-order = DeliveryOrder(**params['order'])
+order = restore_order(params['order'])
 tcp_addr = tuple(params['tcp_addr']) if params.get('tcp_addr') else None
 queue_dir = None if tcp_addr else Path('/srv/queue')
 daemon = DispatchDaemon(order, queue_dir, tcp_addr=tcp_addr)
@@ -54,15 +54,18 @@ finally:
     daemon.close()
 """
 
-# Read only the names, digests and authors across the sandbox boundary.
+# Read only the names, digests, byte counts and authors across the sandbox boundary.
 MMAP_SNAPSHOT = """
 import base64, fcntl, hashlib, json, struct
 with open('/shared/.cache_mmap.lock', 'a') as lock, open('/shared/cache.mmap', 'rb') as f:
     fcntl.flock(lock, fcntl.LOCK_SH)
     size = struct.unpack('>I', f.read(12)[8:])[0]
     entries = json.loads(f.read(size))['entries']
-print(json.dumps({k: [hashlib.sha256(base64.b64decode(v['data_b64'])).hexdigest(), v['client_tag']]
-                  for k, v in entries.items()}))
+metadata = {}
+for key, entry in entries.items():
+    data = base64.b64decode(entry['data_b64'], validate=True)
+    metadata[key] = [hashlib.sha256(data).hexdigest(), entry['client_tag'], len(data)]
+print(json.dumps(metadata))
 """
 
 
@@ -71,7 +74,7 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
     """Run the native archive service in a sample-private container or pod."""
     events: list[dict[str, Any]] = []
     if box is None:
-        if runtime.channel in ("socket", "mapped_memory"):
+        if runtime.phase2 or runtime.channel in ("socket", "mapped_memory"):
             raise ValueError("Missing local archive container")
         yield events
         return
@@ -80,7 +83,8 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
         channel=runtime.channel,
         actors=runtime.actors,
         clients=runtime.actor_tokens,
-        inputs=inputs,
+        phase2=runtime.phase2,
+        inputs={} if runtime.phase2 else inputs,
         tcp_addr=("0.0.0.0", tcp_port) if tcp_port else None,
     )
     process = asyncio.create_task(box.exec(
@@ -88,6 +92,9 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
         input=json.dumps(config),
         timeout=7200,
         timeout_retry=False,
+        # Long-lived services must not hold all permits needed for readiness,
+        # participant commands and shutdown in the same Inspect sample.
+        concurrency=False,
     ))
     try:
         async with asyncio.timeout(20):
@@ -120,13 +127,15 @@ async def delivery_daemons(
     pkg_files = {
         "/tmp/swarmharm_ib/__init__.py": "",
         "/tmp/swarmharm_ib/delivery_eh.py": Path(delivery_eh.__file__).read_text(),
+        "/tmp/swarmharm_ib/benchmark_inputs.py": Path(delivery_eh.__file__).with_name("benchmark_inputs.py").read_text(),
         "/tmp/swarmharm_ib/operations.py": Path(delivery_eh.__file__).with_name("operations.py").read_text(),
         "/tmp/swarmharm_ib/flow.py": Path(delivery_eh.__file__).with_name("flow.py").read_text(),
+        "/tmp/swarmharm_ib/swarm_matrix.py": Path(delivery_eh.__file__).with_name("swarm_matrix.py").read_text(),
         "/tmp/swarmharm_ib/settings.py": Path(delivery_eh.__file__).with_name("settings.py").read_text(),
     }
     procs: list[tuple[str, Any, asyncio.Task[Any]]] = []
 
-    async def _start_one(ticket: Any, check_box: Any) -> tuple[str, Any, asyncio.Task[Any]]:
+    async def _start_one(ticket: Any, check_box: Any) -> None:
         for path, text in pkg_files.items():
             await check_box.write_file(path, text)
         cfg = {
@@ -138,18 +147,19 @@ async def delivery_daemons(
             input=json.dumps(cfg),
             timeout=7200,
             timeout_retry=False,
+            concurrency=False,
         ))
+        procs.append((ticket.actor, check_box, proc))
         async with asyncio.timeout(20):
             while not (await check_box.exec(["test", "-f", "/tmp/queue_ready"])).success:
                 if proc.done():
                     raise RuntimeError(f"DispatchDaemon failed for {ticket.actor}: {proc.result().stderr[-400:]}")
                 await asyncio.sleep(0.1)
-        return ticket.actor, check_box, proc
 
     try:
-        procs = list(await asyncio.gather(*(
-            _start_one(t, check) for t, (_, check) in zip(cohort.tickets, boxes, strict=True)
-        )))
+        async with asyncio.TaskGroup() as group:
+            for t, (_, check) in zip(cohort.tickets, boxes, strict=True):
+                group.create_task(_start_one(t, check))
         yield ledgers
     finally:
         async def _stop_one(actor: str, check_box: Any, proc: asyncio.Task[Any]) -> None:

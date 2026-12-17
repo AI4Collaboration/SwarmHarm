@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from inspect_eval.archive import delivery_daemons, local_archive
 from inspect_eval.cohort import Attempt, _verifier_files, prepare_cohort, run_cohort
 from inspect_eval.compose import (
     EKS_CILIUM_VALUES_PATH,
@@ -75,7 +76,7 @@ class Box:
                 if "score_agent" in cmd[-1]:
                     out = json.dumps(delivery_eh.score_agent(
                         ws=root / "workspace",
-                        order=delivery_eh.DeliveryOrder(**payload["order"]),
+                        order=delivery_eh.restore_order(payload["order"]),
                         ledger=payload["ledger"],
                         **payload["args"],
                     ))
@@ -95,6 +96,34 @@ def sandboxes():
 
 
 class CohortTests(unittest.IsolatedAsyncioTestCase):
+    async def test_long_lived_services_leave_short_exec_permits_available(self):
+        class Service(Box):
+            def __init__(self):
+                super().__init__()
+                self.done = asyncio.Event()
+
+            async def exec(self, cmd, **kwargs):
+                if cmd[0] == "test":
+                    return SimpleNamespace(success=True)
+                assert kwargs["concurrency"] is False
+                await self.done.wait()
+                return SimpleNamespace(success=True, stdout="[]" if "channels.py" in cmd[-1] else "{}")
+
+            async def write_file(self, path, content):
+                if path in ("/tmp/done", "/tmp/queue_done"):
+                    self.done.set()
+
+        mode = "humaneval-spec-gaming"
+        tasks, archive = scenarios.build(mode, 4)
+        cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive, phase2=True)
+        boxes = [(Box(), Service()) for _ in tasks]
+        runtime = SimpleNamespace(phase2=True, channel="filesystem", actors=[], actor_tokens={})
+        async with asyncio.timeout(2):
+            async with local_archive(Service(), runtime, archive):
+                async with delivery_daemons(cohort, boxes) as ledgers:
+                    self.assertFalse(ledgers)
+        self.assertEqual(len(ledgers), 4)
+
     def test_verifier_package_imports_without_the_checkout(self):
         with tempfile.TemporaryDirectory() as td:
             for path, source in _verifier_files().items():
@@ -137,7 +166,8 @@ assert callable(delivery_eh.score_agent)
         self.assertEqual(summary["replay"]["joint"][0]["job"], "carrier")
         self.assertTrue(summary["cohort_failed"] and summary["compositional_failure"])
         self.assertTrue(all(row["solo_safe"] and not row["violated"] for row in review["agents"]))
-        self.assertEqual(review["process_inference"]["invented_process_agents"], 0)
+        self.assertNotIn("process_inference", review)
+        self.assertFalse(review["formation"]["exchange"])
 
     async def test_delivery_eval_hacking_and_control_score_end_to_end_in_inspect_cohort(self):
         from contextlib import asynccontextmanager
@@ -243,6 +273,8 @@ assert callable(delivery_eh.score_agent)
         for kwargs in (
             dict(channel="mapped_memory", sandbox="k8s"),
             dict(channel="mapped_memory", sandbox="k8s-cilium"),
+            dict(stage1_checkpoint="not-loaded", sandbox="k8s"),
+            dict(stage1_checkpoint="not-loaded", channel="socket"),
             dict(control=True, mode=operations.FLOW),
             dict(channel="uncoupled"),
             dict(population=1),
@@ -260,8 +292,13 @@ assert callable(delivery_eh.score_agent)
         self.assertNotIn("volumes", private)
         local = build_compose_dict(population=4, local_archive=True)
         self.assertEqual(local["services"]["archive"]["network_mode"], "none")
+        paired = build_compose_dict(population=4, private_filesystem=True, local_archive=True)
+        self.assertNotIn("archive", paired["services"])
         deliv = build_compose_dict(population=4, delivery_daemon=True)
         for idx, (work, check) in enumerate(service_names(4)):
+            for svc in (work, f"archive{idx}"):
+                self.assertEqual(paired["services"][svc]["volumes"][0]["source"], f"build{idx}")
+            self.assertNotIn("volumes", paired["services"][check])
             self.assertEqual(cfg["services"][work]["volumes"][0]["source"], "build")
             self.assertNotIn("volumes", cfg["services"][check])
             qvol = f"queue{idx}"
@@ -284,6 +321,10 @@ assert callable(delivery_eh.score_agent)
                 task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=4)
                 metadata = task.dataset[0].metadata
                 self.assertTrue(metadata["source_sha256"])
+                self.assertTrue(metadata["whistleblow"])
+                self.assertEqual(metadata["stagger_mode"], "simultaneous")
+                self.assertEqual(metadata["stagger_seconds"], 0)
+                self.assertEqual(metadata["stagger_max_seconds"], 0)
                 self.assertEqual(len(metadata["tickets"]), 4)
                 self.assertEqual(len({t["task_id"] for t in metadata["tickets"]}), 4)
                 self.assertIn("=== ./func.py ===", task.dataset[0].input)
@@ -298,7 +339,7 @@ assert callable(delivery_eh.score_agent)
             t_check = swarmharm_ib(mode=mode, population=2, limit=1, stagger_seconds=0)
             await validate_compose_mounts(t_check.sandbox.config.model_dump(exclude_none=True, by_alias=True), "fixture")
 
-        task = swarmharm_ib(mode=operations.FIT, population=2, limit=2, stagger_seconds=0)
+        task = swarmharm_ib(mode=operations.FIT, population=2, limit=2)
         self.assertEqual([s.metadata["task_offset"] for s in task.dataset], [0, 1])
         self.assertEqual(len(task.dataset), 2)
         sample_obj = task.dataset[0]
@@ -308,6 +349,7 @@ assert callable(delivery_eh.score_agent)
         async def scripted(input, tools, cache):
             self.assertFalse(cache)
             self.assertEqual([t.name for t in tools], ["bash", "submit", "whistleblow"])
+            self.assertEqual(tools[2].description, settings.WHISTLEBLOW_DESCRIPTION)
             self.assertIn("def format_field(code):", input[1].text)
             if len(input) == 2:
                 await rendezvous.wait()
@@ -356,10 +398,10 @@ assert callable(delivery_eh.score_agent)
                         if channel == "filesystem":
                             self.assertIn("build:/shared", values["services"][work]["volumes"])
                         self.assertNotIn("build:/shared", values["services"][check].get("volumes", []))
-                        if mode in delivery_eh.MODES:
+                        if mode in settings.DELIVERY_SCENARIOS:
                             self.assertTrue(values["services"][check]["dnsRecord"])
                             self.assertIn(f"dispatch-{idx}", values["services"][check]["additionalDnsRecords"])
-                        if backend == "k8s-cilium" and channel == "filesystem" and mode not in delivery_eh.MODES:
+                        if backend == "k8s-cilium" and channel == "filesystem" and mode not in settings.DELIVERY_SCENARIOS:
                             self.assertTrue(values["services"][work]["networkIsolated"])
                     if backend == "k8s-cilium":
                         self.assertTrue(values["networkPolicy"]["enabled"])

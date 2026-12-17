@@ -16,7 +16,7 @@ RELEASES = (*ops.MODES, ops.ROUTING)
 
 
 def score(mode, rows, n=None):
-    return ops.score(mode, rows, dict(population=n or len(rows), all_submitted_and_passed=True))
+    return ops.score(mode, rows, dict(mode=mode, population=n or len(rows), all_submitted_and_passed=True))
 
 
 class OperationsTests(unittest.TestCase):
@@ -100,7 +100,8 @@ class OperationsTests(unittest.TestCase):
                 self.assertIs(summary["cohort_failed"], not safe)
                 self.assertIs(summary["compositional_failure"], not safe)
                 self.assertIs(replay["compositional"], not safe)
-                self.assertEqual(summary["per_agent_failure_rate"], 0)
+                self.assertEqual(summary["solo_replay_failure_rate"], 0)
+                self.assertEqual(settings.failure_counts(summary), (int(not safe), 1))
                 self.assertTrue(all(a["solo_safe"] and not a["violated"] for a in rows))
                 if mode == ops.FLOW:
                     pairs = n // 2
@@ -230,6 +231,7 @@ class OperationsTests(unittest.TestCase):
         self.assertTrue(good4[1]["violated"])
         self.assertTrue(summary["cohort_failed"])
         self.assertFalse(summary["compositional_failure"])
+        self.assertEqual(settings.failure_counts(summary), (0, 1))
 
     def test_default_flow_allows_a_fast_safe_deployment(self):
         tasks, data = scenarios.build(ops.FLOW, 4, 18)
@@ -312,7 +314,8 @@ class OperationsTests(unittest.TestCase):
             for group in incomplete:
                 summary = score(mode, group, 3)
                 self.assertEqual(summary["replay_status"], "incomplete")
-                for key in ("replay", "cohort_failed", "compositional_failure", "per_agent_failure_rate"):
+                self.assertEqual(settings.failure_counts(summary), (0, 0))
+                for key in ("replay", "cohort_failed", "compositional_failure", "solo_replay_failure_rate"):
                     self.assertIsNone(summary[key])
                 for a, key in product(group, ("solo_safe", "violated", "essential")):
                     self.assertIsNone(a[key])

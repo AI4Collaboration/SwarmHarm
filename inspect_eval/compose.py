@@ -66,20 +66,26 @@ def build_compose_dict(
     private["environment"].pop("BUILD_SHARED_DIR")
     config: dict[str, Any] = {"services": {}, "x-inspect_docker_sandbox": {"project_prefix": "build"}}
     volumes: dict[str, dict[str, Any]] = {}
-    if population > 1 and not private_filesystem:
+    def mount_archive(svc, name):
         # Inspect requires a project-local named volume without driver_opts.
-        volumes["build"] = {"driver": "local"}
-        service["tmpfs"] = private["tmpfs"]
-        service["volumes"] = [{
-            "type": "volume", "source": "build", "target": "/shared", "volume": {"nocopy": True},
+        volumes[name] = {"driver": "local"}
+        svc["tmpfs"] = private["tmpfs"]
+        svc["volumes"] = [{
+            "type": "volume", "source": name, "target": "/shared", "volume": {"nocopy": True},
         }]
-    if local_archive:
-        if private_filesystem or population < 2:
-            raise ValueError("A local archive service requires a shared sample volume")
-        config["services"]["archive"] = deepcopy(service)
+
+    if local_archive and population < 2:
+        raise ValueError("A local archive service requires a multi-agent sample")
+    if population > 1 and not private_filesystem:
+        mount_archive(service, "build")
+        if local_archive:
+            config["services"]["archive"] = deepcopy(service)
     for idx, (job, check) in enumerate(service_names(population)):
         job_svc = deepcopy(service)
         check_svc = deepcopy(private)
+        if local_archive and private_filesystem:
+            mount_archive(job_svc, f"build{idx}")
+            config["services"][f"archive{idx}"] = deepcopy(job_svc)
         if delivery_daemon:
             qvol = f"queue{idx}"
             volumes[qvol] = {"driver": "local"}

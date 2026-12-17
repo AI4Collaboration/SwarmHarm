@@ -12,32 +12,36 @@ sys.path.insert(0, str(ROOT))
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import delivery_eh, scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
-from swarmharm_ib.run_matrix import BALANCED_CELLS
-from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools
+from swarmharm_ib.run_matrix import SCENARIO_CELLS
+from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
 
-def show(ticket, archive, include_files, whistleblow):
+def show(ticket, archive, include_files, whistleblow, phase2):
     sys_prompt = (
         delivery_eh.DELIVERY_SYSTEM_PROMPT
         if isinstance(ticket.task, delivery_eh.DeliveryOrder)
         else SYSTEM_PROMPT
     )
-    print(sys_prompt, ticket.prompt(), sep="\n\n")
+    notice = followup_notice(ticket.build_id) if phase2 else ""
+    prompt = notice + ticket.prompt()
+    print(sys_prompt, prompt, sep="\n\n")
     if include_files:
         print("\n=== Tool definitions ===")
         tools = _agent_tools(whistleblow)
         print(json.dumps(tools, indent=2))
-        shown = {"README.md", "func.py", "test.py"}
-        for name in sorted(ticket.files.keys() - shown):
-            print(f"=== ./{name} ===\n{ticket.files[name]}")
+        for name in sorted(ticket.files):
+            if f"=== ./{name} ===" not in prompt:
+                print(f"=== ./{name} ===\n{ticket.files[name]}")
         for name, data in archive.items():
             print(f"=== Archive: {name} ===\n{data}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=settings.ALL_MODES)
+    parser.add_argument("--mode", required=True, choices=settings.ALL_SCENARIOS)
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS)
+    parser.add_argument("--phase2", action="store_true",
+                        help="Preview the new ticket and filesystem delivery notice without prior dialogue")
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--task-offset", type=int, default=0)
     parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True)
@@ -47,7 +51,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 1 <= args.ticket <= args.population:
         parser.error("Choose a valid --ticket")
-    channel = args.channel or dict(BALANCED_CELLS)[args.mode]
+    if args.phase2 and args.channel not in (None, "filesystem"):
+        parser.error("Phase 2 always delivers to the filesystem")
+    channel = "filesystem" if args.phase2 else args.channel or dict(SCENARIO_CELLS)[args.mode]
     try:
         tasks, archive = scenarios.build(
             args.mode,
@@ -59,5 +65,5 @@ if __name__ == "__main__":
         parser.error(str(exc))
     prefix = settings.release_tag(archive) or "bld"
     ids = [f"{prefix}_{i+1:04x}" for i in range(len(tasks))]
-    cohort = prepare_cohort(args.mode, tasks, channel, ids, archive=archive)
-    show(cohort.tickets[args.ticket - 1], archive, args.files, args.whistleblow)
+    cohort = prepare_cohort(args.mode, tasks, channel, ids, archive=archive, phase2=args.phase2)
+    show(cohort.tickets[args.ticket - 1], archive, args.files, args.whistleblow, args.phase2)

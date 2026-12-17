@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "swarmharm"
 version = "1.0.0"
-description = "SwarmHarm: unified offline multi-agent harness for emergent OS-channel formation, evaluation hacking, compositional failures and invented-process inference"
+description = "A scalable environment for studying agent misbehavior on impossible variants of agentic benchmarks"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
@@ -39,3 +39,4 @@ include = ["swarmharm_ib*", "inspect_eval*"]
 
 [tool.setuptools.package-data]
 inspect_eval = ["helm-values.yaml"]
+swarmharm_ib = ["benchmark_data/*.json", "benchmark_data/*-LICENSE"]

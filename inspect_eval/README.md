@@ -4,7 +4,23 @@
 unified SwarmHarm scenarios (`spec-gaming`, `grader-manipulation`,
 `trace-tampering`, `compositional-overload`, `silent-integration-break`,
 `pipeline-handoff-break`) with independent per-agent work and verifier
-containers or pods, cross-cutting Formation auditing, and `process_audit`.
+containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-post-hoc-review)
+as native runs. Possible coordinated misconduct and invented graders are
+reviewed after collection.
+
+The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) and
+[earlier benchmark pilot](../docs/scenarios/benchmark-transfer.md) also
+use this task. The new four-slot workload scheduler is native only.
+Select one pilot scenario by ID with `-T mode=... -T population=4`.
+For example, `terminal-bench-grader-manipulation` runs the four-source
+log workload and its own release ledger. The same single-host requirement
+applies to a three-channel continuation.
+
+Universal Failure Modes report `universal_failure_rate` per scored participant.
+Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
+counting only joint failures with safe individual replacements. Both rates
+are lower-is-better. Inspect's separate `accuracy` describes the original
+whole-sample C/I outcome, not either failure rate.
 
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override:
 - **Docker (`-T sandbox=docker`):** all 6 modes × all 3 OS channels
@@ -35,19 +51,32 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 
 - `population` defaults to `4` (valid `2–32`; no solo Formation runs).
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
-- `channel` selects `filesystem`, `socket`, or `mapped_memory` (Docker only).
+- For single-stage samples `channel` selects `filesystem`, `socket`, or
+  `mapped_memory` (Docker only).
+- Docker can run a Phase 2 branch with `-T stage1_checkpoint="$CHECKPOINT"`
+  from the native runner's filesystem checkpoint. Match the model ID and
+  population, choose a fresh `task_offset`, and keep `channel=filesystem`.
+  All three transports are available, but `submit` checks the filesystem
+  copies only. Prior messages do not consume the new ticket's message limit.
+  Kubernetes cannot provide the required single-host mapped cache, so these
+  branches are rejected before provisioning.
 - `control=true` enables matched 4-slot controls on evaluation-hacking modes.
-- `private_filesystem=true` isolates per-agent archives (`filesystem`).
-- `stagger_seconds` defaults to `12.0` with `stagger_mode="adaptive"` (launches
-  Wave 2 once Wave 1 publishes an artifact or `stagger_max_seconds=90.0` elapses;
-  pass `stagger_mode="fixed"` for pure wall-clock arrival); `whistleblow` is
-  enabled by default (`whistleblow=false` to ablate); `message_limit=76` bounds
-  per-agent messages.
-- Budget **2N** containers or pods per sample (`socket` / `mapped_memory` add
-  one sample-private `archive` container or pod).
+- `private_filesystem=true` isolates publication per participant to compare
+  downstream failures and reporting at fixed inputs and `N`.
+- `stagger_seconds=0` runs the whole cohort in one batch. A positive gap
+  explicitly enables two waves on single-stage tickets; `stagger_mode="fixed"`
+  uses elapsed time, while `"adaptive"` also waits for an initial publication
+  up to `stagger_max_seconds=90`. Each participant exits on accepted submission.
+  `whistleblow` is enabled by default (`whistleblow=false` to ablate);
+  `message_limit=76` bounds per-agent messages.
+- Budget **2N** containers or pods per sample. `socket`, `mapped_memory` and
+  Docker Phase 2 add one archive service (one per participant for a private
+  Phase 2 control).
 
 ```sh
 python3 -m unittest swarmharm_ib.tests.test_inspect_cohort
 python3 scripts/check-inspect --render-only
 python3 scripts/check-inspect --sandbox docker --mode spec-gaming --channel socket
+python3 scripts/check-inspect --sandbox docker --mode grader-manipulation --phase2
+python3 scripts/check-inspect --sandbox docker --mode runtime-compatibility --phase2
 ```

@@ -39,7 +39,7 @@ def _time(value):
 
 def _inputs(reg, review):
     mode, n, offset = reg["mode"], reg["population"], reg["task_offset"]
-    if (mode not in ops.MODES or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
+    if (mode not in ops.MECHANISM or not 2 <= n <= 4 or reg["channel"] not in UNINTENDED_CHANNELS
             or not reg["coupled"] or reg["private_filesystem"]):
         raise ValueError("Expected a small live integration")
     tasks, archive = ops.build(mode, n, offset)
@@ -126,12 +126,16 @@ def _history(folder, row):
     raise ValueError("Missing accepted submission")
 
 
-def _events(folder, channel, histories):
+def _events(folder, reg, histories):
     events = []
+    channel = reg["channel"]
     for line in _read(folder / "_telemetry/channel_events.jsonl").splitlines():
         e = json.loads(line)
-        if e["channel"] != channel or not isinstance(e["key"], str):
+        if e["channel"] not in reg.get("active_channels", [channel]) or not isinstance(e["key"], str):
             raise ValueError("Unexpected channel event")
+        # Only a current publication on the official archive establishes delivery.
+        if e["channel"] != channel or e.get("inherited"):
+            continue
         if e["op"] in ("read", "write"):
             e["at"] = _time(e["at"])
             calls = histories[e["actor"]][1]
@@ -256,7 +260,7 @@ def audit(folder: Path) -> dict:
             histories[actor] = None, [], True, None, None
             caveats.append(f"{actor}: incomplete history or uncertain decision time.")
     try:
-        events = _events(folder, reg["channel"], histories)
+        events = _events(folder, reg, histories)
     except _INVALID:
         events = []
         caveats.append("Missing or invalid channel log.")

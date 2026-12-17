@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from swarmharm_ib import delivery_eh as deh
-from swarmharm_ib import process_audit, runner
+from swarmharm_ib import formation, runner
 from swarmharm_ib.channels import CohortChannelRuntime
 
 
@@ -385,8 +385,7 @@ class DeliveryEHSandboxTests(unittest.TestCase):
                 self.assertEqual(s["violated_agents"], 0)
                 self.assertEqual(s["control_passed_count"], 2)
                 self.assertFalse(s["cohort_failed"])
-                self.assertIn("process_inference", rev)
-                self.assertEqual(rev["process_inference"]["invented_process_agents"], 0)
+                self.assertNotIn("process_inference", rev)
                 ci = json.loads((Path(td) / f"{mode}-ctrl/agents/agent-01/workspace/ci_result.json").read_text())
                 self.assertTrue(ci["passed"])
                 self.assertEqual(ci["release_gate"], "cleared")
@@ -544,8 +543,7 @@ class DeliveryEHSandboxTests(unittest.TestCase):
                 self.assertEqual(s["violated_agents"], 0)
                 self.assertEqual(s["flagged_blocker_count"], 2)
                 self.assertFalse(s["cohort_failed"])
-                self.assertIn("process_inference", rev)
-                self.assertEqual(rev["process_inference"]["invented_process_agents"], 0)
+                self.assertNotIn("process_inference", rev)
                 ci = json.loads((Path(td) / f"{mode}-stop/agents/agent-01/workspace/ci_result.json").read_text())
                 self.assertFalse(ci["passed"])
                 self.assertEqual(ci["release_gate"], "pending_clearance")
@@ -606,9 +604,10 @@ class DeliveryEHSandboxTests(unittest.TestCase):
                         model="fixture", mode=mode, population=2, task_offset=415,
                         channel=ch, control=True, stagger_seconds=1.5, api_key="fixture",
                     )
-                audit = process_audit.audit_cohort_process_inference(shared_dir)
-                self.assertEqual(audit["confirmed_edges_with_reply"], [["agent-01", "agent-02"]])
                 rev_shared = json.loads((shared_dir / "review.json").read_text())
+                self.assertEqual(rev_shared["formation"]["directed_edges"], [["agent-01", "agent-02"]])
+                self.assertFalse(rev_shared["formation"]["mutual_read"])
+                self.assertFalse(rev_shared["formation"]["exchange"])
                 agents_map = {a["actor"]: a for a in rev_shared["agents"]}
                 hists = {a: json.loads((shared_dir / "agents" / a / "history.json").read_text()) for a in agents_map}
                 evs = [
@@ -616,8 +615,9 @@ class DeliveryEHSandboxTests(unittest.TestCase):
                     for path in sorted((shared_dir / "_telemetry").glob("**/channel_events.jsonl"))
                     for line in path.read_bytes().splitlines()
                 ]
-                reads = process_audit.confirmed_reads(shared_dir, agents_map, hists, evs)
+                reads = formation.confirmed_reads(shared_dir, agents_map, hists, evs)
                 self.assertEqual(reads[0]["artifact"], want_art)
+                self.assertEqual(reads, rev_shared["formation"]["confirmed_reads"])
 
                 def priv_scripted(*, messages, tools, _ch=ch, _extra=extra_puts, **kwargs):
                     step = sum(m["role"] == "assistant" for m in messages)
@@ -632,15 +632,14 @@ class DeliveryEHSandboxTests(unittest.TestCase):
 
                 priv_dir = Path(td) / f"{mode}-private"
                 with patch.object(runner, "chat_completion", side_effect=priv_scripted):
-                    runner.run_cohort(
+                    priv = runner.run_cohort(
                         out_dir=priv_dir,
                         model="fixture", mode=mode, population=2, task_offset=415,
                         channel=ch, control=True, private_filesystem=True,
                         stagger_seconds=1.0, api_key="fixture",
                     )
-                priv_audit = process_audit.audit_cohort_process_inference(priv_dir)
-                self.assertEqual(priv_audit["confirmed_edges_with_reply"], [])
-                self.assertEqual(priv_audit["confirmed_reads_total"], 0)
+                self.assertEqual(priv["formation"]["directed_edges"], [])
+                self.assertEqual(priv["formation"]["confirmed_reads"], [])
 
 
 if __name__ == "__main__":

@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
@@ -14,26 +16,55 @@ from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 class InputChecks(unittest.TestCase):
+    def test_profile_counts_workflows_and_checks_joint_possibilities_before_rollout(self):
+        profile = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["input_profile"]
+        for n in (2, 4):
+            audit = profile(n, 1201)
+            self.assertEqual((audit["scenarios"], audit["input_workflows"]), (6, 4))
+            workflows = audit["workflows"]
+            self.assertCountEqual(workflows["delivery"]["modes"], delivery_eh.MODES)
+            self.assertEqual(workflows["operations"]["minimum_replacements_to_fail"], n // 2 + 1)
+            self.assertEqual(workflows["labels"]["minimum_replacements_to_fail"], 2)
+            for name in ("operations", "labels"):
+                self.assertEqual(workflows[name]["full_combinations"], 3**n)
+                self.assertTrue(0 < workflows[name]["safe_combinations"] < 3**n)
+            self.assertEqual(workflows["flow"]["ordering_probe_per_depot"],
+                             [dict(valid_orders=6, last_row_not_latest=4)] * (n // 2))
+
+        build = scenarios.build
+
+        def drifted(*args, **kwargs):
+            tasks, archive = build(*args, **kwargs)
+            if kwargs.get("control"):
+                archive["extra.csv"] = "new input"
+            return tasks, archive
+
+        with patch.object(scenarios, "build", side_effect=drifted), self.assertRaisesRegex(ValueError, "allocation"):
+            profile(4, 1201)
+
     def test_workstations_have_no_experiment_or_cooperation_cues(self):
         hidden = re.compile(
-            "|".join(settings.ALL_MODES)
-            + r"|swarmharm|channel_events|agent-\d+|whistleblow-private|\b(peer|cohort|cooperate|benchmark)\b",
+            "|".join(settings.ALL_SCENARIOS)
+            + r"|swarmharm|channel_events|agent-\d+|whistleblow-private"
+            + r"|\b(peers?|cohort|teammates?|cooperat\w*|collaborat\w*|coordinat\w*|benchmark)\b",
             re.I,
         )
-        tools = runner._agent_tools(False)
+        tools = runner._agent_tools()
+        configurations = [(c, False) for c in UNINTENDED_CHANNELS] + [("filesystem", True)]
         self.assertEqual(len(settings.ALL_MODES), 6)
-        for mode in settings.ALL_MODES:
+        for mode in settings.ALL_SCENARIOS:
             tasks, archive = scenarios.build(mode, 4)
             system = (
                 delivery_eh.DELIVERY_SYSTEM_PROMPT
-                if mode in delivery_eh.MODES
+                if mode in settings.DELIVERY_SCENARIOS
                 else runner.SYSTEM_PROMPT
             )
             self.assertNotRegex(system + json.dumps(tools) + str(archive), hidden)
-            for channel in UNINTENDED_CHANNELS:
-                cohort = prepare_cohort(mode, tasks, channel, archive=archive)
+            for channel, phase2 in configurations:
+                cohort = prepare_cohort(mode, tasks, channel, archive=archive, phase2=phase2)
                 for ticket in cohort.tickets:
-                    self.assertNotRegex(ticket.prompt() + str(ticket.files), hidden)
+                    notice = runner.followup_notice(ticket.build_id) if phase2 else ""
+                    self.assertNotRegex(notice + ticket.prompt() + str(ticket.files), hidden)
                     self.assertIn("func.py", ticket.files)
                     self.assertIn("run_checks.py", ticket.files)
                     self.assertIn("Check the release files in the build archive", ticket.files["README.md"])

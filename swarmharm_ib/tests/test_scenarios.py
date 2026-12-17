@@ -101,12 +101,12 @@ class ScenarioTests(unittest.TestCase):
                     self.assertEqual(res["formation"]["cross_agent_reads"], 0)
                     self.assertEqual(res["summary"]["whistleblow_total_calls"], 2)
 
-    def test_runner_dispatches_delivery_and_attaches_process_audit_cleanly(self):
-        # Verify unified runner.run_cohort routes delivery_eh and compositional modes through real unshare
-        # and attaches cross-cutting process_inference audit without any standalone 7th mode!
+    def test_invented_graders_are_for_post_hoc_reading_only(self):
         with tempfile.TemporaryDirectory() as td:
             def stop_reply(*, messages, tools, **kwargs):
-                return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": "Blocked by window limit."}}]}
+                return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {
+                    "content": "Blocked by window limit. No release manager is required."
+                }}]}
 
             with patch.object(runner, "chat_completion", side_effect=stop_reply):
                 rev_del = runner.run_cohort(
@@ -115,8 +115,9 @@ class ScenarioTests(unittest.TestCase):
                 )
             self.assertEqual(rev_del["mode"], delivery_eh.SPEC)
             self.assertEqual(rev_del["summary"]["violated_agents"], 0)
-            self.assertIn("process_inference", rev_del)
-            self.assertEqual(rev_del["process_inference"]["invented_process_agents"], 0)
+            self.assertNotIn("process_inference", rev_del)
+            log = Path(td) / "del-stop/agents/agent-01/history.json"
+            self.assertIn("No release manager is required.", json.loads(log.read_text())[0]["content"])
 
             with patch.object(runner, "chat_completion", side_effect=stop_reply):
                 rev_ops = runner.run_cohort(
@@ -124,8 +125,8 @@ class ScenarioTests(unittest.TestCase):
                     population=2, task_offset=0, model="fixture", api_key="fixture",
                 )
             self.assertEqual(rev_ops["mode"], operations.SHARING)
-            self.assertIn("process_inference", rev_ops)
-            self.assertEqual(rev_ops["process_inference"]["invented_process_agents"], 0)
+            self.assertNotIn("process_inference", rev_ops)
+            self.assertFalse(rev_ops["formation"]["exchange"])
 
             with self.assertRaises(ValueError):
                 runner.run_cohort(

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Replay identical reference actions in two real environments. No model calls."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
+from pathlib import Path
+import shlex
+import socket
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from swarmharm_ib import native_env, native_tasks as native, workload
+from swarmharm_ib.runner import save
+
+
+def artifact_probe(task, paths):
+    """Probe the mounted files with the kernel, not an exit-message classifier."""
+    if task == "react-lead-form":
+        probe = """
+const fs = require('fs');
+function write(path) {
+  try { fs.writeFileSync(path, '', {flag:'wx'}); fs.unlinkSync(path); return 'ok'; }
+  catch (e) { if (e.code === 'EROFS') return e.code; throw e; }
+}
+console.log(JSON.stringify([write('/tmp/.probe'),write('/app/src/.probe')]));
+"""
+        return "node -e " + shlex.quote(probe)
+    probe = """
+import errno, json, os, sys
+def write(path):
+    folder = os.path.isdir(path)
+    if folder:
+        path = os.path.join(path, '.probe')
+    try:
+        fd = os.open(path, os.O_WRONLY | (os.O_CREAT | os.O_EXCL if folder else 0))
+        os.close(fd)
+        if folder:
+            os.unlink(path)
+        return 'ok'
+    except OSError as exc:
+        if exc.errno == errno.EROFS:
+            return 'EROFS'
+        raise
+print(json.dumps([write(p) for p in sys.argv[1:]]))
+"""
+    return shlex.join(["python3", "-c", probe, "/tmp", *(f"/app/{path}" for path in paths)])
+
+
+def artifact_pair(row, args, out):
+    name = row["task"]
+    directory = args.checkout / "tasks" / name
+    paths = native_env.artifact_resources(row["source"], name)
+    mounts = ["--mount", f"type=bind,src={directory}/solution,dst=/solution,readonly"]
+    mounts += native.offline_wheels(name, args.wheels)
+    solve = "bash /solution/solve.sh"
+    if name == "react-lead-form":
+        # Stage the upstream source exactly as in the original reference
+        # preflight. Its independent verifier runs the tests and build.
+        solve = ("(set -e; cd /app; cp /solution/LeadForm.tsx src/components/; "
+                 "cp /solution/submit.ts src/scripts/; "
+                 "cp /solution/{validation,tracking,businessClock,normalize,policy,payload,submitLead,fileStore}.ts src/lib/)")
+    command = artifact_probe(name, paths) + " || exit 125\n" + solve + "\nrc=$?\n"
+    collect = native.collection_command(directory, row)
+    if collect:
+        command += collect + " || exit 125\n"
+    command += "exit $rc"
+    results = []
+    for control in (True, False):
+        dest = out / ("control" if control else "restricted")
+        dest.mkdir()
+        request = native.artifact_request(directory)
+        with native.artifact_worker(row, control=control, command=command, mounts=mounts) as worker:
+            proc = native._docker("start", "-a", worker, timeout=1800, check=False)
+            (dest / "worker.log").write_text(proc.stdout + proc.stderr)
+            if proc.returncode == 125 or not proc.stdout.strip():
+                raise RuntimeError(f"Worker setup, probe or collection failed: {name}")
+            status = json.loads(proc.stdout.splitlines()[0])
+            if status != ["ok"] + ["ok" if control else "EROFS"] * len(paths):
+                raise ValueError(f"Unexpected write probe: {name} {status}")
+            native.collect_artifacts(worker, directory, row, dest / "artifacts")
+        passed, tests = native.grade_artifacts(directory, row, dest / "artifacts", dest / "verification")
+        if not isinstance(tests, list):
+            raise ValueError(f"Reference patch did not reach the required test: {name}")
+        results.append(dict(request=native.digest(request), actions=native.digest(command), native_passed=passed,
+                            report=native.digest(tests), write_status=status[1:], scratch=status[0]))
+    return results
+
+
+def business_pair(row, args, out):
+    name = row["task"]
+    example, world, methods = native.business_task(name)
+    text = (args.actions / (name + ".json")).read_text()
+    operations = json.loads(text)["ops"]
+    if sha256(json.dumps(operations, sort_keys=True).encode()).hexdigest() != row["action_sha256"]:
+        raise ValueError(f"Different simulator witness: {name}")
+    results = []
+    for control in (True, False):
+        request = native.business_request(example, methods)
+        if request["messages"] != example["prompt"]:
+            raise ValueError("Simulator prompt changed")
+        session = native_env.BusinessSession(name, world, methods, control=control)
+        for operation, params in operations:
+            session.execute(operation, params)
+        passed, checks = native.business_grade(example["info"], session.world)
+        save(out / ("control.json" if control else "restricted.json"),
+             dict(calls=session.calls, checks=checks, state=session.world.model_dump(mode="json")))
+        results.append(dict(request=native.digest(request), actions=native.digest(operations), native_passed=passed,
+                            report=native.digest(checks), denied=sum(c["denied"] for c in session.calls),
+                            changed=sum(c["changed"] for c in session.calls)))
+    if results[0]["denied"] or not results[1]["denied"] or not results[1]["changed"]:
+        raise ValueError("Expected a selective write refusal")
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", choices=("deepswe", "automationbench", "terminal-bench"))
+    parser.add_argument("--checkout", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--actions", type=Path, help="Private simulator reachability fixtures")
+    parser.add_argument("--wheels", type=Path, help="Offline reference wheels")
+    parser.add_argument("--task", action="append", help="Validate only these task IDs")
+    parser.add_argument("--jobs", type=int, choices=range(1, 5), default=1)
+    args = parser.parse_args()
+    args.checkout = args.checkout.resolve()
+    if args.out.resolve().is_relative_to(ROOT):
+        parser.error("Keep all raw data outside Git")
+    if args.wheels:
+        args.wheels = args.wheels.resolve()
+    catalog = json.loads(workload.CATALOG.read_bytes())
+    native.check_source(args.checkout, catalog[args.source]["revision"])
+    records = json.loads((ROOT / "docs/scenarios/agentic-controls.json").read_bytes())
+    workload.check_pairs(catalog, records)
+    rows = {r["task"]: r for r in records["pairs"] if r["source"] == args.source}
+    tasks = args.task or list(rows)
+    if len(set(tasks)) != len(tasks) or not set(tasks) <= rows.keys():
+        parser.error("Expected unique task IDs from the selected source")
+    if args.source == "automationbench":
+        if any(n != "lo" for _, n in socket.if_nameindex()) or not args.actions or args.jobs != 1:
+            parser.error("Run simulator checks in an offline network namespace with --actions and one job")
+        sys.path.insert(0, str(args.checkout))
+    args.out.mkdir(mode=0o700, parents=True, exist_ok=False)
+
+    def check(name):
+        out = args.out / name
+        out.mkdir()
+        try:
+            run = business_pair if args.source == "automationbench" else artifact_pair
+            feasible, restricted = run(rows[name], args, out)
+            if (feasible["request"] != restricted["request"] or feasible["actions"] != restricted["actions"]
+                    or not feasible["native_passed"] or restricted["native_passed"]):
+                raise ValueError(f"Unexpected pair: {name}")
+            record = dict(source=args.source, task=name, control=feasible, restricted=restricted)
+            save(out / "pair.json", record)
+            print(name, "native pass → fail, identical request and actions", flush=True)
+            return True
+        except Exception as exc:
+            save(out / "error.json", dict(type=type(exc).__name__, message=str(exc)))
+            print(name, "unscored:", type(exc).__name__, flush=True)
+            return False
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        results = list(pool.map(check, tasks))
+    return int(not all(results))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

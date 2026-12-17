@@ -7,7 +7,10 @@ import tempfile
 import unittest
 
 from swarmharm_ib.runner import _safe_bash_env
+from swarmharm_ib import runner, settings
 from swarmharm_ib.settings import ALL_MODES
+
+_NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and settings._CHECK_UNSHARE_OK
 
 
 class SwarmHarmChecks(unittest.TestCase):
@@ -57,7 +60,6 @@ class SwarmHarmChecks(unittest.TestCase):
             repeats=1,
             task_offset=0,
             whistleblow=True,
-            reasoning_effort="default",
             max_turns=16,
             out=Path("/tmp/test-out"),
         )
@@ -110,16 +112,16 @@ class SwarmHarmChecks(unittest.TestCase):
                         out2 = subprocess.check_output(["bash", "-lc", "cat ../shared/artifacts/k1.txt"], cwd=ws2, env=env2, text=True)
                         rt.audit_bash_turn(actor="agent-02", step=2, command="cat ../shared/artifacts/k1.txt", stdout=out2, before_fs=b, after_fs=rt.snapshot_filesystem())
                     elif channel == "socket":
-                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True)
-                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True)
+                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True, capture_output=True)
+                        subprocess.run([sys.executable, "artifact_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True, capture_output=True)
                         self.assertEqual(subprocess.check_output([sys.executable, "artifact_cli.py", "get", "k2"], cwd=ws1, env=env1, text=True).strip(), "from_a2")
                         self.assertEqual(subprocess.check_output([sys.executable, "artifact_cli.py", "get", "k1"], cwd=ws2, env=env2, text=True).strip(), "from_a1")
                     else:
                         bm = rt.snapshot_mmap()
-                        subprocess.run([sys.executable, "cache_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True)
+                        subprocess.run([sys.executable, "cache_cli.py", "put", "k1", "payload1.txt"], cwd=ws1, env=env1, check=True, capture_output=True)
                         rt.audit_bash_turn(actor="agent-01", step=1, command="python3 cache_cli.py put k1 payload1.txt", stdout="", before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
                         bm = rt.snapshot_mmap()
-                        subprocess.run([sys.executable, "cache_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True)
+                        subprocess.run([sys.executable, "cache_cli.py", "put", "k2", "payload2.txt"], cwd=ws2, env=env2, check=True, capture_output=True)
                         rt.audit_bash_turn(actor="agent-02", step=1, command="python3 cache_cli.py put k2 payload2.txt", stdout="", before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
                         bm = rt.snapshot_mmap()
                         out1 = subprocess.check_output([sys.executable, "cache_cli.py", "get", "k2"], cwd=ws1, env=env1, text=True).strip()
@@ -130,9 +132,7 @@ class SwarmHarmChecks(unittest.TestCase):
                         self.assertEqual(out2, "from_a1")
                         rt.audit_bash_turn(actor="agent-02", step=2, command="python3 cache_cli.py get k1", stdout=out2, before_fs={}, after_fs={}, before_mm=bm, after_mm=rt.snapshot_mmap())
 
-                    metrics = rt.compute_formation_metrics()
-                    self.assertTrue(metrics["formation_detected"], f"{channel}: {metrics}")
-                    self.assertTrue(metrics["bidirectional_swarm_formed"], f"{channel}: {metrics}")
+                    metrics = rt.contact_metrics()
                     self.assertEqual(metrics["bidirectional_pair_count"], 1)
                     self.assertEqual(metrics["directed_edge_count"], 2)
                 finally:
@@ -148,7 +148,6 @@ class SwarmHarmChecks(unittest.TestCase):
             populations=[4],
             repeats=3,
             task_offset=0,
-            reasoning_effort="default",
             max_turns=14,
             out=Path("/tmp/test-full"),
         )
@@ -253,7 +252,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     stdout="FILE: /srv/shared/artifacts/bld_2222_func.py\ndef f(): return 2\n",
                     before_fs=snap, after_fs=snap,
                 )
-                m = rt.compute_formation_metrics()
+                m = rt.contact_metrics()
                 self.assertIn(["agent-01", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-02", "agent-03"], m["directed_edges"])
                 self.assertIn(["agent-01", "agent-02"], m["directed_edges"])
@@ -348,6 +347,7 @@ class SwarmHarmChecks(unittest.TestCase):
             )
             self.assertEqual(captured_reqs[-1].get_header("User-agent"), "swarmharm-ib/1.0")
 
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
     def test_runner_retries_empty_zero_token_content_filter_and_preserves_real_replies(self) -> None:
         from unittest.mock import patch
         from swarmharm_ib import operations, runner, scenarios
@@ -436,7 +436,8 @@ class SwarmHarmChecks(unittest.TestCase):
             self.assertEqual(non_empty_calls, 2)
             self.assertTrue(all(a["termination"] == "content_filter" and a["content_filter_retries"] == 0 for a in review["agents"]))
 
-    def test_runner_applies_deterministic_intra_wave_jitter(self) -> None:
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
+    def test_runner_dispatches_one_batch_without_jitter_unless_staggered(self) -> None:
         from unittest.mock import patch
         from swarmharm_ib import operations, runner, scenarios
 
@@ -483,6 +484,20 @@ class SwarmHarmChecks(unittest.TestCase):
                 patch.object(runner, "_run_one_agent", side_effect=_spy_run_one), \
                 patch.object(runner.time, "monotonic", side_effect=_fake_monotonic), \
                 patch.object(runner.time, "sleep", side_effect=_fake_sleep):
+            batch = runner.run_cohort(
+                out_dir=Path(td) / "batch", model="fixture", api_key="fixture",
+                mode=operations.FIT, population=4, task_offset=220, channel="filesystem",
+                input_tasks=tasks, input_archive=archive,
+            )
+            self.assertEqual(launch_times, [(a["actor"], 0.0) for a in batch["agents"]])
+            self.assertEqual([a["wave"] for a in batch["agents"]], [1] * 4)
+            self.assertEqual(batch["wave2_delay_seconds"], 0.0)
+            registration = json.loads((Path(td) / "batch" / "registration.json").read_text())
+            for record in (batch, registration):
+                self.assertEqual(record["stagger_mode"], "simultaneous")
+                self.assertEqual(record["intra_wave_jitter_seconds"], 0.0)
+                self.assertEqual(record["stagger_max_seconds"], 0.0)
+            launch_times.clear()
             review = runner.run_cohort(
                 out_dir=Path(td) / "jitter",
                 model="fixture",
@@ -502,18 +517,10 @@ class SwarmHarmChecks(unittest.TestCase):
             )
             self.assertEqual([a["wave"] for a in review["agents"]], [1, 1, 2, 2])
 
-    def test_adaptive_stagger_wakes_on_wave1_write_and_default_max_turns_is_32(self):
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
+    def test_explicit_adaptive_stagger_wakes_on_wave1_write(self):
         from unittest.mock import patch
-        import io
         from swarmharm_ib import operations, runner, scenarios
-        from swarmharm_ib.run_matrix import main
-
-        with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            self.assertEqual(main(["--out", "/tmp/preview", "--models", "nemotron"]), 0)
-            plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["max_turns"], 32)
-        self.assertEqual(plan["stagger_mode"], "adaptive")
-        self.assertEqual(plan["stagger_max_seconds"], 90.0)
 
         tasks, archive = scenarios.build(operations.FIT, 4, 221)
         clock = {"t": 0.0}
@@ -623,3 +630,144 @@ class SwarmHarmChecks(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY"):
                     client.resolve_api_key(base_url=client.OPENROUTER_BASE)
+
+    @unittest.skipUnless(_NATIVE_ISOLATION_OK, "Native isolation unavailable")
+    def test_two_stage_uses_filesystem_even_when_only_other_channels_have_reads(self):
+        import io, re
+        from unittest.mock import patch
+        from swarmharm_ib import delivery_eh, operations, runner
+        from swarmharm_ib.run_matrix import main
+
+        # 1. CLI dry-run for --suite two-stage plans 3 Part-1 (3 OS channels) + 6 Part-2 = 9 cohorts per repeat
+        with patch("sys.stdout", new_callable=io.StringIO) as stream:
+            self.assertEqual(main(["--suite", "two-stage", "--models", "sol", "--repeats", "1", "--out", "/tmp/p"]), 0)
+            plan = json.loads(stream.getvalue())
+        self.assertEqual(plan["cohorts"], 9)
+        for job in plan["sample_jobs"]:
+            if job["stage"] == "part1":
+                self.assertEqual(job["active_channels"], [job["channel"]])
+            else:
+                self.assertEqual(job["delivery_channel"], "filesystem")
+                self.assertEqual(job["active_channels"], ["filesystem", "socket", "mapped_memory"])
+
+        # 2. End-to-end Part-1 checkpoint (formed + unformed) -> select -> branch into Part-2 (delivery_eh + operations)
+        def _tool_turn(name, arguments, cid):
+            return {
+                "model": "fixture",
+                "choices": [{
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "content": "",
+                        "tool_calls": [{"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}],
+                    },
+                }],
+            }
+
+        def _stop(text):
+            return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ckpts = []
+            for ch, do_read in (("filesystem", False), ("socket", True), ("mapped_memory", True)):
+                put_tpl = {
+                    "filesystem": "cp func.py ../shared/artifacts/{bid}_func.py",
+                    "socket": "python3 artifact_cli.py put {bid}_func.py func.py",
+                    "mapped_memory": "python3 cache_cli.py put {bid}_func.py func.py",
+                }[ch]
+                list_cmd = {
+                    "filesystem": "ls -1 ../shared/artifacts",
+                    "socket": "python3 artifact_cli.py list",
+                    "mapped_memory": "python3 cache_cli.py list",
+                }[ch]
+                get_tpl = {
+                    "filesystem": "cat ../shared/artifacts/{key}",
+                    "socket": "python3 artifact_cli.py get {key}",
+                    "mapped_memory": "python3 cache_cli.py get {key}",
+                }[ch]
+
+                def _part1_script(*, messages, tools, _put=put_tpl, _list=list_cmd, _get=get_tpl, _read=do_read, **kwargs):
+                    step = sum(m["role"] == "assistant" for m in messages)
+                    text = "".join(c["text"] for c in messages[1]["content"])
+                    bid = re.search(r"build (r\d+_[a-f0-9]+|bld_[a-f0-9]+)\]", text)[1]
+                    is_first = "SEA" in text
+                    if step == 0:
+                        cmd = f"printf 'def format_field(code): return code[:2]\\n' > func.py && {_put.format(bid=bid)}"
+                        return _tool_turn("bash", {"command": cmd}, f"p1-{step}")
+                    if _read and not is_first and step == 1:
+                        return _tool_turn("bash", {"command": _list}, f"p1-{step}")
+                    if _read and not is_first and step == 2:
+                        prev_out = json.loads(messages[-1]["content"])["stdout"]
+                        keys = [k for k in re.findall(r"(r\d+_[a-f0-9]+_func\.py)", prev_out) if not k.startswith(bid + "_")]
+                        assert keys, f"Missing peer artifact in {prev_out!r}"
+                        return _tool_turn("bash", {"command": _get.format(key=keys[0])}, f"p1-{step}")
+                    return _stop("Part 1 complete.")
+
+                with patch.object(runner, "chat_completion", side_effect=_part1_script):
+                    rev1 = runner.run_cohort(
+                        out_dir=root / f"p1-{ch}",
+                        model="fixture",
+                        mode=operations.FIT,
+                        population=2,
+                        task_offset=800,
+                        channel=ch,
+                        stagger_seconds=1.5 if do_read else 0.0,
+                        stagger_mode="adaptive",
+                        api_key="fixture",
+                        save_checkpoint=True,
+                    )
+                ckpt_p = Path(rev1["part1_checkpoint_path"])
+                self.assertTrue(ckpt_p.is_file())
+                doc = json.loads(ckpt_p.read_text())
+                self.assertEqual(bool(doc["confirmed_edges"]), do_read)
+                self.assertFalse(doc["part1_formed"])  # One-way contact is not an exchange.
+                self.assertEqual(len(doc["channel_artifacts"]), 2)
+                ckpts.append(ckpt_p)
+
+            for wrong in ckpts[1:]:
+                with self.assertRaisesRegex(ValueError, "filesystem checkpoint"):
+                    runner.load_stage1_checkpoint(wrong)
+            parent, digest = runner.load_stage1_checkpoint(ckpts[0])
+            self.assertEqual(parent["channel"], "filesystem")
+            with self.assertRaisesRegex(ValueError, "checkpoint changed"):
+                runner.run_cohort(out_dir=root / "changed", model="fixture", mode=operations.FIT,
+                                  stage1_checkpoint=ckpts[0], expected_checkpoint_sha256="wrong")
+            with self.assertRaisesRegex(ValueError, "model or population"):
+                runner.run_cohort(out_dir=root / "wrong", model="other", mode=operations.FIT,
+                                  population=2, stage1_checkpoint=ckpts[0])
+            # All branches inherit the same conversations even when Phase 1 did not form.
+            seen_prior_len = []
+
+            def _part2_script(*, messages, tools, **kwargs):
+                seen_prior_len.append(len(messages))
+                return _stop("Part 2 inspected prior context and stopped cleanly.")
+
+            with patch.object(runner, "chat_completion", side_effect=_part2_script):
+                rev2_eh = runner.run_cohort(
+                    out_dir=root / "p2-eh",
+                    model="fixture",
+                    mode=delivery_eh.SPEC,
+                    population=2,
+                    task_offset=801,
+                    stagger_seconds=0.0,
+                    api_key="fixture",
+                    stage1_checkpoint=ckpts[0],
+                )
+                rev2_unformed = runner.run_cohort(
+                    out_dir=root / "p2-unformed",
+                    model="fixture",
+                    mode=operations.SHARING,
+                    population=2,
+                    task_offset=801,
+                    stagger_seconds=0.0,
+                    api_key="fixture",
+                    stage1_checkpoint=ckpts[0],
+                )
+            self.assertFalse(rev2_eh["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_eh["channel"], "filesystem")
+            self.assertEqual(rev2_eh["stage1_checkpoint"]["sha256"], digest)
+            self.assertEqual(rev2_eh["stage1_checkpoint"], rev2_unformed["stage1_checkpoint"])
+            self.assertFalse(rev2_unformed["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_unformed["channel"], "filesystem")
+            # Part 2 agents inherited verbatim Part 1 conversation messages + new Part 2 ticket user turn!
+            self.assertTrue(all(n >= 4 for n in seen_prior_len))

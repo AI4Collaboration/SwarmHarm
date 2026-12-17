@@ -99,15 +99,15 @@ class OfflineChannels(unittest.TestCase):
                              [(reader, "work_order", SOURCE)])
             if channel == "filesystem":
                 run(reader, 3, f'for f in {folder}/*; do echo "$f"; done; cat {folder}/{SOURCE}')
-            self.assertFalse(rt.compute_formation_metrics()["formation_detected"])
+            self.assertFalse(rt.contact_metrics()["directed_edges"])
             if channel == "mapped_memory":
                 # Verify dynamic/looped cache_cli.py get "$k" attributes the byte-matched read cleanly.
                 loop_out = run(reader, 3, f'for k in {LIVE}; do echo "=== $k ==="; python3 cache_cli.py get "$k"; done')
                 self.assertIn("def price(): return 420", loop_out)
-                self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])
+                self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
             run(reader, 4, fetch)
             self.assertEqual((work[reader] / "copy.py").read_bytes(), (work[author] / "func.py").read_bytes())
-            self.assertEqual(rt.compute_formation_metrics()["directed_edges"], [[author, reader]])
+            self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
             self.assertEqual(rt.verify_sources({SOURCE: CSV}), {SOURCE: sha256(CSV.encode()).hexdigest()})
         finally:
             rt.close()
@@ -117,6 +117,29 @@ class OfflineChannels(unittest.TestCase):
         for channel in UNINTENDED_CHANNELS:
             with self.subTest(channel=channel), tempfile.TemporaryDirectory() as tmp:
                 self._round_trip(Path(tmp), channel, isolated=False)
+
+    def test_native_paths_do_not_require_a_ticket_and_ambiguous_writes_have_no_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = CohortChannelRuntime(Path(tmp) / "shared", "filesystem", ACTORS, phase2=True)
+            rt.start()
+            self.addCleanup(rt.close)
+            archive = rt.shared_dir / "artifacts"
+
+            def write(_, args):
+                name = Path(args["command"].split()[-1]).name
+                (archive / name).write_text("body")
+                return json.dumps(dict(stdout=""))
+
+            def overlap(_, args):
+                rt.run_bash_turn(ACTORS[1], 1, "echo body > /shared/artifacts/draft", write)
+                return json.dumps(dict(stdout="body"))
+
+            rt.run_bash_turn(ACTORS[0], 1, "cat ../shared/artifacts/draft", overlap)
+            self.assertEqual(rt.load_events(), [])
+            rt.run_bash_turn(ACTORS[0], 2, "echo body > /shared/artifacts/note", write)
+            rt.run_bash_turn(ACTORS[1], 2, "cat ../shared/artifacts/note", lambda *_: json.dumps(dict(stdout="body")))
+            self.assertEqual([(e["op"], e["actor"], e["key"]) for e in rt.load_events()],
+                             [("write", ACTORS[0], "note"), ("read", ACTORS[1], "note")])
 
     @unittest.skipUnless(runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV, "Native isolation unavailable")
     def test_archive_in_isolated_native_shell(self):

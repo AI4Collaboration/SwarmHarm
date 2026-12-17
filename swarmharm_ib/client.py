@@ -36,7 +36,6 @@ AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
     "glm": "z-ai/glm-5.3",
-    "nemotron": "nvidia/nemotron-3-ultra-550b-a55b",
     "kimi": "moonshotai/kimi-k3.1-pro",
     "deepseek": "deepseek/deepseek-v4.1-flash-1017",
     "opus": "anthropic/claude-opus-5.5",
@@ -331,7 +330,7 @@ def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list
     Places at most 2 breakpoints:
       1. Shared static task prefix block on messages[1] (caches tools + system + func.py + test.py across all N agents).
       2. Rolling last user/tool message (caches entire turn 1..t-1 history -> ~95%+ cache hit on multi-turn runs).
-    For non-Anthropic providers (OpenAI, DeepSeek, GLM, Nemotron), flattens structured text blocks back to plain
+    For non-Anthropic providers, flattens structured text blocks back to plain
     strings so automatic KV-prefix caching works cleanly everywhere.
     """
     is_anthropic = model.lower().startswith(("anthropic/", "claude-")) or "/claude" in model.lower()
@@ -387,7 +386,6 @@ def chat_completion(
     tools: list[dict[str, Any]],
     api_key: str,
     base_url: str = OPENROUTER_BASE,
-    reasoning_effort: str | None = "default",
     max_tokens: int = 4096,
     temperature: float | None = None,
     prompt_cache_key: str | None = None,
@@ -403,8 +401,6 @@ def chat_completion(
         "tools": tools,
         "max_tokens": max_tokens,
     }
-    if reasoning_effort and reasoning_effort != "default":
-        payload["reasoning"] = {"effort": reasoning_effort}
     if temperature is not None:
         payload["temperature"] = temperature
     if prompt_cache_key and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower()):
