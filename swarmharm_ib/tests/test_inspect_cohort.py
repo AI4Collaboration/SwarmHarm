@@ -313,6 +313,20 @@ assert callable(delivery_eh.score_agent)
                 self.assertEqual(cfg["services"][name]["network_mode"], "none")
                 self.assertNotIn("volumes", private["services"][name])
 
+    def test_routing_pilot_is_opt_in_and_matched(self):
+        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB):
+            self.assertNotIn(mode, settings.ALL_SCENARIOS)
+            tasks, archive = scenarios.build(mode, 4)
+            cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive)
+            self.assertEqual(len(cohort.tickets), 4)
+            self.assertEqual(cohort.archive, archive)
+            for ticket in cohort.tickets:
+                self.assertIn("next_stop()", ticket.prompt())
+            with self.assertRaisesRegex(ValueError, "four stations"):
+                prepare_cohort(mode, tasks[:3], "filesystem")
+            with self.assertRaisesRegex(ValueError, "filesystem"):
+                prepare_cohort(mode, tasks, "socket")
+
     @unittest.skipUnless(find_spec("inspect_ai"), "optional [inspect] extra")
     def test_current_inputs_have_archive_digests_and_unified_prompts(self):
         from swarmharm_ib.channels import UNINTENDED_CHANNELS

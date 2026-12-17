@@ -39,6 +39,20 @@ python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
 
+### Circular routing pilot
+
+The [Inspect adapter](inspect_eval/README.md) accepts two additional inputs
+with four stations and the shared filesystem. Both have two loops when each
+station picks its cheapest lane. In `circular-dependency-two-loops`, every
+station can use the hub. In `circular-dependency-limited-hub`, only two can.
+The default suite stays unchanged. Check the joint failure offline with Docker
+using either input.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-two-loops
+python3 scripts/check-inspect --mode circular-dependency-limited-hub
+```
+
 ## Two-stage runs
 
 `--suite two-stage` defaults to nine cohorts per model, population and repeat:

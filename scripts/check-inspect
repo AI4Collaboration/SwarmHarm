@@ -15,6 +15,7 @@ from inspect_ai import eval as inspect_eval
 from inspect_ai.model import ModelOutput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from inspect_eval.cohort import ROUTING_PILOT
 from inspect_eval.compose import (
     EKS_CILIUM_VALUES_PATH,
     EKS_VALUES_PATH,
@@ -133,14 +134,14 @@ def main() -> None:
     mode.add_argument("--render-only", action="store_true", help="Render & validate K8s templates only; no deployment")
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
-    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS, default=operations.FIT)
+    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS + ROUTING_PILOT, default=operations.FIT)
     parser.add_argument("--phase2", action="store_true", help="Exercise a scripted filesystem handoff in Docker")
     args = parser.parse_args()
     if args.render_only:
         check_chart(args.storage_class)
         return
 
-    n = 4 if args.mode in swarm_matrix.CASES or args.mode in settings.EVAL_PANEL else 2
+    n = 4 if args.mode in (*swarm_matrix.CASES, *settings.EVAL_PANEL, *ROUTING_PILOT) else 2
     tickets, archive = scenarios.build(args.mode, n)
     is_delivery = args.mode in delivery_eh.MODES
     if args.mode in settings.EVAL_PANEL:

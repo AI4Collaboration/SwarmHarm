@@ -13,7 +13,7 @@ from typing import Any, Callable, Coroutine
 
 from inspect_eval.archive import MMAP_SNAPSHOT, delivery_daemons, local_archive
 from inspect_eval.compose import ARCHIVE_TCP_PORT, DISPATCH_TCP_PORT
-from swarmharm_ib import delivery_eh, formation, settings, swarm_matrix
+from swarmharm_ib import delivery_eh, formation, operations, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
 from swarmharm_ib.operations import CodingTask
 
@@ -47,8 +47,14 @@ def _files(root: Path) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): p.read_text() for p in root.rglob("*") if p.is_file()}
 
 
+ROUTING_PILOT = (operations.TWO_LOOPS, operations.LIMITED_HUB)
+
+
 def validate_cohort(mode: str, n: int, channel: str) -> None:
-    if mode not in settings.ALL_SCENARIOS:
+    if mode in ROUTING_PILOT:
+        if n != 4 or channel != "filesystem":
+            raise ValueError("The routing pilot requires four stations and the shared filesystem")
+    elif mode not in settings.ALL_SCENARIOS:
         raise ValueError(f"Unknown scenario {mode!r}")
     if mode in swarm_matrix.CASES and n != swarm_matrix.N:
         raise ValueError("The 3x3 panel requires four participants")
