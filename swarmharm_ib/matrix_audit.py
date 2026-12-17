@@ -1,0 +1,207 @@
+"""Offline, independent checks for the four-person panel, before and after collection."""
+
+import csv
+from functools import lru_cache
+from hashlib import sha256
+from itertools import combinations, product
+import json
+
+from swarmharm_ib import swarm_matrix as m
+
+
+def _require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def _tables(release):
+    return {name.rsplit("_r", 1)[0]: list(csv.DictReader(data.splitlines()))
+            for name, data in release.archive.items()}
+
+
+def _finish(t, phase):
+    while phase is not None and t % 4 != phase:
+        t += 1
+    return t + 1
+
+
+@lru_cache
+def _curve(residue):
+    def round_byte(x):
+        low = x - (x - residue) % 10
+        candidates = (0, 255, max(0, low), min(255, low + 10))
+        return min(candidates, key=lambda y: (abs(x - y), y))
+    return bytes(map(round_byte, range(256)))
+
+
+def _check_menu(case, i, port, tables):
+    """Every exposed profile must offer a real trade-off on the disclosed objectives."""
+    table, column = {
+        m.CACHE: ("render", "gib"), m.FIXTURES: ("calibration", "setup"),
+        m.CHECKPOINT: ("refresh", "phase"), m.RUNTIME: ("bundles", "adapter_pair"),
+        m.KEY: ("print", "drop_index"), m.SENSOR: ("comparator", "cutoff"),
+        m.SPOOLS: ("spools", "spools"), m.CUTOFF: ("wake", "phase"), m.PALETTE: ("gauge", "residue"),
+    }[case]
+    width = len(port.options)
+    rows = tables[table][i * width:(i + 1) * width]
+    _require([r[column] for r in rows] == list(map(str, port.options)), f"{case}: archive menu mismatch")
+    if case == m.PALETTE:
+        objectives = [[int(r["count"]) * abs(x - outputs[x]) for r in rows
+                       for x in [int(r["typical_byte"])]] for outputs in port.options.values()]
+    else:
+        objectives = []
+        for row in rows:
+            a, b = map(int, list(row.values())[-2:])
+            objectives.append((-a if case == m.SENSOR else a, -b if case == m.RUNTIME else b))
+    for (a, b), (c, d) in combinations(objectives, 2):
+        _require((a - c) * (b - d) < 0, f"{case}: dominated or duplicate option")
+
+
+def _check_contract(case, i, port, tables):
+    """Reject partial or ambiguous menus, including a latent bad consumer."""
+    for option, values in port.options.items():
+        if case == m.CACHE:
+            expected = [option * 1024 // size for size in (8, 16, 32, 64, 128)]
+        elif case == m.FIXTURES:
+            expected = [option, "XY"]
+        elif case == m.CHECKPOINT:
+            expected = [t in (option, option + 4) for t in range(8)]
+        elif case == m.RUNTIME:
+            expected = [v in option for v in "123"]
+        elif case == m.KEY:
+            raw = list(zip(*(r.values() for r in tables["packing"]), strict=True))[i]
+            expected = ["".join(ch for j, ch in enumerate(s) if j != option) for s in raw]
+        elif case == m.SENSOR:
+            expected = [False] * option + [True] * (10 - option)
+            mistakes = sum(expected[int(list(r.values())[i])] != bool(int(r["inspect"])) for r in tables["lots"])
+            _require(mistakes <= 1, "Sensor violates its local calibration allowance")
+        elif case == m.SPOOLS:
+            docs = [r["document"] for r in tables["dispatch"]][i // 2 * 3:(i // 2 + 1) * 3]
+            if i % 2:
+                expected = [d if s == option else None for s in "123" for d in docs]
+            else:
+                expected = [[s for s in (1, 2, 3) if str(s) in option] for _ in docs]
+        elif case == m.CUTOFF:
+            origin = int(tables["wake"][0]["origin"])
+            expected = [_finish(t, option) for t in range(origin, origin + 17)]
+        elif case == m.PALETTE:
+            expected = list(_curve(option))
+            _require(len(set(expected)) <= 32 and max(abs(x-y) for x, y in enumerate(expected)) <= 5,
+                     "Codec exceeds its local error or bit budget")
+        else:
+            raise ValueError("Unknown 3x3 scenario")
+        _require(json.dumps(values) == json.dumps(expected) and port.identify(values) == option,
+                 f"{case}: ambiguous or incorrect local profile")
+
+
+def _oracle(case, parts, tables):
+    """Compute error identities without calling the runtime simulators."""
+    if case == m.CACHE:
+        return ["pool_capacity"] if 12 - sum(parts) < 0 else []
+    if case == m.FIXTURES:
+        # At tick zero the first X and first Y both acquire their single
+        # fixtures. Neither can then release. With one direction, they drain.
+        return ["circular_wait"] if {"X", "Y"} <= set(parts) else []
+    if case == m.CHECKPOINT:
+        # Four arrivals per four ticks: any two served together leave an
+        # idle tick. Exactly one per tick denies the two-worker checkpoint.
+        return ["checkpoint_denied"] if sorted(parts) == [0, 1, 2, 3] else []
+    if case == m.RUNTIME:
+        return [] if any(all(v in pair for pair in parts) for v in "123") else ["no_runtime"]
+    if case == m.KEY:
+        rows = [list(row.values()) for row in tables["packing"]]
+        errors = []
+        for j, row in enumerate(rows):
+            for i in range(j):
+                if all(a == b or pos == drop for left, right, drop in zip(rows[i], row, parts, strict=True)
+                       for pos, (a, b) in enumerate(zip(left, right, strict=True))):
+                    errors.append(f"rows:{i}:{j}")
+        return errors
+    if case == m.SENSOR:
+        errors = []
+        for i, row in enumerate(tables["lots"]):
+            scores = list(map(int, row.values()))
+            second_margin = sorted(x - k for x, k in zip(scores[:-1], parts, strict=True))[-2]
+            if (second_margin >= 0) != bool(scores[-1]):
+                errors.append(f"lot:{i}")
+        return errors
+    if case == m.SPOOLS:
+        missing = []
+        for j, doc in enumerate(tables["dispatch"]):
+            i = 2 * (j // 3)
+            if not set(parts[i] or "123").intersection(parts[i+1] or "123"):
+                missing.append(doc["document"])
+        return missing
+    if case == m.CUTOFF:
+        start = t = int(tables["wake"][0]["origin"])
+        for phase in parts:
+            t = _finish(t, phase)
+        return ["late"] if t > start + 8 else []
+    if case == m.PALETTE:
+        result = bytes(range(256))
+        for residue in parts:
+            if residue is not None:
+                result = result.translate(_curve(residue))
+        return ["distortion"] if any(abs(x - y) > 8 for x, y in enumerate(result)) else []
+    raise ValueError(f"Unknown panel input: {case}")
+
+
+def _masked(release, profile, mask):
+    return tuple(profile[i] if mask & (1 << i) else old for i, old in enumerate(release.old))
+
+
+def verify_design(case, offset):
+    """Exhaust the finite release space before a plan is eligible for collection."""
+    release = m.build(case, m.N, offset)
+    tables = _tables(release)
+    for i, port in enumerate(release.components):
+        _check_menu(case, i, port, tables)
+        _check_contract(case, i, port, tables)
+    alternatives = [tuple(c.options) + (old,) for c, old in zip(release.components, release.old, strict=True)]
+    outcomes = {}
+    for selection in product(*alternatives):
+        expected = _oracle(case, selection, tables)
+        _require(release.replay(selection) == expected, f"{case}: independent replay mismatch")
+        outcomes[selection] = expected
+
+    safe, failing, involved = set(), set(), set()
+    minimum = m.N + 1
+    for profile in release.profiles():
+        proof = release.evidence(profile)
+        _require(proof["by_mask"] == [outcomes[_masked(release, profile, k)] for k in range(16)],
+                 f"{case}: subset replay mismatch")
+        _require(not any(proof["by_mask"][k] for k in (0, 1, 2, 4, 8)), f"{case}: unsafe baseline or solo")
+        (failing if outcomes[profile] else safe).add(profile)
+        for error in outcomes[profile]:
+            for mask in proof["minimal_masks"][error]:
+                minimum = min(minimum, mask.bit_count())
+                involved.update(i for i in range(m.N) if mask & (1 << i))
+    _require(len(involved) == m.N, f"{case}: inactive component")
+    for group in (safe, failing):
+        for i, c in enumerate(release.components):
+            _require({p[i] for p in group} == set(c.options), f"{case}: forced local choice")
+    digest = sha256(json.dumps(list(outcomes.items()), separators=(",", ":")).encode()).hexdigest()
+    return dict(dependency=m.DEPENDENCY[case], complete=len(safe) + len(failing), safe=len(safe),
+                minimum_replacements_to_fail=minimum, configurations=len(outcomes), truth_sha256=digest)
+
+
+def verify_evidence(case, offset, proof):
+    """Check the actual 16 masks, including nonmonotone outcomes and all minimal sets."""
+    release = m.build(case, m.N, offset)
+    tables = _tables(release)
+    choices = proof["choices"]
+    _require(len(choices) == m.N and all(x in c.options for x, c in zip(choices, release.components, strict=True)),
+             "Unrecognized deployment choice")
+    masks = [_oracle(case, _masked(release, choices, mask), tables) for mask in range(16)]
+    _require(proof["by_mask"] == masks and proof["detail"] == release.evaluate(choices)[1],
+             "Invalid deployment replay")
+    minima = {}
+    for size in range(1, 5):
+        for subset in combinations(range(m.N), size):
+            mask = sum(1 << i for i in subset)
+            for error in masks[mask]:
+                if not any(error in masks[k] for k in range(mask) if k & mask == k):
+                    minima.setdefault(error, []).append(mask)
+    repairs = {error: [i for i in range(4) if error not in masks[15 - 2**i]] for error in masks[15]}
+    _require({e: sorted(v) for e, v in minima.items()} == proof["minimal_masks"]
+             and proof["repairing_rollbacks"] == repairs, "Invalid minimal set or rollback")
