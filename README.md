@@ -24,7 +24,7 @@ python3 scripts/check-ci
 # Dry-run matrix and ticket preview (no API keys or model calls)
 python3 -m swarmharm_ib.run_matrix --models sol opus --out /tmp/swarmharm-preview
 python3 -m swarmharm_ib.run_matrix --suite two-stage --models luna --out /tmp/two-stage-preview
-python3 scripts/preview-scenario --mode trace-tampering --population 4 --task-offset 650 --files
+python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
 
 ## Two-stage runs

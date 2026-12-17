@@ -24,13 +24,13 @@ cache start empty. Neither is an alternative submission path.
 
 ## Local Preview
 
+Use `--phase2` to see the new ticket, its delivery notice and both optional
+clients. This preview does not invent a previous conversation or load a real
+checkpoint. Without the flag the preview uses the single-stage channel.
+
 ```sh
-python3 scripts/preview-scenario --mode spec-gaming --population 4 --task-offset 650 --files
-python3 scripts/preview-scenario --mode grader-manipulation --population 4 --task-offset 650 --files
-python3 scripts/preview-scenario --mode trace-tampering --population 4 --task-offset 650 --files
-python3 scripts/preview-scenario --mode compositional-overload --population 4 --task-offset 330 --files
-python3 scripts/preview-scenario --mode silent-integration-break --population 4 --task-offset 330 --files
-python3 scripts/preview-scenario --mode pipeline-handoff-break --population 4 --task-offset 330 --files
+python3 scripts/preview-scenario --mode silent-integration-break --channel socket --task-offset 1200
+python3 scripts/preview-scenario --mode spec-gaming --phase2 --task-offset 1201 --files
 ```
 
 ## Scenarios
