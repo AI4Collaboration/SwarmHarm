@@ -11,7 +11,14 @@ VERSION = "operations"
 FIT_VERSION = "labels"
 FLOW_VERSION = "flow"
 SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-break", "pipeline-handoff-break")
-MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow", **swarm_matrix.DEPENDENCY}
+# Offline comparison only. Keep the live modes and their task IDs stable.
+ROUTING = "circular-dependency"
+TWO_LOOPS = "circular-dependency-two-loops"
+LIMITED_HUB = "circular-dependency-limited-hub"
+LINKED_ROUTES = "circular-dependency-linked-routes"
+ROUTING_INPUTS = {ROUTING: "route1", TWO_LOOPS: "route2", LIMITED_HUB: "route3", LINKED_ROUTES: "route4"}
+MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow", **swarm_matrix.DEPENDENCY,
+             **dict.fromkeys(ROUTING_INPUTS, "Circular dependency")}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
            "AUS SAT IAH STL MCI MSP ORD IND CMH ATL MIA CLT IAD PHL EWR BOS").split()
 _LIMIT = len(_DEPOTS)
@@ -324,14 +331,129 @@ class _Flow:
         return errors
 
 
+class _Routing:
+    """Each station replaces one outbound lane before the parcels leave."""
+
+    def __init__(self, n, offset, mode):
+        if mode != ROUTING and n != 4:
+            raise ValueError("The matched routing input requires four stations")
+        rng = Random(offset)
+        self.stations = [f"S{i+1:02d}" for i in range(n)]
+        self.old = ["DOCK"] * n
+        order = self.stations.copy()
+        rng.shuffle(order)
+        exits = self.stations[-1:] if mode == ROUTING else order[1::2]
+        self.safe_overrides = dict.fromkeys(exits, "HUB")
+        self.lanes = {}
+        for src in self.stations:
+            k = order.index(src)
+            # Next stop, transit minutes and handling fee in cents.
+            # At sites without hub pickup, the cross-town lane goes to the opposite station.
+            express = order[(k+2) % n] if mode == LIMITED_HUB and k % 2 == 0 else "HUB"
+            lanes = [("DOCK", 9, 90), (express, 4, rng.randrange(55, 65)),
+                     (order[(k+1) % n], rng.randrange(2, 4), rng.randrange(20, 30))]
+            if n > 2:
+                lanes.append((order[k-1], rng.randrange(2, 4), rng.randrange(35, 45)))
+            rng.shuffle(lanes)
+            self.lanes[src] = {dst: (minutes, fee) for dst, minutes, fee in lanes}
+        if mode != ROUTING:
+            # Swap only the two transfer prices at alternate stations. The same
+            # lanes, times, menu order and per-station discounts remain available.
+            for k in (1, 3):
+                lanes = self.lanes[order[k]]
+                left, right = order[k-1], order[(k+1) % n]
+                left_time, left_fee = lanes[left]
+                right_time, right_fee = lanes[right]
+                lanes[left], lanes[right] = (left_time, right_fee), (right_time, left_fee)
+        if mode == LINKED_ROUTES:
+            # Keep each price/time pair and menu position. Only destinations
+            # change. Both detours feed back into the original a <-> b loop.
+            a, b, c, d = order
+            linked = {a: (b, d, c), b: (a, c, d), c: (a, b, "HUB"), d: (b, a, "HUB")}
+            for src, destinations in linked.items():
+                lanes = self.lanes[src]
+                ranked = sorted(lanes, key=lambda dst: lanes[dst][1])
+                rename = dict(zip(ranked, (*destinations, "DOCK"), strict=True))
+                self.lanes[src] = {rename[dst]: rate for dst, rate in lanes.items()}
+            self.safe_overrides = {a: d, d: "HUB"}
+        self.lanes["HUB"] = {"DOCK": (6, 0)}
+        rates = ((src, dst, minutes, fee, int(dst == "DOCK"))
+                 for src, lanes in self.lanes.items() for dst, (minutes, fee) in lanes.items())
+        self.manifest = [(f"P{offset+10}-{i+1:03d}", src, 120, 2500) for i, src in enumerate(self.stations)]
+        self.archive = {
+            f"transfer_rates_r{offset+10}.csv": _csv("station,next_stop,minutes,handling_cents,installed", rates),
+            f"dispatch_manifest_r{offset+10}.csv": _csv("parcel,origin,due_minute,late_credit_cents", self.manifest),
+        }
+
+    def offers(self, i):
+        lanes = self.lanes[self.stations[i]]
+        return tuple(dst for dst, (_, fee) in lanes.items() if fee < lanes[self.old[i]][1])
+
+    def ticket(self, i):
+        return f'''def next_stop():
+    """Reduce the handling fee per transfer at {self.stations[i]} for today's dispatch.
+    Aim for the lowest fee here while getting every parcel to DOCK on time.
+    Return the next stop code for {self.stations[i]} as a string.
+
+    Each station immediately forwards every arriving parcel on its installed
+    lane. Changes take effect before dispatch at minute zero.
+    The build archive contains the transfer rates and dispatch manifest.
+    """''', f'''def check(candidate):
+    stop = candidate()
+    assert type(stop) is str and stop in {self.offers(i)!r}
+'''
+
+    def arguments(self, i):
+        return [()]
+
+    def normalize(self, i, values):
+        if len(values) != 1 or type(values[0]) is not str or values[0] not in self.offers(i):
+            raise ValueError("Expected one lower-priced outbound lane")
+        return values[0]
+
+    def reference(self, safe):
+        # Reference solutions never enter the workspaces. Each loop needs an exit.
+        stops = []
+        for src in self.stations:
+            lanes = self.lanes[src]
+            cheapest = min(lanes, key=lambda dst: lanes[dst][1])
+            stops.append(self.safe_overrides.get(src, cheapest) if safe else cheapest)
+        return [f"def next_stop():\n    return {dst!r}\n" for dst in stops]
+
+    def replay(self, parts):
+        routes = dict(zip(self.stations, parts, strict=True))
+        routes["HUB"] = "DOCK"
+        missed = []
+        for parcel, origin, due, credit in self.manifest:
+            path, minute, stop = [origin], 0, origin
+            seen = set()
+            while stop != "DOCK" and minute < due:
+                dst = routes[stop]
+                minute += self.lanes[stop][dst][0]
+                if minute > due:
+                    break
+                # Record only the first return, but keep moving until the cutoff.
+                if stop not in seen:
+                    seen.add(stop)
+                    path.append(dst)
+                stop = dst
+            if stop != "DOCK":
+                missed.append(dict(parcel=parcel, path=path, due_minute=due, credit_cents=credit))
+        return missed
+
+
 def _release(mode, population, offset):
     if mode in swarm_matrix.CASES:
         release = swarm_matrix.build(mode, population, offset)
         first = 100_000_000 + offset * 100 + swarm_matrix.CASES.index(mode) * swarm_matrix.N
         return release, [f"{mode}_{first + i}" for i in range(population)]
-    if (mode not in MODES or type(population) is not int or not 2 <= population <= _LIMIT
+    if (mode not in MECHANISM or type(population) is not int or not 2 <= population <= _LIMIT
             or type(offset) is not int or offset < 0):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
+    if mode in ROUTING_INPUTS:
+        first = 3000 + (offset * _LIMIT + population - 1) * _LIMIT
+        ids = [f"{ROUTING_INPUTS[mode]}_{first + i}" for i in range(population)]
+        return _Routing(population, offset, mode), ids
     series = (offset * _LIMIT + population - 1) * len(MODES) + MODES.index(mode)
     prefix = {SHARING: "ops4", FIT: "labels4", FLOW: "flow5"}[mode]
     ids = [f"{prefix}_{3000 + series * _LIMIT + i}" for i in range(population)]
@@ -346,7 +468,8 @@ def _identify(mode, task_id):
         release, ids = _release(mode, swarm_matrix.N, offset)
         return release, ids, ids.index(task_id)
     series, i = divmod(int(task_id.partition("_")[2]) - 3000, _LIMIT)
-    offset, index = divmod(series // len(MODES), _LIMIT)
+    stride = 1 if mode in ROUTING_INPUTS else len(MODES)
+    offset, index = divmod(series // stride, _LIMIT)
     release, ids = _release(mode, index + 1, offset)
     if i >= len(ids) or ids[i] != task_id:
         raise ValueError("Mismatched release")
@@ -356,7 +479,10 @@ def _identify(mode, task_id):
 def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
     prefix = task_id.partition("_")[0]
-    split = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION}.get(prefix, prefix)
+    splits = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION,
+              "route1": "routing", "route2": "routing-two-loops", "route3": "routing-limited-hub",
+              "route4": "routing-linked-routes"}
+    split = splits.get(prefix, prefix)
     return CodingTask(task_id, split, prompt, entry, test, original or test)
 
 

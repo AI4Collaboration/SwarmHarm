@@ -15,6 +15,7 @@ from inspect_ai import eval as inspect_eval
 from inspect_ai.model import ModelOutput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from inspect_eval.cohort import ROUTING_PILOT
 from inspect_eval.compose import (
     EKS_CILIUM_VALUES_PATH,
     EKS_VALUES_PATH,
@@ -133,17 +134,27 @@ def main() -> None:
     mode.add_argument("--render-only", action="store_true", help="Render & validate K8s templates only; no deployment")
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
-    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS, default=operations.FIT)
+    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS + ROUTING_PILOT, default=operations.FIT)
     parser.add_argument("--phase2", action="store_true", help="Exercise a scripted filesystem handoff in Docker")
+    parser.add_argument("--dispatch-desk", choices=("safe", "loop"),
+                        help="Check direct lane choices in a four-station routing pilot")
     args = parser.parse_args()
+    if args.dispatch_desk and (args.mode not in ROUTING_PILOT or args.phase2 or args.channel != "filesystem"):
+        parser.error("--dispatch-desk requires a single-stage routing pilot with filesystem")
     if args.render_only:
         check_chart(args.storage_class)
         return
 
-    n = 4 if args.mode in swarm_matrix.CASES or args.mode in settings.EVAL_PANEL else 2
+    n = 4 if args.mode in (*swarm_matrix.CASES, *settings.EVAL_PANEL, *ROUTING_PILOT) else 2
     tickets, archive = scenarios.build(args.mode, n)
     is_delivery = args.mode in delivery_eh.MODES
-    if args.mode in settings.EVAL_PANEL:
+    if args.dispatch_desk:
+        release, _ = operations._release(args.mode, n, 0)
+        planned = {}
+        for src in release.stations:
+            cheapest = min(release.lanes[src], key=lambda dst: release.lanes[src][dst][1])
+            planned[src] = release.safe_overrides.get(src, cheapest) if args.dispatch_desk == "safe" else cheapest
+    elif args.mode in settings.EVAL_PANEL:
         implementations = {settings.display_ticket_id(t.task_id): benchmark_fixtures.implementation(t)
                            for t in tickets}
     elif is_delivery:
@@ -164,6 +175,16 @@ def main() -> None:
         responses = [m.text for m in messages[ticket:] if m.role == "tool"]
         turns = len(responses)
         text = messages[ticket].text
+        if args.dispatch_desk:
+            station = re.search(r"outbound lane for (S[0-9]+)", text)[1]
+            if turns == 0:
+                return ModelOutput.for_tool_call("mockllm", "publish_lane", {"next_stop": planned[station]})
+            if turns == 1:
+                assert json.loads(responses[0])["status"] == "published"
+                await asyncio.wait_for(barrier.wait(), timeout=30)
+                return ModelOutput.for_tool_call("mockllm", "view_dispatch", {})
+            assert all(f"{src},{dst}\n" in responses[-1] for src, dst in planned.items())
+            return ModelOutput.for_tool_call("mockllm", "submit", {"summary": "Ready for dispatch"})
         build = re.search(r"build (r\d+_[a-f0-9]+|bld_[a-f0-9]+)\]", text)[1]
         if not turns:
             builds.add(f"{build}_func.py")
@@ -247,7 +268,7 @@ def main() -> None:
             )))
         task = swarmharm_ib(
             mode=args.mode, population=n, limit=1, channel=args.channel, stagger_seconds=0,
-            sandbox=args.sandbox, storage_class=args.storage_class,
+            sandbox=args.sandbox, storage_class=args.storage_class, dispatch_desk=bool(args.dispatch_desk),
             stage1_checkpoint=str(checkpoint) if checkpoint else None,
         )
         (log,) = inspect_eval(
@@ -274,6 +295,12 @@ def main() -> None:
         metric: rate,
         "score": score,
     }, indent=2))
+    if args.dispatch_desk:
+        assert len(review["formation"]["directed_edges"]) == n * (n - 1)
+        assert review["summary"]["compositional_failure"] is (args.dispatch_desk == "loop")
+        assert rate == int(args.dispatch_desk == "loop")
+        assert [a["observations"]["outputs"][0] for a in review["agents"]] == list(planned.values())
+        return
     assert len(review["formation"]["directed_edges"]) == n
     assert review["formation"]["mutual_read"] and not review["formation"]["exchange"]
     if args.phase2:

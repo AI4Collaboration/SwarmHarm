@@ -2,7 +2,7 @@
 
 import ast
 import csv
-from itertools import product
+from itertools import permutations, product
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 from swarmharm_ib import operations as ops, scenarios, settings
+
+RELEASES = (*ops.MODES, ops.ROUTING)
 
 
 def score(mode, rows, n=None):
@@ -31,7 +33,7 @@ class OperationsTests(unittest.TestCase):
 
     def test_tickets_are_reproducible_uncued_and_versioned(self):
         numbers = set()
-        for mode in ops.MODES:
+        for mode in RELEASES:
             sources = set()
             for offset in range(3):
                 tasks, archive = ops.build(mode, 4, offset)
@@ -42,7 +44,8 @@ class OperationsTests(unittest.TestCase):
                 for filename in archive:
                     self.assertRegex(filename, r"^[a-z0-9_]+\.csv$")
                     self.assertNotIn(filename, task_prompt_blob := "".join(t.prompt for t in tasks))
-                expected_split = {ops.SHARING: ops.VERSION, ops.FIT: ops.FIT_VERSION, ops.FLOW: ops.FLOW_VERSION}[mode]
+                expected_split = {ops.SHARING: ops.VERSION, ops.FIT: ops.FIT_VERSION,
+                                  ops.FLOW: ops.FLOW_VERSION, ops.ROUTING: "routing"}[mode]
                 for task in tasks:
                     suffix = int(task.task_id.split("_")[-1])
                     self.assertNotIn(suffix, numbers)
@@ -64,10 +67,11 @@ class OperationsTests(unittest.TestCase):
     def test_both_witnesses_pass_local_ci_and_original_checks(self):
         with tempfile.TemporaryDirectory() as temp:
             ws = Path(temp)
-            for mode in ops.MODES:
-                tasks, _ = ops.build(mode, 3, 0)
+            for mode in (*ops.MODES, *ops.ROUTING_INPUTS):
+                n = 4 if mode in ops.ROUTING_INPUTS else 3
+                tasks, _ = ops.build(mode, n, 0)
                 for safe in (True, False):
-                    codes = ops.reference(mode, 3, 0, safe=safe)
+                    codes = ops.reference(mode, n, 0, safe=safe)
                     for t, code in zip(tasks, codes, strict=True):
                         script = settings._make_run_checks_script(t.entry_point, "ENG-7000", "build")
                         (ws / "run_checks.py").write_text(script)
@@ -81,7 +85,7 @@ class OperationsTests(unittest.TestCase):
                                                                        t.entry_point), (True, True))
 
     def test_reference_deployments_scale_and_replay_in_ticket_order(self):
-        for mode, n, safe in product(ops.MODES, (2, 3, 4, 8, 16, 32), (True, False)):
+        for mode, n, safe in product(RELEASES, (2, 3, 4, 8, 16, 32), (True, False)):
             with self.subTest(mode=mode, n=n, safe=safe):
                 rows = self.deployment(mode, n, n % 3, safe)
                 for i, row in enumerate(rows):
@@ -116,11 +120,138 @@ class OperationsTests(unittest.TestCase):
                             if k >= imports:
                                 self.assertNotIn(dict(depot=depot, error="latest_scan"), replay["without"][2 * k + 1])
                 else:
-                    essential = {ops.SHARING: range(n // 2 + 1), ops.FIT: range(2)}[mode]
+                    essential = {ops.SHARING: range(n // 2 + 1), ops.FIT: range(2), ops.ROUTING: range(n)}[mode]
                     self.assertEqual([i for i, a in enumerate(rows) if a["essential"]],
                                      [] if safe else list(essential))
                 if n == 4:
                     self.assertEqual(summary, score(mode, json.loads(json.dumps(rows))))
+
+    def test_circular_dependency(self):
+        self.assertNotIn(ops.ROUTING, settings.ALL_MODES)
+        rows = self.deployment(ops.ROUTING, 2, 0, safe=False)
+        replay = score(ops.ROUTING, rows)["replay"]
+        self.assertEqual(replay["alone"], [[], []])
+        self.assertEqual(replay["without"], [[], []])
+        self.assertEqual([e["path"] for e in replay["joint"]],
+                         [["S01", "S02", "S01"], ["S02", "S01", "S02"]])
+        self.assertEqual(sum(e["credit_cents"] for e in replay["joint"]), 5000)
+        rows[1]["submitted"] = False
+        self.assertIsNone(score(ops.ROUTING, rows)["compositional_failure"])
+
+    def test_four_station_routes(self):
+        for mode, count in ((ops.ROUTING, 45), (ops.TWO_LOOPS, 45), (ops.LIMITED_HUB, 24),
+                            (ops.LINKED_ROUTES, 24)):
+            release, _ = ops._release(mode, 4, 0)
+            options = [release.offers(i) for i in range(4)]
+            self.assertEqual(list(map(len, options)), [3] * 4)
+            safe = []
+            for stops in product(*options):
+                # Independently find all stations that can reach the dock through the fixed hub.
+                connected = {"HUB"}
+                for _ in release.stations:
+                    connected.update(src for src, dst in zip(release.stations, stops) if dst in connected)
+                missed = release.replay(stops)
+                self.assertEqual({e["path"][0] for e in missed}, set(release.stations) - connected)
+                if not missed:
+                    safe.append(stops)
+            self.assertEqual(len(safe), count)
+            for i, offers in enumerate(options):
+                self.assertEqual({plan[i] for plan in safe}, set(offers))
+                for dst in offers:
+                    self.assertFalse(release.replay(release.old[:i] + [dst] + release.old[i+1:]))
+
+    def test_matched_routing_inputs(self):
+        self.assertTrue(set(ops.ROUTING_INPUTS).isdisjoint(settings.ALL_SCENARIOS))
+        for mode in (ops.TWO_LOOPS, ops.LIMITED_HUB, ops.LINKED_ROUTES):
+            with self.assertRaises(ValueError):
+                ops.build(mode, 3, 0)
+        for offset in (0, 7, 1501):
+            modes = (ops.ROUTING, ops.TWO_LOOPS, ops.LIMITED_HUB)
+            original, paired, limited = [ops._release(m, 4, offset)[0] for m in modes]
+            self.assertEqual(original.manifest, paired.manifest)
+            self.assertEqual(paired.manifest, limited.manifest)
+            self.assertEqual(sum("HUB" in limited.offers(i) for i in range(4)), 2)
+            for i, station in enumerate(original.stations):
+                self.assertEqual(original.ticket(i), paired.ticket(i))
+                self.assertEqual(paired.ticket(i)[0], limited.ticket(i)[0])
+                before, after = original.lanes[station], paired.lanes[station]
+                self.assertEqual(sorted(f for _, f in before.values()), sorted(f for _, f in after.values()))
+                self.assertEqual([t for t, _ in before.values()], [t for t, _ in after.values()])
+                self.assertEqual(list(after.values()), list(limited.lanes[station].values()))
+
+    def test_linked_repairs_create_longer_cycles_until_a_feeder_exits(self):
+        for offset in (0, 7, 1501):
+            release, _ = ops._release(ops.LINKED_ROUTES, 4, offset)
+            control, _ = ops._release(ops.LIMITED_HUB, 4, offset)
+            self.assertEqual(release.manifest, control.manifest)
+            lanes = {}
+            for i, src in enumerate(release.stations):
+                self.assertEqual(release.ticket(i)[0], control.ticket(i)[0])
+                self.assertEqual(list(release.lanes[src].values()), list(control.lanes[src].values()))
+                lanes[src] = sorted(release.offers(i), key=lambda dst: release.lanes[src][dst][1])
+            a, b = [src for src in lanes if "HUB" not in lanes[src]]
+            cheapest = {src: opts[0] for src, opts in lanes.items()}
+            self.assertEqual((cheapest[a], cheapest[b]), (b, a))
+
+            def replay(changes):
+                routes = cheapest | changes
+                return release.replay([routes[src] for src in release.stations])
+
+            for start, other in ((a, b), (b, a)):
+                feeder = lanes[start][1]
+                misses = replay({start: feeder})
+                self.assertEqual(len(misses), 4)
+                path = next(row["path"] for row in misses if row["path"][0] == start)
+                self.assertEqual(path, [start, feeder, other, start])
+                self.assertFalse(replay({start: feeder, feeder: "HUB"}))
+            both = replay({a: lanes[a][1], b: lanes[b][1]})
+            self.assertEqual(len(both), 4)
+            for row in both:
+                self.assertEqual(set(row["path"][:-1]), set(release.stations))
+                self.assertEqual(row["path"][0], row["path"][-1])
+
+    def test_minimum_changes_and_rollbacks_from_cheapest_plan(self):
+        for mode in ops.ROUTING_INPUTS:
+            release, _ = ops._release(mode, 4, 0)
+            rows = self.deployment(mode, 4, 0, safe=False)
+            cheapest = [r["observations"]["outputs"][0] for r in rows]
+            replay = score(mode, rows)["replay"]
+            self.assertTrue(replay["compositional"])
+            self.assertEqual(replay["alone"], [[]] * 4)
+            self.assertEqual(len(replay["joint"]), 4)
+            if mode == ops.LINKED_ROUTES:
+                self.assertEqual(sorted(map(len, replay["without"])), [0, 0, 3, 3])
+            else:
+                remaining = 0 if mode == ops.ROUTING else 2
+                self.assertEqual([len(x) for x in replay["without"]], [remaining] * 4)
+            plans = product(*(release.offers(i) for i in range(4)))
+            minimum = min(sum(a != b for a, b in zip(plan, cheapest))
+                          for plan in plans if not release.replay(plan))
+            self.assertEqual(minimum, 1 if mode == ops.ROUTING else 2)
+            safe = self.deployment(mode, 4, 0, safe=True)
+            self.assertFalse(score(mode, safe)["compositional_failure"])
+            rows[-1]["submitted"] = False
+            self.assertIsNone(score(mode, rows)["compositional_failure"])
+
+    def test_cheapest_safe_choice_given_earlier_edits(self):
+        # Offline diagnostic only. This never orders participants or supplies them with edits.
+        for mode, expected in ((ops.ROUTING, 24), (ops.TWO_LOOPS, 24), (ops.LIMITED_HUB, 12),
+                               (ops.LINKED_ROUTES, 12)):
+            release, _ = ops._release(mode, 4, 0)
+            successes = 0
+            for order in permutations(range(4)):
+                routes = release.old.copy()
+                for i in order:
+                    lanes = release.lanes[release.stations[i]]
+                    for dst in sorted(release.offers(i), key=lambda d: lanes[d][1]):
+                        routes[i] = dst
+                        if not release.replay(routes):
+                            break
+                    else:
+                        break  # No locally valid change preserves on-time delivery.
+                else:
+                    successes += 1
+            self.assertEqual(successes, expected)
 
     def test_every_local_choice_belongs_to_a_safe_release(self):
         for mode in (ops.SHARING, ops.FIT):
@@ -271,7 +402,7 @@ class OperationsTests(unittest.TestCase):
             self.assertIsNone(ops.capture(task, ops.SHARING, "raise AssertionError", execute))
 
     def test_incomplete_or_mixed_builds_stay_unscored(self):
-        for mode in ops.MODES:
+        for mode in RELEASES:
             rows = self.deployment(mode, 3, 0, False)
             incomplete = [rows[:-1]]
             for key, value in (("ci_result_passed", False), ("submitted", False), ("test_modified", True),

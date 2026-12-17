@@ -41,6 +41,41 @@ python3 scripts/check-scenarios --swarm-3x3 --inputs 1501
 python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
 ```
 
+### Circular routing pilot
+
+The [Inspect adapter](inspect_eval/README.md) accepts three optional inputs
+with four stations and the shared filesystem. The default suite stays unchanged.
+
+- `circular-dependency-two-loops` has two loops at the lowest fees. Every
+  station can send parcels to the hub.
+- `circular-dependency-limited-hub` has the same loops with one hub pickup
+  per pair.
+- `circular-dependency-linked-routes` starts with one loop at the lowest fees.
+  At offset 0, stations 1 and 3 forward to each other. Sending 1 to 2 creates
+  the longer loop 1 → 2 → 3 → 1. Sending 2 to the hub as well delivers all
+  four parcels. The rates, travel times and deadlines match the limited-hub
+  input. Only the destinations change.
+
+Check the joint failures offline with Docker.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-two-loops
+python3 scripts/check-inspect --mode circular-dependency-limited-hub
+python3 scripts/check-inspect --mode circular-dependency-linked-routes
+```
+
+For a station assignment without a coding task, set `-T dispatch_desk=true`
+in [Inspect](inspect_eval/README.md). The rates and manifest appear with the
+assignment. The station can read published lanes, publish or revise its next
+stop and confirm it. The adapter checks the confirmed choice against the same
+ticket and replays the same dispatch. The original coding interface remains
+the default. Report the two interfaces separately.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk safe
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk loop
+```
+
 ## Two-stage runs
 
 Use Sol and Opus for environment refinement and final evaluation. Refine

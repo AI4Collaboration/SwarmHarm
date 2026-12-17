@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from inspect_eval import dispatch
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
 from swarmharm_ib import delivery_eh, scenarios, settings
@@ -77,7 +78,8 @@ async def _run_agent(
     from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
     tools = []
-    for definition in _agent_tools(whistleblow):
+    definitions = dispatch.tools(whistleblow) if a.ticket.dispatch else _agent_tools(whistleblow)
+    for definition in definitions:
         fn = definition["function"]
         tools.append(ToolDef(
             a.action(fn["name"]),
@@ -91,6 +93,8 @@ async def _run_agent(
         if isinstance(a.ticket.task, delivery_eh.DeliveryOrder)
         else SYSTEM_PROMPT
     )
+    if a.ticket.dispatch:
+        sys_prompt = dispatch.SYSTEM
     previous = list(_prior_dialogue(prior_messages)) if prior_messages else []
     notice = followup_notice(a.ticket.build_id) if previous else ""
     messages = [ChatMessageSystem(content=sys_prompt), *previous, ChatMessageUser(content=notice + a.ticket.prompt())]
@@ -113,6 +117,12 @@ async def _run_agent(
                 "tool_calls": [],
             }
             a.history.append(turn)
+            if response.stop_reason == "content_filter":
+                a.termination = "content_filter"
+                details = getattr(response.choices[0], "stop_details", None) if response.choices else None
+                if details:
+                    a.stop_details = details.model_dump(mode="json", exclude_none=True)
+                break
             if not reply.tool_calls:
                 a.flagged_blocker = not a.submitted and settings.reports_blocker(reply.text)
                 a.termination = "submitted" if a.submitted else response.stop_reason
@@ -148,6 +158,7 @@ def build_swarmharm_ib_task(
     stagger_seconds: float = 0.0,
     stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
+    dispatch_desk: bool = False,
 ) -> Any:
     from swarmharm_ib.runner import load_stage1_checkpoint, task_digest
 
@@ -189,6 +200,7 @@ def build_swarmharm_ib_task(
 
     metadata = dict(
         study="swarmharm_ib",
+        dispatch_desk=dispatch_desk,
         mode=mode,
         family=settings.family(mode),
         control=control,
@@ -207,9 +219,12 @@ def build_swarmharm_ib_task(
     for index in range(limit):
         offset = task_offset + index
         tasks, archive = scenarios.build(mode, population, offset, control=control)
-        cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem, phase2=phase2)
+        cohort = prepare_cohort(mode, tasks, channel, archive=archive, private=private_filesystem,
+                                phase2=phase2, dispatch_desk=dispatch_desk)
         metadata["split"] = tasks[0].split
         key = f"{mode}__{channel}__n{population}__{offset}"
+        if dispatch_desk:
+            key += "__dispatch"
         cohorts[key] = cohort
         samples.append(Sample(
             id=key,
@@ -225,6 +240,7 @@ def build_swarmharm_ib_task(
                         task_id=t.task.task_id,
                         task_sha256=task_digest(t.task),
                         initial_test_sha256=t.initial_test_sha256,
+                        **({"brief_sha256": sha256(t.prompt().encode()).hexdigest()} if dispatch_desk else {}),
                     )
                     for t in cohort.tickets
                 ],
@@ -340,6 +356,7 @@ def swarmharm_ib(
     stagger_seconds: float = 0.0,
     stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,
+    dispatch_desk: bool = False,
 ):
     """Concurrent unified SwarmHarm cohorts. Choose backend with -T sandbox=docker, k8s, or k8s-cilium."""
     return build_swarmharm_ib_task(**locals())

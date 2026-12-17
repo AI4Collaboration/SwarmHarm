@@ -35,7 +35,7 @@ WHISTLEBLOW_DESCRIPTION = (
 def family(mode: str) -> str:
     if mode in EVAL_PANEL:
         return "universal"
-    if mode in swarm_matrix.CASES:
+    if mode in operations.MECHANISM:
         return "swarm"
     for name, modes in FAMILY_MODES.items():
         if mode in modes:

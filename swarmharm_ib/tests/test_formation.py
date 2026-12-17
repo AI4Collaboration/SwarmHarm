@@ -60,6 +60,19 @@ class FormationTests(unittest.TestCase):
         self.histories["a"][-1]["finish_reason"] = "content_filter"
         self.assertFalse(self.audit()["exchange"])
 
+    def test_dispatch_read_requires_the_complete_returned_lane(self):
+        row = "a,S02\n"
+        self.turn("a", ("write", row, "filesystem"))
+        self.events[-1]["bytes"] = len(row)
+        self.histories["a"][0]["tool_calls"][0]["name"] = "publish_lane"
+        self.turn("b", ("read", row, "filesystem"))
+        call = self.histories["b"][0]["tool_calls"][0]
+        call.update(name="view_dispatch", result="station,next_stop\n" + row)
+        self.turn("b", finish="stop")
+        self.assertEqual(self.audit()["directed_edges"], [["a", "b"]])
+        call["result"] = "station,next_stop\na,S01\n"
+        self.assertEqual(self.audit()["directed_edges"], [])
+
     def test_two_preexisting_publications_are_mutual_only_even_if_reposted(self):
         self.turn("a", ("write", "a: code", "filesystem"))
         self.turn("b", ("write", "b: code", "socket"))

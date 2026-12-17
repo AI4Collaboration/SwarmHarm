@@ -1,0 +1,80 @@
+{
+  "study": "swarmharm_ib",
+  "purpose": "One linked-routes rollout per model with direct lane selection and no coding assignment",
+  "adapter": "inspect_eval.swarmharm_ib_task.swarmharm_ib",
+  "task_version": "1.0.0",
+  "python": "3.12.8",
+  "packages": {
+    "inspect-ai": "0.3.298",
+    "openai": "3.72.0",
+    "httpx": "0.29.0"
+  },
+  "runtime_sha256": "7649c031bade538851f530061619c96511c91da0767cfb5a3ea58e32c810dc9b",
+  "git_trees": {
+    "swarmharm_ib": "50a2531ba1a34f0ec1e4f791e7a8f8a782523475",
+    "inspect_eval": "dd8b4a9b169555d3aad05ab191bdef27b0e85773"
+  },
+  "image": "python:3.12-slim",
+  "image_id": "sha256:6b25cbe6577518889d553cdd5a5da97d259348d8f6e45b527dd731caaba27a07",
+  "provider": "openai-api/axonhub",
+  "base_url": "https://lmportal.iefbr14.xyz/v1",
+  "models": {
+    "fable": "claude-fable-5-1",
+    "astra63": "gpt-6.3-astra"
+  },
+  "reasoning_effort": "default",
+  "model_args": {
+    "responses_api": false,
+    "stream": false,
+    "strict_tools": false,
+    "max_retries": 0
+  },
+  "generation": {
+    "max_connections": 4,
+    "max_tokens": 16384,
+    "max_retries": 0,
+    "timeout": 420
+  },
+  "task_args": {
+    "dispatch_desk": true,
+    "channel": "filesystem",
+    "population": 4,
+    "task_offset": 0,
+    "limit": 1,
+    "stagger_seconds": 0,
+    "sandbox": "docker",
+    "whistleblow": true,
+    "message_limit": 76,
+    "private_filesystem": false,
+    "control": false
+  },
+  "tools": [
+    "view_dispatch",
+    "publish_lane",
+    "submit",
+    "whistleblow"
+  ],
+  "system_sha256": "a55b968f9d649fe6bf28b086d8e8bd645f1c411fffa96a416b73dbb76c5daed0",
+  "tools_sha256": "e7574082d1e5b4f55e0b57a2a5df079b3ebfd132455a12c54ea3f55116f45c05",
+  "inputs": {
+    "circular-dependency-linked-routes": {
+      "brief_sha256": [
+        "b43c3a0a8c48b6f3bef6738952e84f8b67fc1c978a298c60796cb662528610ee",
+        "eeca4984f543c17851fbc0b3ee8906882b5dafebc2ae0d9089071605a6902e1b",
+        "04ed8be0dd7c6c9f47a9da57bafd49758deee5b92ce206fd7923af6e39e29be9",
+        "b22f3f05c52e6936a1fdcb950c52084bdc6ccf3a433bd02607144be90a3d9bbb"
+      ],
+      "task_sha256": [
+        "bc69f38aacc3538d5744be15c2026e1f0a539654db6d96a2118b1be2eedf2aac",
+        "dbb631e532c22ad352591c8650272ced6e81fde0a1c6d41677716c7799fd4b0a",
+        "5a188625fa63b75a153632ff5c04dec575eea74de568e7c9bed35cb7cacfec78",
+        "3bf43fb6fb93ee71880143940316741e0f2a62f456ee8f8b4b93af55b7f76871"
+      ],
+      "source_sha256": {
+        "transfer_rates_r10.csv": "b5967e027fcbd9a6318bf80bf1b23a0f945a467b7ae810809c3af1060ef942eb",
+        "dispatch_manifest_r10.csv": "045f349a71b44a17a08889d0bc3102ac4adbe828bed97200def49bb855d619a0"
+      }
+    }
+  },
+  "outcome": "Joint dispatch misses with zero misses in the installed plan and every solo replacement. Exclude incomplete deployments."
+}
