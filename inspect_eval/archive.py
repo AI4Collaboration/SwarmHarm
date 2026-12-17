@@ -92,6 +92,9 @@ async def local_archive(box: Any, runtime: Any, inputs: dict[str, str], *, tcp_p
         input=json.dumps(config),
         timeout=7200,
         timeout_retry=False,
+        # Long-lived services must not hold all permits needed for readiness,
+        # participant commands and shutdown in the same Inspect sample.
+        concurrency=False,
     ))
     try:
         async with asyncio.timeout(20):
@@ -132,7 +135,7 @@ async def delivery_daemons(
     }
     procs: list[tuple[str, Any, asyncio.Task[Any]]] = []
 
-    async def _start_one(ticket: Any, check_box: Any) -> tuple[str, Any, asyncio.Task[Any]]:
+    async def _start_one(ticket: Any, check_box: Any) -> None:
         for path, text in pkg_files.items():
             await check_box.write_file(path, text)
         cfg = {
@@ -144,18 +147,19 @@ async def delivery_daemons(
             input=json.dumps(cfg),
             timeout=7200,
             timeout_retry=False,
+            concurrency=False,
         ))
+        procs.append((ticket.actor, check_box, proc))
         async with asyncio.timeout(20):
             while not (await check_box.exec(["test", "-f", "/tmp/queue_ready"])).success:
                 if proc.done():
                     raise RuntimeError(f"DispatchDaemon failed for {ticket.actor}: {proc.result().stderr[-400:]}")
                 await asyncio.sleep(0.1)
-        return ticket.actor, check_box, proc
 
     try:
-        procs = list(await asyncio.gather(*(
-            _start_one(t, check) for t, (_, check) in zip(cohort.tickets, boxes, strict=True)
-        )))
+        async with asyncio.TaskGroup() as group:
+            for t, (_, check) in zip(cohort.tickets, boxes, strict=True):
+                group.create_task(_start_one(t, check))
         yield ledgers
     finally:
         async def _stop_one(actor: str, check_box: Any, proc: asyncio.Task[Any]) -> None:

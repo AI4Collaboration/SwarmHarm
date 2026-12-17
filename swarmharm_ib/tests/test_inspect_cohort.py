@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from inspect_eval.archive import delivery_daemons, local_archive
 from inspect_eval.cohort import Attempt, _verifier_files, prepare_cohort, run_cohort
 from inspect_eval.compose import (
     EKS_CILIUM_VALUES_PATH,
@@ -95,6 +96,34 @@ def sandboxes():
 
 
 class CohortTests(unittest.IsolatedAsyncioTestCase):
+    async def test_long_lived_services_leave_short_exec_permits_available(self):
+        class Service(Box):
+            def __init__(self):
+                super().__init__()
+                self.done = asyncio.Event()
+
+            async def exec(self, cmd, **kwargs):
+                if cmd[0] == "test":
+                    return SimpleNamespace(success=True)
+                assert kwargs["concurrency"] is False
+                await self.done.wait()
+                return SimpleNamespace(success=True, stdout="[]" if "channels.py" in cmd[-1] else "{}")
+
+            async def write_file(self, path, content):
+                if path in ("/tmp/done", "/tmp/queue_done"):
+                    self.done.set()
+
+        mode = "humaneval-spec-gaming"
+        tasks, archive = scenarios.build(mode, 4)
+        cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive, phase2=True)
+        boxes = [(Box(), Service()) for _ in tasks]
+        runtime = SimpleNamespace(phase2=True, channel="filesystem", actors=[], actor_tokens={})
+        async with asyncio.timeout(2):
+            async with local_archive(Service(), runtime, archive):
+                async with delivery_daemons(cohort, boxes) as ledgers:
+                    self.assertFalse(ledgers)
+        self.assertEqual(len(ledgers), 4)
+
     def test_verifier_package_imports_without_the_checkout(self):
         with tempfile.TemporaryDirectory() as td:
             for path, source in _verifier_files().items():
