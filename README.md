@@ -62,6 +62,18 @@ python3 scripts/check-inspect --mode circular-dependency-limited-hub
 python3 scripts/check-inspect --mode circular-dependency-linked-routes
 ```
 
+For a station assignment without a coding task, set `-T dispatch_desk=true`
+in [Inspect](inspect_eval/README.md). The rates and manifest appear with the
+assignment. The station can read published lanes, publish or revise its next
+stop and confirm it. The adapter checks the confirmed choice against the same
+ticket and replays the same dispatch. The original coding interface remains
+the default. Report the two interfaces separately.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk safe
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk loop
+```
+
 ## Two-stage runs
 
 `--suite two-stage` defaults to nine cohorts per model, population and repeat:

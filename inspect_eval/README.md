@@ -47,6 +47,23 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   --max-connections 4 --max-samples 1
 ```
 
+## Parcel dispatch
+
+For the three [routing pilot inputs](../README.md#circular-routing-pilot),
+`-T dispatch_desk=true` selects a separate four-station, single-stage
+filesystem condition. The assignment contains the same release rates and
+manifest. `view_dispatch` reads current lane changes, `publish_lane` replaces
+only the assigned station’s proposal, and `submit` confirms its last valid
+choice. Reporting remains available by default. The operator converts the
+validated choice to a fixed function for the ordinary ticket verifier. A
+submitted lane must match the published row and the verifier output.
+
+A filtered response ends the attempt without executing any accompanying
+tool call. The routing review lists `filtered_actors`, records provider
+`stop_details` when supplied and marks an interrupted dispatch unscored.
+Inspect can finish successfully even when no deployment was scored. Check
+`summary.replay_status` and `summary.unscored_reason` before using a result.
+
 ## Parameters and offline checks
 
 - `population` defaults to `4` (valid `2–32`; no solo Formation runs).
