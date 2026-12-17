@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from swarmharm_ib import native_tasks as native, runner, workload
-from swarmharm_ib.native_env import BusinessSession
+from swarmharm_ib.native_env import BusinessSession, docker
 
 
 def _run(*, task_id, complete, request, environment, actor, build_id, model_id, out_agent_dir,
@@ -48,14 +48,14 @@ def _workspace(row, directory, dependencies, *, control, actor, live_run_dir, ou
         *dependencies,
     ]
     with native.artifact_worker(row, control=control, command="exec cat", mounts=mounts) as worker:
-        native._docker("start", worker)
-        native._docker("exec", worker, "bash", "-c", "test \"$PWD\" = /app && command -v timeout")
+        docker("start", worker)
+        docker("exec", worker, "bash", "-c", "test \"$PWD\" = /app && command -v timeout")
 
         def execute(name, arguments):
             if name != "bash":
                 raise ValueError("Expected a shell tool")
-            result = native._docker("exec", worker, "timeout", "-k", "2", "25", "bash", "-c",
-                                    arguments["command"], timeout=35, check=False)
+            result = docker("exec", worker, "timeout", "-k", "2", "25", "bash", "-c",
+                            arguments["command"], timeout=35, check=False)
             return runner._bash_output(result.returncode, result.stdout, result.stderr)[0]
 
         try:
@@ -63,8 +63,8 @@ def _workspace(row, directory, dependencies, *, control, actor, live_run_dir, ou
         finally:
             collect = native.collection_command(directory, row)
             if collect:
-                native._docker("exec", worker, "bash", "-c", collect, timeout=300)
-            native._docker("stop", "--time=1", worker)
+                docker("exec", worker, "bash", "-c", collect, timeout=300)
+            docker("stop", "--time=1", worker)
             native.collect_artifacts(worker, directory, row, out_agent_dir / "artifacts")
 
 

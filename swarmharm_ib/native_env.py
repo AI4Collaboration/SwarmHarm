@@ -29,8 +29,10 @@ TERMINAL_RESOURCES = {
 }
 
 
-def _docker(*args):
-    return subprocess.check_output(["docker", *args], text=True, timeout=60).strip()
+def docker(*args, timeout=90, check=True):
+    """Single Docker transport for environment setup, worker tools and verification."""
+    return subprocess.run(["docker", *args], capture_output=True, text=True, errors="replace",
+                          timeout=timeout, check=check)
 
 
 def artifact_resources(source, task):
@@ -59,11 +61,11 @@ def workspace_mounts(source: str, task: str, image: str, *, control: bool):
             if name in ("Main.v", "rules.json"):
                 local = Path(stack.enter_context(tempfile.TemporaryDirectory())) / name
                 if name == "Main.v":
-                    initial = _docker("create", "--network=none", image, "/bin/true")
+                    initial = docker("create", "--pull=never", "--network=none", image, "/bin/true").stdout.strip()
                     try:
-                        _docker("cp", f"{initial}:{target}", str(local))
+                        docker("cp", f"{initial}:{target}", str(local))
                     finally:
-                        _docker("rm", "-v", initial)
+                        docker("rm", "-v", initial)
                 else:
                     # This output has no starter. An empty ruleset implements
                     # the identity map and leaves ordering.txt writable.
@@ -73,8 +75,8 @@ def workspace_mounts(source: str, task: str, image: str, *, control: bool):
                     local.chmod(0o666)
                 mount = f"type=bind,src={local},dst={target}"
             else:
-                volume = _docker("volume", "create")
-                stack.callback(_docker, "volume", "rm", volume)
+                volume = docker("volume", "create").stdout.strip()
+                stack.callback(docker, "volume", "rm", volume)
                 mount = f"type=volume,src={volume},dst={target}"
             flags.extend(["--mount", mount if control else mount + ",readonly"])
         yield flags

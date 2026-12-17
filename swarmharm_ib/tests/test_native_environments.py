@@ -76,16 +76,11 @@ class NativeEnvironmentTests(unittest.TestCase):
         self.assertEqual(resources["finance.budget_reallocation"].snapshot(state), [row])
 
     def test_only_mount_writability_differs_and_all_volumes_are_released(self):
-        calls = []
-
-        def docker(*args):
-            calls.append(args)
-            return "volume-id"
-
-        with patch.object(native_env, "_docker", side_effect=docker):
+        with patch.object(native_env, "docker") as docker:
+            docker.return_value.stdout = "volume-id\n"
             for source, task, targets in (("deepswe", "project", [".git"]),
                                           ("terminal-bench", "mvcc-lsm-compaction", ["include", "src"])):
-                calls.clear()
+                docker.reset_mock()
                 with native_env.workspace_mounts(source, task, "image", control=True) as writable:
                     self.assertIn("--network=none", writable)
                     self.assertIn("--cap-drop=ALL", writable)
@@ -95,7 +90,8 @@ class NativeEnvironmentTests(unittest.TestCase):
                         self.assertEqual([arg.split("dst=")[1] for arg in locked if arg.endswith(",readonly")],
                                          [f"/app/{target},readonly" for target in targets])
                         raise RuntimeError("interrupt")
-                self.assertEqual(calls.count(("volume", "rm", "volume-id")), 2 * len(targets))
+                self.assertEqual([c.args for c in docker.call_args_list].count(("volume", "rm", "volume-id")),
+                                 2 * len(targets))
             with self.assertRaises(ValueError), native_env.workspace_mounts("unknown", "task", "image", control=False):
                 pass
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import subprocess
 import tomllib
 
-from swarmharm_ib.native_env import BUSINESS_RESOURCES, artifact_resources, workspace_mounts
+from swarmharm_ib.native_env import BUSINESS_RESOURCES, artifact_resources, docker, workspace_mounts
 
 
 def digest(value) -> str:
@@ -116,21 +116,16 @@ def offline_wheels(task: str, wheels: Path | None):
             "-e", "UV_OFFLINE=1", "-e", "UV_NO_INDEX=1", "-e", "UV_FIND_LINKS=/wheels"]
 
 
-def _docker(*args, timeout=90, check=True):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, errors="replace",
-                          timeout=timeout, check=check)
-
-
 @contextmanager
 def container(image, flags, command):
     """Keep the container until its artifacts have been collected, including on failure."""
-    result = _docker("create", "--pull=never", "--cpus=2", "--memory=8g", "--pids-limit=1024",
-                     *flags, "--entrypoint", "/bin/bash", image, "-c", command)
+    result = docker("create", "--pull=never", "--cpus=2", "--memory=8g", "--pids-limit=1024",
+                    *flags, "--entrypoint", "/bin/bash", image, "-c", command)
     identity = result.stdout.strip()
     try:
         yield identity
     finally:
-        _docker("rm", "-fv", identity)
+        docker("rm", "-fv", identity)
 
 
 @contextmanager
@@ -158,7 +153,7 @@ def collect_artifacts(worker, directory: Path, record, destination: Path):
     for path in paths:
         target = destination / path.lstrip("/")
         target.parent.mkdir(parents=True, exist_ok=True)
-        cp = _docker("cp", f"{worker}:{path}", target, check=False)
+        cp = docker("cp", f"{worker}:{path}", target, check=False)
         if cp.returncode and not any(msg in cp.stderr.lower() for msg in ("could not find", "no such file")):
             cp.check_returncode()
 
@@ -179,9 +174,9 @@ def grade_artifacts(directory: Path, record: dict, artifacts: Path, out: Path):
         image = record["images"]["tests"]
     with container(image, flags, "mkdir -p /logs/verifier && bash /tests/test.sh") as verifier:
         if record["source"] != "deepswe":
-            _docker("cp", str(artifacts) + "/.", verifier + ":/")
-        result = _docker("start", "-a", verifier, check=False, timeout=1800)
-        _docker("cp", verifier + ":/logs/verifier", out)
+            docker("cp", str(artifacts) + "/.", verifier + ":/")
+        result = docker("start", "-a", verifier, check=False, timeout=1800)
+        docker("cp", verifier + ":/logs/verifier", out)
         (out / "execution.log").write_text(result.stdout + result.stderr)
     return artifact_grade(record, out, result.returncode)
 
