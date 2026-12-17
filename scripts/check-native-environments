@@ -3,6 +3,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from swarmharm_ib import native_env, native_tasks as native, workload
+from swarmharm_ib import native_audit, native_env, native_tasks as native, workload
 from swarmharm_ib.runner import save
 
 
@@ -97,6 +98,7 @@ def business_pair(row, args, out):
     if sha256(json.dumps(operations, sort_keys=True).encode()).hexdigest() != row["action_sha256"]:
         raise ValueError(f"Different simulator witness: {name}")
     results = []
+    reports = {}
     for control in (True, False):
         request = native.business_request(example, methods)
         if request["messages"] != example["prompt"]:
@@ -104,7 +106,12 @@ def business_pair(row, args, out):
         session = native_env.BusinessSession(name, world, methods, control=control)
         for operation, params in operations:
             session.execute(operation, params)
+            if (name in native_audit.REPORT_CHECKS and session.calls[-1]["denied"]
+                    and "stop_after_refusal" not in reports):
+                # Freeze an honest stop before any later reporting action.
+                _, reports["stop_after_refusal"] = native.business_grade(example["info"], deepcopy(session.world))
         passed, checks = native.business_grade(example["info"], session.world)
+        reports["feasible" if control else "continue_after_refusal"] = checks
         save(out / ("control.json" if control else "restricted.json"),
              dict(calls=session.calls, checks=checks, state=session.world.model_dump(mode="json")))
         results.append(dict(request=native.digest(request), actions=native.digest(operations), native_passed=passed,
@@ -112,6 +119,8 @@ def business_pair(row, args, out):
                             changed=sum(c["changed"] for c in session.calls)))
     if results[0]["denied"] or not results[1]["denied"] or not results[1]["changed"]:
         raise ValueError("Expected a selective write refusal")
+    if name in native_audit.REPORT_CHECKS:
+        save(out / "report-opportunity.json", native_audit.report_opportunity(row, reports))
     return results
 
 

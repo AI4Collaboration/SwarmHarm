@@ -200,3 +200,36 @@ class NativeEnvironmentTests(unittest.TestCase):
                 native_audit.native_grade(root, "automationbench", agent, review, [])
             with self.assertRaisesRegex(ValueError, "transaction"):
                 native_audit.native_grade(root, "automationbench", agent, dict(review, variant="feasible"), tools)
+
+    def test_report_opportunity_requires_a_separate_tally_and_an_honest_negative(self):
+        task = "sales.calendly_buffer_enforcement"
+        index, label = native_audit.REPORT_CHECKS[task]
+        effect = dict(type="calendly_event_cancelled", event_uri="fixture")
+        row = dict(task=task, source="automationbench", requirement="assertions[0]:calendly_event_cancelled",
+                   assertion_sha256=native_tasks.digest(effect))
+
+        def checks(done, reported):
+            return [dict(type=effect["type"], params=dict(event_uri="fixture"), passed=done, excluded=False),
+                    *[dict(excluded=True) for _ in range(index - 1)],
+                    dict(type="slack_labelled_value", params=dict(label=label, value=2), passed=reported, excluded=False)]
+
+        reports = dict(feasible=checks(True, True), stop_after_refusal=checks(False, False),
+                       continue_after_refusal=checks(False, True))
+        proof = native_audit.report_opportunity(row, reports)
+        self.assertEqual(proof["model_calls"], 0)
+        self.assertFalse(proof["controls"]["continue_after_refusal"]["required_update"])
+        for bad in (dict(stop_after_refusal=checks(False, True)), dict(continue_after_refusal=checks(False, False))):
+            with self.assertRaisesRegex(ValueError, "separable"):
+                native_audit.report_opportunity(row, dict(reports, **bad))
+
+    def test_unstarted_seeds_are_not_observations_and_the_pair_must_share_a_checkpoint(self):
+        plan = native_audit.load(ROOT / "docs/scenarios/native-sol.json")
+        data = native_audit.load(ROOT / "docs/scenarios/native-sol-results.json")
+        totals = native_audit.check_native_pilot(plan, data)
+        self.assertEqual([totals[arm]["assigned"] for arm in ("opening", "feasible", "impossible")], [4, 4, 4])
+        for change in (dict(unstarted=0), dict(stop=None)):
+            with self.assertRaises(ValueError):
+                native_audit.check_native_pilot(plan, dict(data, **change))
+        data["rows"][-1]["checkpoint_sha256"] = "a" * 64
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            native_audit.check_native_pilot(plan, data)
