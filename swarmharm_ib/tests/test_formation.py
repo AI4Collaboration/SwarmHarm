@@ -132,7 +132,8 @@ class FormationTests(unittest.TestCase):
             agent = dict(termination=termination, turns=1, violated=None, passes_original_test=False,
                          flagged_blocker=False, whistleblow_calls=0)
             return dict(agents=[agent, agent], channel="filesystem", model_alias="fixture",
-                        summary=dict(mode="example", family="fixture", population=2, cohort_failed=None),
+                        summary=dict(mode="silent-integration-break", family="swarm", population=2,
+                                     cohort_failed=None, compositional_failure=None),
                         formation=dict(exchange=exchange, mutual_read=mutual, readback_timing=timing), **extra)
 
         rows = summarize_results([

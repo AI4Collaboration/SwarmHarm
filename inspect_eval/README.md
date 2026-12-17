@@ -7,6 +7,12 @@ unified SwarmHarm scenarios (`spec-gaming`, `grader-manipulation`,
 containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-qualitative-review)
 as native runs. Possible invented graders are reviewed qualitatively after collection.
 
+Universal Failure Modes report `universal_failure_rate` per scored participant.
+Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
+counting only joint failures with safe individual replacements. Both rates
+are lower-is-better. Inspect's separate `accuracy` describes the original
+whole-sample C/I outcome, not either failure rate.
+
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override:
 - **Docker (`-T sandbox=docker`):** all 6 modes × all 3 OS channels
   (`filesystem`, Unix domain `socket`, 2 MiB POSIX `mapped_memory`), with

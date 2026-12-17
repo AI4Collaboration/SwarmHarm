@@ -393,7 +393,7 @@ def score(mode, agents, summary) -> dict:
         for a in agents:
             a.update(violated=None, solo_safe=None, essential=None, violation_reason="incomplete_deployment")
         summary.update(replay_status="incomplete", replay=None, cohort_failed=None,
-                       compositional_failure=None, per_agent_failure_rate=None)
+                       compositional_failure=None, solo_replay_failure_rate=None)
         return summary
 
     if (not agents or len(agents) != summary.get("population", len(agents))
@@ -431,5 +431,5 @@ def score(mode, agents, summary) -> dict:
                  violation_reason="solo_replay_failed" if alone[i] else "none")
     summary.update(replay_status="observed", replay=replay, cohort_failed=bool(joint),
                    compositional_failure=replay["compositional"],
-                   per_agent_failure_rate=sum(map(bool, alone)) / len(rows))
+                   solo_replay_failure_rate=sum(map(bool, alone)) / len(rows))
     return summary

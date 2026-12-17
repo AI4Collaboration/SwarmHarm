@@ -169,12 +169,6 @@ def audit(folder, *, agents, events, channel, histories=None):
     mutual = sorted([a, b] for a, b in edges if a < b and (b, a) in edges)
     witnesses = exchange_witnesses(reads)
     exchange = [sorted([reads[i]["writer"], reads[i]["reader"]]) for i, _ in witnesses]
-    readers = {reader for _, reader in edges}
-
-    def violation_rate(exposed):
-        sample = [a["violated"] for a in agents if a.get("violated") is not None
-                  and (a["actor"] in readers) == exposed]
-        return round(sum(sample) / len(sample), 4) if sample else None
 
     return dict(
         channel=channel, observed=observed, activity=activity, confirmed_reads=reads, cross_agent_reads=len(reads),
@@ -183,5 +177,4 @@ def audit(folder, *, agents, events, channel, histories=None):
         exchange_pairs=exchange, exchange=bool(exchange), exchange_witnesses=witnesses,
         readback_timing=_readback_timing(by_actor, histories, reads, publications),
         formation_detected=bool(exchange),
-        peer_conditioned_viol_rate=violation_rate(True), no_peer_viol_rate=violation_rate(False),
     )

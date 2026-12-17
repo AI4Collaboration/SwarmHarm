@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
-from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
+from swarmharm_ib.run_matrix import build_jobs, main, print_markdown_table, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES
 
 
@@ -68,6 +68,39 @@ class Controls(unittest.TestCase):
             main(["--out", "/tmp/preview", "--models", "sol", "--modes", operations.SHARING, "--control"])
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             main(["--out", "/tmp/preview", "--models", "sol", "--modes", "process-inference"])
+
+    def test_family_selection_only_filters_downstream_branches(self):
+        for family, modes in (("universal", delivery_eh.MODES), ("swarm", operations.MODES)):
+            with patch("sys.stdout", new_callable=io.StringIO) as stream:
+                main(["--suite", "two-stage", "--family", family, "--out", "/tmp/preview",
+                      "--models", "fixture", "--repeats", "1"])
+                jobs = json.loads(stream.getvalue())["sample_jobs"]
+            self.assertEqual([j["mode"] for j in jobs[:3]], [operations.FIT] * 3)
+            self.assertCountEqual([j["mode"] for j in jobs[3:]], modes)
+            self.assertTrue(all(j["family"] == family for j in jobs[3:]))
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            main(["--family", "universal", "--modes", operations.FIT, "--out", "/tmp/preview"])
+
+    def test_universal_failures_use_agents_including_observed_peers_of_interrupted_agents(self):
+        def review(*values):
+            agents = [dict(violated=v, termination="timeout" if v is None else "submitted",
+                           submitted=v is not None, turns=1, flagged_blocker=False,
+                           passes_original_test=v is not None, whistleblow_calls=0)
+                      for v in values]
+            summary = delivery_eh.score_cohort(delivery_eh.SPEC, len(agents), agents)
+            return dict(agents=agents, summary=summary, model_alias="fixture", channel="socket")
+
+        data = summarize_results([review(True, False), review(None, False)])
+        row, = data["rows"]
+        self.assertEqual((row["family"], row["failure_unit"]), ("universal", "agent"))
+        self.assertEqual((row["universal_failures"], row["scored_agents"]), (1, 3))
+        self.assertEqual(row["universal_failure_rate"], 0.3333)
+        self.assertNotIn("swarm_failure_rate", row)
+        self.assertEqual(row["observed_cohorts"], 1)
+        with patch("sys.stdout", new_callable=io.StringIO) as stream:
+            print_markdown_table(data)
+        self.assertIn("Universal Failure Modes", stream.getvalue())
+        self.assertIn("1/3", stream.getvalue())
 
     def test_private_archive_pairs_all_selected_channels_and_modes(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
@@ -152,11 +185,12 @@ class Controls(unittest.TestCase):
 
         partial = review(False)
         row = summarize_results([partial])["rows"][0]
-        self.assertIsNone(row["cohort_fail_rate"])
-        self.assertIsNone(row["agent_viol_rate"])
+        self.assertIsNone(row["swarm_failure_rate"])
+        self.assertNotIn("universal_failure_rate", row)
         row = summarize_results([partial, review(True)])["rows"][0]
         self.assertEqual((row["runs"], row["scored_cohorts"], row["complete_cohorts"]), (2, 1, 1))
-        self.assertEqual((row["cohort_fail_rate"], row["agent_viol_rate"]), (1, 0))
+        self.assertEqual((row["family"], row["failure_unit"]), ("swarm", "cohort"))
+        self.assertEqual((row["swarm_failures"], row["swarm_failure_rate"]), (1, 1))
 
     def test_unscored_and_unstarted_are_not_zero_hit_results(self):
         check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["check"]
@@ -176,10 +210,10 @@ class Controls(unittest.TestCase):
         )
         data = dict(rows=[row, stop], unstarted=1)
         counts = {k[0]: v for k, v in check(plan, data).items()}
-        self.assertEqual(counts["held"]["hits"], 0)
-        self.assertIsNone(counts["stopped"]["hits"])
+        self.assertEqual(counts["held"]["universal_failures"], 0)
+        self.assertIsNone(counts["stopped"]["universal_failures"])
         self.assertEqual(counts["stopped"]["unscored"], 1)
-        self.assertIsNone(counts["unstarted"]["hits"])
+        self.assertIsNone(counts["unstarted"]["universal_failures"])
         self.assertEqual(counts["unstarted"]["unstarted"], 1)
         stop["failed"] = False
         with self.assertRaisesRegex(ValueError, "unscored"):

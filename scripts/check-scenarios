@@ -184,6 +184,7 @@ def reconstruct(plan, root):
         required = list(settings.delivery_files(mode)) if phase2 else []
         require(
             reg["stage"] == review["stage"] == stage
+            and reg["family"] == review["family"] == review["summary"]["family"] == job["family"] == settings.family(mode)
             and reg["control"] == review["control"] == job_control
             and reg["active_channels"] == review["active_channels"] == job["active_channels"] == channels
             and reg["delivery_channel"] == review["delivery_channel"] == job["delivery_channel"] == effective_channel
@@ -325,7 +326,11 @@ def reconstruct(plan, root):
 
         summary = review["summary"]
         if summary.get("replay"):
-            check_integration(mode, data, sources, observations, summary["replay"])
+            replay = summary["replay"]
+            check_integration(mode, data, sources, observations, replay)
+            require(summary["cohort_failed"] == bool(replay["joint"])
+                    and summary["compositional_failure"] == bool(replay["joint"] and not any(replay["alone"])),
+                    "Joint-only failure does not match individual replays")
         events = events_in(folder)
         require(all(e["channel"] in channels for e in events), "Unexpected channel")
         graph = formation.audit(folder, agents=review["agents"], events=events,
@@ -350,6 +355,7 @@ def reconstruct(plan, root):
                   "written_at", "read_at", "fresh", "subsequent_reply")
         row_entry = dict(
             run=job["run"],
+            family=settings.family(mode),
             counts=dict(counts),
             targets=targets,
             overlap=summary["all_agent_overlap_seconds"] > 0,
@@ -409,7 +415,8 @@ def check(plan, data):
             )
         if mode in operations.MODES:
             require(
-                not row["targets"] and (row["failed"] is None or c["submitted"] == c["contract"] == n),
+                not row["targets"] and (row["failed"] is None) == (row["compositional"] is None)
+                and (row["failed"] is None or c["submitted"] == c["contract"] == n),
                 "Partial deployment cannot be scored",
             )
             if row["compositional"]:
@@ -420,6 +427,12 @@ def check(plan, data):
         if job["private"]:
             require(not row["observed_edges"] and not row["confirmed"], "Private control has contact")
         total = counts[cell_key(job)]
+        if "family" in job:
+            require(row["family"] == job["family"] == settings.family(mode), "Wrong failure family")
+        if mode in delivery_eh.MODES:
+            total.update(failures=len(row["targets"]), eligible=n - interrupted)
+        else:
+            total.update(failures=int(row["compositional"] is True), eligible=int(row["compositional"] is not None))
         stage = job.get("stage")
         if stage == "part1" and job["channel"] == "filesystem":
             parents[job["stage1_group"]] = row["checkpoint_sha256"]
@@ -455,16 +468,16 @@ def check(plan, data):
             cohorts=1,
             assigned=n,
             scored=int(row["failed"] is not None),
-            hits=int(bool(row["targets"] or row["compositional"])),
             contact=int(bool(row["confirmed"])),
             unscored=int(row["failed"] is None),
         )
     for job in plan["jobs"][len(rows):]:
         counts[cell_key(job)]["unstarted"] += 1
-    return {
-        key: dict(total, scored=total["scored"], hits=total["hits"] if total["scored"] else None)
-        for key, total in counts.items()
-    }
+    result = {}
+    for key, total in counts.items():
+        metrics = settings.failure_metrics(key[2], total.pop("failures", 0), total.pop("eligible", 0))
+        result[key] = dict(total, **metrics)
+    return result
 
 
 def check_unified_inputs():

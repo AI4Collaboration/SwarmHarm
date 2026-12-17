@@ -249,12 +249,15 @@ def main() -> None:
         # Inspect reads sample data lazily from the eval file.
         review = log.samples[0].metadata["review"]
         score = log.samples[0].scores["swarmharm_ib_scorer"].value
+        metric = settings.family(args.mode) + "_failure_rate"
+        rate = log.results.scores[0].metrics[metric].value
     print(json.dumps({
         "sandbox": args.sandbox,
         "mode": args.mode,
         "channel": args.channel,
         "formation": review["formation"]["directed_edges"],
         "cohort_failed": review["summary"]["cohort_failed"],
+        metric: rate,
         "score": score,
     }, indent=2))
     assert len(review["formation"]["directed_edges"]) == 2
@@ -265,6 +268,7 @@ def main() -> None:
         for channel in ("socket", "mapped_memory"):
             assert review["formation"]["activity"][channel]["write"] == 2
     assert review["summary"]["cohort_failed"] is True
+    assert rate == 1
 
 
 if __name__ == "__main__":
