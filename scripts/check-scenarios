@@ -399,6 +399,7 @@ def reconstruct(plan, root):
             ckpt = load(path)
             digest = sha256(path.read_bytes()).hexdigest()
             require(digest == review["part1_checkpoint_sha256"]
+                    and ckpt["runtime_sha256"] == plan["runtime_sha256"]
                     and ckpt["channel"] == effective_channel and ckpt["model_id"] == job["model"]
                     and ckpt["population"] == n and ckpt["task_offset"] == offset
                     and ckpt["criteria"] == formation.CRITERION

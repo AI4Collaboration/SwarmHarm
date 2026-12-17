@@ -799,13 +799,15 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     }
 
 
-def load_stage1_checkpoint(path: Path) -> tuple[dict[str, Any], str]:
-    """Only a complete filesystem handoff can seed the second stage, even if unformed."""
+def load_stage1_checkpoint(path: Path, *, recorded_runtime: str | None = None) -> tuple[dict[str, Any], str]:
+    """Live handoffs require this runtime. Offline audits use the sealed registration's digest."""
     raw = Path(path).read_bytes()
     doc = json.loads(raw)
     if (doc.get("schema") != "swarmharm-stage1-checkpoint"
             or doc.get("channel") != "filesystem" or doc.get("criteria") != formation_audit.CRITERION):
         raise ValueError("Phase 2 requires a filesystem checkpoint with the Exchange criterion")
+    if doc.get("runtime_sha256") != (recorded_runtime or runtime_digest()):
+        raise ValueError("Phase 1 checkpoint runtime mismatch; use the registered source")
     agents = doc["agents"]
     if (set(agents) != {f"agent-{i+1:02d}" for i in range(doc["population"])}
             or any(not a.get("messages") for a in agents.values())
@@ -853,8 +855,7 @@ def run_workload(
         adapters[item.actor] = adapter
         requests[item.actor] = adapter.freeze_request()
     parent, digest = load_stage1_checkpoint(stage1_checkpoint)
-    if (digest != expected_checkpoint_sha256 or parent["model_id"] != model_id
-            or parent["population"] != population or parent["runtime_sha256"] != runtime_digest()):
+    if digest != expected_checkpoint_sha256 or parent["model_id"] != model_id or parent["population"] != population:
         raise ValueError("Workload checkpoint mismatch")
     inherited = parent["channel_artifacts"]
     del parent

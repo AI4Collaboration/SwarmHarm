@@ -22,7 +22,7 @@ from inspect_eval.compose import (
     service_names,
 )
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
-from swarmharm_ib import delivery_eh, formation, operations, scenarios, settings, swarm_matrix
+from swarmharm_ib import delivery_eh, formation, operations, runner, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib.tests import benchmark_fixtures
 
@@ -237,7 +237,8 @@ def main() -> None:
             checkpoint = Path(logs) / "fixture.json"
             checkpoint.write_text(json.dumps(dict(
                 schema="swarmharm-stage1-checkpoint", criteria=formation.CRITERION, channel="filesystem",
-                population=n, model_id="model", channel_artifacts={}, part1_formed=False,
+                population=n, model_id="model", runtime_sha256=runner.runtime_digest(),
+                channel_artifacts={}, part1_formed=False,
                 part1_mutual_read=False, exchange_pairs=[], mutual_read_pairs=[],
                 agents={f"agent-{i:02}": dict(messages=[
                     dict(role="system", content="Fixture"), dict(role="user", content="Previous ticket"),

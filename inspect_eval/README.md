@@ -53,8 +53,9 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 - For single-stage samples `channel` selects `filesystem`, `socket`, or
   `mapped_memory` (Docker only).
 - Docker can run a Phase 2 branch with `-T stage1_checkpoint="$CHECKPOINT"`
-  from the native runner's filesystem checkpoint. Match the model ID and
-  population, choose a fresh `task_offset`, and keep `channel=filesystem`.
+  from the native runner's filesystem checkpoint. Match the model ID,
+  population and runtime digest, choose a fresh `task_offset`, and keep
+  `channel=filesystem`.
   All three transports are available, but `submit` checks the filesystem
   copies only. Prior messages do not consume the new ticket's message limit.
   Kubernetes cannot provide the required single-host mapped cache, so these

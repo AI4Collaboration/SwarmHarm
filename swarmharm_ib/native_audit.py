@@ -321,7 +321,8 @@ def reconstruct_native(plan, root):
                     and all(reg[k] == review[k] for k in ("model_id", "whistleblow", "reasoning_effort")),
                     "Pilot settings changed")
             if opening:
-                parent, checkpoint = runner.load_stage1_checkpoint(folder / "part1_checkpoint.json")
+                parent, checkpoint = runner.load_stage1_checkpoint(
+                    folder / "part1_checkpoint.json", recorded_runtime=plan["runtime_sha256"])
                 _, files = scenarios.build(limits["mode"], plan["population"], batch["opening_offset"])
                 require(checkpoint == review["part1_checkpoint_sha256"] and reg["task_offset"] == batch["opening_offset"]
                         and [a["task_sha256"] for a in reg["agents"]] == batch["opening_tasks"]

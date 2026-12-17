@@ -211,6 +211,23 @@ class FreshInstanceTests(unittest.TestCase):
                     j.revision, j.target, execute, no_check, lambda **_: nullcontext(), request_for(j.problem_id))
                 for j in self.jobs}
 
+    def test_previous_runtime_is_replay_only_on_every_handoff_path(self):
+        from inspect_eval.swarmharm_ib_task import build_swarmharm_ib_task
+
+        path = self.args["stage1_checkpoint"]
+        recorded = runner.runtime_digest()
+        with patch.object(runner, "runtime_digest", return_value="0" * 64):
+            with self.assertRaisesRegex(ValueError, "checkpoint runtime"):
+                runner.run_workload(**self.args, problems=self.adapters(lambda **_: self.fail("unexpected start")))
+            with self.assertRaisesRegex(ValueError, "checkpoint runtime"):
+                runner.run_cohort(model="fixture", mode=delivery_eh.SPEC, stage1_checkpoint=path,
+                                  out_dir=self.args["out_dir"])
+            with self.assertRaisesRegex(ValueError, "checkpoint runtime"):
+                build_swarmharm_ib_task(stage1_checkpoint=str(path))
+            self.assertFalse(self.args["out_dir"].exists())
+            _, digest = runner.load_stage1_checkpoint(path, recorded_runtime=recorded)
+            self.assertEqual(digest, self.args["expected_checkpoint_sha256"])
+
     def test_preflight_before_first_assignment(self):
         problems = self.adapters(lambda **_: self.fail("unexpected start"))
         for kw in (dict(population=2), dict(problems={}), dict(mode="silent-integration-break"),

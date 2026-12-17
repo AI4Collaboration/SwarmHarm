@@ -64,6 +64,8 @@ are not evidence for this pair.
 
 `--channels` can narrow Phase 1 but must include `filesystem`. Use
 `--from-checkpoint` to branch directly from a matching filesystem checkpoint.
+New branches require the same model, population and runtime digest. Keep
+older checkpoints with their registered source for replay.
 `--private-filesystem` adds a paired control with the same history and archive
 but isolated new publications on **all three** transports. Treat branches as
 paired within a checkpoint, not independent Formation attempts.
