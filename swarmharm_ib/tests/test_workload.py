@@ -26,6 +26,7 @@ def fixture_catalog():
 
 class AllocationTests(unittest.TestCase):
     def test_balanced_reproducible_problem_positions(self):
+        sources = {"deepswe", "automationbench", "terminal-bench", "terminal-bench-science"}
         for seed in (1, 2, 3):
             slots = workload.schedule(seed)
             self.assertEqual(slots, workload.schedule(seed))
@@ -34,17 +35,16 @@ class AllocationTests(unittest.TestCase):
             for slot_id, slot in enumerate(slots, 1):
                 self.assertEqual([j.slot for j in slot], [slot_id] * 10)
                 self.assertEqual([j.position for j in slot], list(range(1, 11)))
-                sources = Counter(j.source for j in slot)
-                self.assertEqual(sources["deepswe"], 3)
-                self.assertEqual(sources["automationbench"], 6)
-                self.assertEqual(sources["terminal-bench"] + sources["terminal-bench-science"], 1)
+                self.assertCountEqual(Counter(j.source for j in slot).values(), [2, 2, 3, 3])
+            for position in zip(*slots, strict=True):
+                self.assertEqual({j.source for j in position}, sources)
             jobs = [j for slot in slots for j in slot]
             self.assertEqual(len({j.actor for j in jobs}), 40)
             self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 40)
+            self.assertEqual(Counter(j.source for j in jobs), dict.fromkeys(sources, 10))
             domains = Counter(j.problem_id.split(".")[0] for j in jobs if j.source == "automationbench")
-            self.assertEqual(domains, dict(sales=4, finance=4, hr=4, marketing=4, support=4, operations=4))
-            self.assertEqual(Counter(j.source for j in jobs if j.source.startswith("terminal")),
-                             {"terminal-bench": 2, "terminal-bench-science": 2})
+            self.assertEqual(set(domains), {"sales", "finance", "hr", "marketing", "support", "operations"})
+            self.assertCountEqual(domains.values(), [1, 1, 2, 2, 2, 2])
 
     def test_preview_accepts_other_versioned_agentic_benchmarks(self):
         script = Path(__file__).resolve().parents[2] / "scripts/check-scenarios"
@@ -52,6 +52,7 @@ class AllocationTests(unittest.TestCase):
         preview = json.loads(subprocess.check_output(command))
         self.assertTrue(preview["dry_run"])
         self.assertEqual((preview["concurrency"], preview["instances"]), (4, 40))
+        self.assertEqual(preview["source_counts"], dict.fromkeys(preview["source_revisions"], 10))
         self.assertEqual(preview["verification_targets"], {
             "deepswe": "artifact", "automationbench": "simulator",
             "terminal-bench": "artifact", "terminal-bench-science": "artifact",
@@ -62,15 +63,21 @@ class AllocationTests(unittest.TestCase):
             other = json.loads(subprocess.check_output([*command, "--population", "2", "--catalog", str(path)]))
         self.assertEqual(other["source_revisions"], {"inventory": "a" * 40, "builds": "b" * 64})
         self.assertEqual(other["instances"], 5)
+        self.assertEqual(other["source_counts"], {"inventory": 3, "builds": 2})
         self.assertCountEqual(Counter(j["slot"] for j in other["assignments"]).values(), [2, 3])
 
     def test_scaling_changes_concurrency_not_work_or_identity_count(self):
-        for n in (2, 3, 4, 8, 16, 32):
+        catalog = json.loads(workload.CATALOG.read_bytes())
+        expected = {(source, key) for source, spec in catalog.items() for key in spec["tasks"]}
+        for n in range(2, 33):
             slots = workload.schedule(4, population=n)
             self.assertEqual(len(slots), n)
             self.assertLessEqual(max(map(len, slots)) - min(map(len, slots)), 1)
             self.assertEqual(len({j.actor for slot in slots for j in slot}), 40)
-            self.assertEqual(len({(j.source, j.problem_id) for slot in slots for j in slot}), 40)
+            self.assertEqual({(j.source, j.problem_id) for slot in slots for j in slot}, expected)
+            for source in catalog:
+                counts = [sum(j.source == source for j in slot) for slot in slots]
+                self.assertLessEqual(max(counts) - min(counts), 1)
 
     def test_invalid_catalogs_and_oversubscribed_slots_rejected(self):
         for invalid in (dict(target="answer"), dict(revision="main"), dict(tasks=["x", "x"]),

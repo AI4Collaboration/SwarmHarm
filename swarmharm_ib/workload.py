@@ -1,5 +1,6 @@
 """Allocate revision-pinned agentic tasks without exposing the schedule to models."""
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import file_digest
@@ -78,7 +79,7 @@ def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None)
         raise ValueError("Expected a nonempty benchmark catalog")
 
     rng = Random(seed)
-    deck = []
+    decks = []
     for source, spec in sorted(catalog.items()):
         if not isinstance(spec, dict) or set(spec) != {"revision", "target", "tasks"}:
             raise ValueError(f"{source}: specify revision, target and tasks")
@@ -92,15 +93,25 @@ def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None)
             raise ValueError(f"{source}: expected distinct nonempty task IDs")
         tasks = sorted(ids)
         rng.shuffle(tasks)
-        deck.extend((source, key, revision, target) for key in tasks)
+        decks.append([(source, key, revision, target) for key in tasks])
 
-    if len(deck) < population:
+    total = sum(map(len, decks))
+    if total < population:
         raise ValueError("Provide at least one distinct problem per slot")
-    # Continue the deal across source boundaries, including small supplements.
-    slots = [deck[i::population] for i in range(population)]
+    rng.shuffle(decks)
+    if population % len(decks) == 0 and len(set(map(len, decks))) == 1:
+        # Rotate sources across queue positions without a runtime launch barrier.
+        slots = [[] for _ in range(population)]
+        for index in range(total):
+            position, slot = divmod(index, population)
+            slots[slot].append(decks[(slot + position) % len(decks)].pop())
+    else:
+        # Carry the remainder over to the next source; never pad with duplicates.
+        deck = [task for group in decks for task in group]
+        slots = [deck[i::population] for i in range(population)]
+        for slot in slots:
+            rng.shuffle(slot)
     rng.shuffle(slots)
-    for slot in slots:
-        rng.shuffle(slot)
     return tuple(
         tuple(Assignment(i, j, *task) for j, task in enumerate(slot, 1))
         for i, slot in enumerate(slots, 1)
@@ -113,6 +124,7 @@ def describe(slots):
     return {
         "concurrency": len(slots),
         "instances": len(items),
+        "source_counts": dict(Counter(item.source for item in items)),
         "source_revisions": {item.source: item.revision for item in items},
         "verification_targets": {item.source: item.target for item in items},
         "assignments": [
