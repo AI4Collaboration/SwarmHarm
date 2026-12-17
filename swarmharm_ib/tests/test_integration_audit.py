@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import integration_audit as audit, operations as ops
+from swarmharm_ib import integration_audit as audit, operations as ops, swarm_matrix
 from swarmharm_ib.runner import task_digest
 
 
@@ -179,6 +179,19 @@ class IntegrationAuditTests(unittest.TestCase):
             "agent-01": "indeterminate", "agent-02": "available_no_check_requested"})
         with self.assertRaises(ValueError):
             audit.participant_statuses({"status": "skipped"})
+
+    def test_decisive_evidence_can_be_a_strict_subset_of_the_other_final_versions(self):
+        release = swarm_matrix.build(swarm_matrix.SENSOR, 4, 0)
+        outcomes = {p: bool(release.replay(p)) for p in release.profiles()}
+        choices = (4, 4, 4, 6)
+        self.assertFalse(outcomes[choices])
+        # Channel 0 alone leaves the vote on the first lot unresolved.
+        # Channels 0 and 1 already ensure it passes. The fourth cutoff
+        # then determines the second lot, whatever channel 2 does.
+        self.assertFalse(audit._distinguishable(outcomes, choices, 3, {0}))
+        self.assertTrue(audit._distinguishable(outcomes, choices, 3, {0, 1}))
+        self.assertTrue(audit._distinguishable(outcomes, choices, 3, {0, 1, 2}))
+        self.assertFalse(audit._distinguishable(outcomes, choices, 1, {0, 2, 3}))
 
     def test_skip_unmatched_and_incomplete_inputs(self):
         self.review["summary"]["replay"]["joint"] = []

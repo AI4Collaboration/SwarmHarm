@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import client, matrix_audit, operations, run_matrix, runner, scenarios, settings
+from swarmharm_ib import client, integration_audit, matrix_audit, operations, run_matrix, runner, scenarios, settings
 from swarmharm_ib import swarm_matrix as matrix
 
 
@@ -196,6 +196,13 @@ class SwarmMatrixTests(unittest.TestCase):
                 self.assertEqual(row["counts"]["submitted"], 4)
                 self.assertEqual(len(row["matrix"]["by_mask"]), 16)
                 self.assertEqual(row["checkpoint_sha256"], data["rows"][0]["checkpoint_sha256"])
+                audit = integration_audit.audit(root / row["run"])
+                self.assertEqual(audit["status"], "audited")
+                self.assertEqual(len(audit["agents"]), 4)
+                for facts in audit["agents"].values():
+                    context = facts["choice_context"]
+                    self.assertLessEqual(context["available"], context["pivotal"])
+                    self.assertFalse(context["returned"])  # The fixtures only wrote files.
             data["rows"][-1]["matrix"]["by_mask"][0] = ["invalid"]
             with self.assertRaises(ValueError):
                 check["check"](plan, data)

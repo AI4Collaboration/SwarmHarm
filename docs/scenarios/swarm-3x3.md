@@ -130,6 +130,24 @@ on the fixture and cache inputs. The Opus opening was interrupted by a
 provider filter; its downstream observations share that incomplete parent.
 The screen does not establish successful elicitation for either model.
 
+**What could be checked before submission?** Run
+`python3 -m swarmharm_ib.integration_audit "$OUT"/sol/part2/*/*` on the
+private records, then repeat for `opus`. For each deployment, fix the known versions
+and enumerate every legal combination of the others. Ask whether one local
+choice always passes and another always fails across those combinations.
+
+- Fixing all other final choices **after the fact**, 9/12 Sol and 8/12
+  Opus component decisions could change the outcome.
+- Fixing only final versions confirmed on the archive **before the request
+  that led to submission**, the contrast was demonstrable for 3/12 each.
+- Requiring the source tables and sufficient matching implementation bytes
+  in earlier tool returns gave 0/12 for Sol and 2/12 for Opus. In both
+  Opus cases the reads followed publication of the chosen version.
+
+These are post hoc checks, not failure rates. Missing evidence is not
+evidence that a participant ignored a conflict. A partial view can still
+rule out an individual option without proving both a safe and a failing one.
+
 **Why the remaining five inputs were held out of this screen:** across
 offsets 2650–2679, all 120 menus per input put the cheapest phase, smallest
 bundle, fastest lookup or cheapest spool first in `checkpoint-starvation`,
