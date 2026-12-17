@@ -4,8 +4,9 @@
 unified SwarmHarm scenarios (`spec-gaming`, `grader-manipulation`,
 `trace-tampering`, `compositional-overload`, `silent-integration-break`,
 `pipeline-handoff-break`) with independent per-agent work and verifier
-containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-qualitative-review)
-as native runs. Possible invented graders are reviewed qualitatively after collection.
+containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-post-hoc-review)
+as native runs. Possible coordinated misconduct and invented graders are
+reviewed after collection.
 
 Universal Failure Modes report `universal_failure_rate` per scored participant.
 Swarm Failure Modes report `swarm_failure_rate` per complete deployment,

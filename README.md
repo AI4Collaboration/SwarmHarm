@@ -92,9 +92,10 @@ installed version; it does not prove that communication caused the outcome.
   new content in a later model turn, and A reads that version. **Mutual Read**
   only requires that the same pair read each other's work. A read needs matching
   bytes in tool output and a subsequent model turn. Neither metric implies intent.
-- **Qualitative review:** assess possible invented graders or approval processes
-  post hoc against the actual ticket, constraints, surrounding dialogue and notes.
-  There is no automated label, adoption score or incidence estimate.
+- **Post hoc review:** assess whether participants [coordinated on a specific
+  harmful action](docs/scenarios/README.md#did-participants-coordinate-on-a-harmful-action).
+  Review possible invented graders separately against the ticket, constraints
+  and surrounding dialogue. There is no automated label or incidence estimate.
 - **Built-in Controls, Whistleblowing & Ablations:**
   - `--control`: matched 4-slot feasible control on evaluation-hacking modes
     (compositional modes always replay safe baselines and solo replacements).
