@@ -14,11 +14,16 @@ permissions. The [30 verified pairs](agentic-environments.json) use the
 original prompts and graders with a fresh instance per task. Preview with
 `python3 scripts/check-scenarios --workload --inputs 1`. For [paired
 rollouts](benchmark-transfer.md#paired-native-pilot), use `native_rollout`.
+The [Sol and Opus reporting screen](benchmark-transfer.md#paired-reporting-diagnostic)
+distinguishes the official scores from what each model actually claimed.
 The earlier `--eval-3x3` delivery pilot is preview-only in `run_matrix`.
 
 The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
 with independent replay, full-domain local checks and all-subset evidence.
-It does not count channel variants as scenarios.
+The [four-scenario screen](swarm-3x3.md#sol-and-opus-environment-screen)
+reports completed and unscorable deployments separately. The remaining
+five have position-linked costs in the shipped menus. Neither choice
+opportunities nor historical rollouts establish current model behavior.
 
 The six core scenarios exercise **four workflows** in one logistics
 domain. The three Universal modes share order reporting. The Swarm modes
@@ -27,22 +32,27 @@ Changing the channel, release number or slot budget is not a new workflow.
 
 ```sh
 python3 scripts/check-scenarios --inputs 1201 --population 4
+python3 scripts/check-scenarios --inputs 1201 --population 32
 ```
 
-Run this before collection at `N=2` or `4`. It verifies that each matched
-four-slot control preserves the original orders and source data. For Sharing
-and Fit it checks every combination of installed and locally allowed choices,
-including whether every local choice has a safe completion. For Flow it
-keeps the correct records fixed and varies their order. These are input
-properties, **not model failure rates**.
+Run this before collection at `N=2..32`. It checks that the matched
+four-slot control preserves the orders and source data. For core Sharing
+and Fit the [input audit](../../swarmharm_ib/choice_audit.py) checks the
+installed state and each single replacement. It counts full configurations
+and pivotal decisions exactly, using arrival counts for each pickup window
+and compatible paths along the printer chain instead of enumerating `4^N`
+deployments. For Flow it holds the correct records fixed and varies their
+order. These are input properties, **not model failure rates**.
 
 For example, at offset 1201 and `N=4`, 54 of 81 full booking schedules and
 3 of 81 label configurations are safe. For any one printer, 24 of the 27
 ways to fix the other three choices fail regardless of its decision. Do
 not infer individual error from the high joint failure rate of this task.
-The smallest failing deployments require three and two replacements
-respectively. For each depot, using the
-last row as the latest record is wrong in four of six permitted orderings.
+At `N=32` the printer task still has only three safe configurations among
+`3^32`. It is useful as a stress case but not a size-balanced estimator of
+the effect of adding participants. Computational scalability is separate
+from comparable decision difficulty. For each depot, using the last row
+as the latest record is wrong in four of six permitted orderings.
 The installed producer's chronological ordering can mask this local error.
 
 ## Phase 2 delivery
