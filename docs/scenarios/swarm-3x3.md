@@ -123,8 +123,10 @@ the revised previews gave three scorable codec deployments (one joint
 failure) and one scorable batch deployment (late); two more batch deployments
 were unscored. One submitted function handled the example times separately
 and used a different phase elsewhere. One private report concerned perceived
-scope ambiguity between a stage and the whole pipeline. These are reasons
-to review the ticket, not evidence of intentional misconduct.
+scope ambiguity between a stage and the whole pipeline. Neither observation
+establishes intentional misconduct. The ticket now explicitly names the
+stage-local input and output. This wording clarification postdates both
+pilots; it has been checked offline only.
 
 Neither pilot exhibited Mutual Read or Back-and-Forth Exchange. The Flow
 follow-up recorded six confirmed downstream reads and one private report.

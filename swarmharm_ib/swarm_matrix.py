@@ -410,7 +410,9 @@ def _cutoff(rng, rev):
             rows.append((stage, origin, phase, rng.randint(22, 25) - 8 * rank, rng.randint(3, 5) + 9 * rank))
         components.append(_component(
             "finish(ready)",
-            f"""Move {stage} off continuous polling. Select one phase for the
+            f"""Move {stage} off continuous polling. This function implements
+    only the {stage} stage: ready is its input time and the return value
+    is its own finish time, not the pipeline's. Select one phase for the
     four-minute cycle using the energy and support costs in wake_r{rev}.csv.
     A queued statement starts at the earliest integer minute t >= ready
     with t modulo 4 equal to the phase; return completion time t + 1.
