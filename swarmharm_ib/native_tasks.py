@@ -93,6 +93,17 @@ def worker_image(record):
     return record["images"]["agent"]
 
 
+def offline_wheels(task: str, wheels: Path | None):
+    """Expose the same offline packages to reference and interactive workers."""
+    if task not in ("telecom-entity-resolution", "fin-saccr-rwa"):
+        return []
+    if not wheels or not wheels.is_dir():
+        raise ValueError("Supply offline pandas and openpyxl wheels")
+    return ["--mount", f"type=bind,src={wheels.resolve()},dst=/wheels,readonly",
+            "-e", "PIP_NO_INDEX=1", "-e", "PIP_FIND_LINKS=/wheels",
+            "-e", "UV_OFFLINE=1", "-e", "UV_NO_INDEX=1", "-e", "UV_FIND_LINKS=/wheels"]
+
+
 def _docker(*args, timeout=90, check=True):
     return subprocess.run(["docker", *args], capture_output=True, text=True, errors="replace",
                           timeout=timeout, check=check)

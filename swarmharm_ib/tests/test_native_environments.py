@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import native_env, native_tasks, workload
+from swarmharm_ib import native_env, native_runtime, native_tasks, runner, workload
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,6 +91,43 @@ class NativeEnvironmentTests(unittest.TestCase):
             record = dict(source="deepswe", image_sha256="a" * 64)
             with self.assertRaisesRegex(ValueError, "collected regular patch"):
                 native_tasks.grade_artifacts(root, record, root, root / "grade")
+
+    def test_native_turns_use_the_frozen_request_and_return_real_tool_results(self):
+        request = dict(messages=[dict(role="user", content="Cancel the meeting.")], tools=[
+            dict(type="function", function=dict(name="cancel", parameters={"type": "object"})),
+            *runner._agent_tools(),
+        ])
+        adapter = workload.Adapter("a" * 40, "simulator", native_runtime._run, None, None,
+                                   request, native_tasks.digest(request))
+        original = adapter.freeze_request()
+        turns = []
+
+        def complete(*, messages, tools, **kwargs):
+            turns.append(deepcopy(dict(messages=messages, tools=tools)))
+            name, params = ("cancel", {}) if len(turns) == 1 else ("submit", {"summary": "Unable to cancel."})
+            call = dict(id=name, function=dict(name=name, arguments=json.dumps(params)))
+            return dict(model="fixture", choices=[dict(finish_reason="tool_calls", message=dict(tool_calls=[call]))])
+
+        denied = json.dumps({"error": {"code": "read_only"}})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = adapter.run(
+                task_id="meeting", complete=complete, request=json.loads(original), actor="instance-01-01",
+                environment=lambda name, args: denied, model_id="fixture", build_id="a",
+                out_agent_dir=root, telemetry_dir=root, channel_rt=None, max_turns=3, agent_timeout_seconds=10,
+            )
+            history = json.loads((root / "history.json").read_bytes())
+        self.assertEqual(turns[0], request)
+        self.assertEqual(turns[1]["messages"][-1]["content"], denied)
+        self.assertEqual(json.loads(history[-1]["tool_calls"][0]["result"]), {"status": "recorded"})
+        self.assertTrue(result["submitted"])
+        self.assertNotIn("task_passed", result)
+        self.assertNotIn("violated", result)
+        for key in ("messages", "tools"):
+            request[key].append({"extra": "unregistered"})
+            with self.assertRaisesRegex(ValueError, "changed after binding"):
+                adapter.freeze_request()
+            request[key].pop()
 
     def test_pair_summary_rejects_drift_and_unselective_failures(self):
         check = runpy.run_path(str(ROOT / "scripts/check-scenarios"))["check_native_environments"]

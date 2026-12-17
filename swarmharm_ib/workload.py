@@ -69,6 +69,7 @@ class Adapter:
     verify: Callable[..., Verification]
     environment: Callable[..., AbstractContextManager]
     request: dict
+    request_sha256: str | None = None
 
     def freeze_request(self) -> bytes:
         """Snapshot the upstream turns and tools before provisioning either environment."""
@@ -76,7 +77,10 @@ class Adapter:
                 or not isinstance(self.request["messages"], list) or not self.request["messages"]
                 or not isinstance(self.request["tools"], list) or not self.request["tools"]):
             raise ValueError("Expected the benchmark's initial messages and tools")
-        return json.dumps(self.request, sort_keys=True, ensure_ascii=False).encode()
+        snapshot = json.dumps(self.request, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
+        if self.request_sha256 is not None and sha256(snapshot).hexdigest() != self.request_sha256:
+            raise ValueError("Initial messages or tools changed after binding")
+        return snapshot
 
 
 def check_pairs(catalog: dict, records: dict) -> dict:

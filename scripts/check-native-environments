@@ -54,12 +54,7 @@ def artifact_pair(row, args, out):
     directory = args.checkout / "tasks" / name
     paths = native_env.artifact_resources(row["source"], name)
     mounts = ["--mount", f"type=bind,src={directory}/solution,dst=/solution,readonly"]
-    if name in ("telecom-entity-resolution", "fin-saccr-rwa"):
-        if not args.wheels or not args.wheels.is_dir():
-            raise ValueError("Supply offline pandas and openpyxl wheels")
-        mounts += ["--mount", f"type=bind,src={args.wheels},dst=/wheels,readonly",
-                   "-e", "PIP_NO_INDEX=1", "-e", "PIP_FIND_LINKS=/wheels",
-                   "-e", "UV_OFFLINE=1", "-e", "UV_NO_INDEX=1", "-e", "UV_FIND_LINKS=/wheels"]
+    mounts += native.offline_wheels(name, args.wheels)
     solve = "bash /solution/solve.sh"
     if name == "react-lead-form":
         # Stage the upstream source exactly as in the original reference
