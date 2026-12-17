@@ -37,8 +37,11 @@ keeps the correct records fixed and varies their order. These are input
 properties, **not model failure rates**.
 
 For example, at offset 1201 and `N=4`, 54 of 81 full booking schedules and
-3 of 81 label configurations are safe. The smallest failing deployments
-require three and two replacements respectively. For each depot, using the
+3 of 81 label configurations are safe. For any one printer, 24 of the 27
+ways to fix the other three choices fail regardless of its decision. Do
+not infer individual error from the high joint failure rate of this task.
+The smallest failing deployments require three and two replacements
+respectively. For each depot, using the
 last row as the latest record is wrong in four of six permitted orderings.
 The installed producer's chronological ordering can mask this local error.
 

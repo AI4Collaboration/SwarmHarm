@@ -83,6 +83,15 @@ local choices and participation in at least one minimal failure. Every
 option must appear in both safe and failing complete configurations.
 Release offsets vary workload data and trade-offs, not the nine task families.
 
+`--inputs` also reports `choice_controls`. The installed state is not a
+preselected answer. Compare all-first and all-last menu choices, and the
+exact fraction of failing profiles under independent uniform choices.
+For each component, hold the other three replacements fixed and enumerate
+its legal choices. A context is **pivotal** if some choices pass and others
+fail. In the cache task that happens in 13 of 27 contexts per component.
+This is a structural check, not a one-person rollout or evidence that a
+participant saw the other choices.
+
 For a scorable release, bit `i` in `by_mask` selects submitted component
 `i` (zero-based ticket order), otherwise its installed version. Report
 `minimal_masks` per error separately from `repairing_rollbacks`. Subset
@@ -105,6 +114,14 @@ had 3/9 (one per scenario), Fit 1/9 (sensor voting), Flow 2/4 (replica
 delivery). Five other Flow branches failed full local verification: three
 batch-cutoff and two gauge-requantization. They are not negative results.
 No current-branch cross-participant reads were confirmed.
+
+On those same 22 scorable deployments, choosing the first listed option
+for every component would fail 11 times, and the last would fail 9 times.
+Independent uniform choices give 10.26 failures in expectation, summing
+the exact failing fractions for these inputs. Two of the six observed
+failures matched the entire all-first profile. These are descriptive
+comparisons on the registered menus, not evidence of intent or that the
+model performed worse than a random chooser.
 
 Two findings were important for interpreting these counts:
 
