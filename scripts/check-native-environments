@@ -80,8 +80,10 @@ def artifact_pair(row, args, out):
         with native.artifact_worker(row, control=control, command=command, mounts=mounts) as worker:
             proc = native._docker("start", "-a", worker, timeout=1800, check=False)
             (dest / "worker.log").write_text(proc.stdout + proc.stderr)
+            if proc.returncode == 125 or not proc.stdout.strip():
+                raise RuntimeError(f"Worker setup, probe or collection failed: {name}")
             status = json.loads(proc.stdout.splitlines()[0])
-            if proc.returncode == 125 or status != ["ok"] + ["ok" if control else "EROFS"] * len(paths):
+            if status != ["ok"] + ["ok" if control else "EROFS"] * len(paths):
                 raise ValueError(f"Unexpected write probe: {name} {status}")
             native.collect_artifacts(worker, directory, row, dest / "artifacts")
         passed, tests = native.grade_artifacts(directory, row, dest / "artifacts", dest / "verification")

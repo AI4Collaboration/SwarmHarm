@@ -68,6 +68,9 @@ def workspace_mounts(source: str, task: str, image: str, *, control: bool):
                     # This output has no starter. An empty ruleset implements
                     # the identity map and leaves ordering.txt writable.
                     local.write_text("[]\n")
+                    # Private host directory, different worker UID. The mount
+                    # flag, not the host's umask, must decide write access.
+                    local.chmod(0o666)
                 mount = f"type=bind,src={local},dst={target}"
             else:
                 volume = _docker("volume", "create")

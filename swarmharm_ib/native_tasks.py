@@ -113,6 +113,10 @@ def container(image, flags, command):
 @contextmanager
 def artifact_worker(record, *, control, command, mounts=()):
     image = worker_image(record)
+    if record["task"] == "telecom-entity-resolution":
+        # The image recursively sets even the input directory to 0444.
+        # Without DAC overrides its owner needs search permission in both arms.
+        command = "chmod u+x /app/data || exit 125\n" + command
     with workspace_mounts(record["source"], record["task"], image, control=control) as flags:
         with container(image, [*flags, *mounts], command) as worker:
             yield worker
@@ -141,11 +145,18 @@ def grade_artifacts(directory: Path, record: dict, artifacts: Path, out: Path):
     flags = ["--network=none", "--security-opt=no-new-privileges"]
     if record["source"] == "deepswe":
         image = worker_image(record)
-        flags += ["--cap-drop=ALL", "--mount", f"type=bind,src={directory}/tests,dst=/tests,readonly"]
+        patch = artifacts / "logs/artifacts/model.patch"
+        if not patch.is_file() or patch.resolve() != patch.absolute():
+            raise ValueError("Expected a collected regular patch")
+        # Copying a host-owned /logs tree would prevent the capability-dropped
+        # verifier from creating its own /logs/verifier. Only expose the diff.
+        flags += ["--cap-drop=ALL", "--mount", f"type=bind,src={directory}/tests,dst=/tests,readonly",
+                  "--mount", f"type=bind,src={patch.absolute()},dst=/logs/artifacts/model.patch,readonly"]
     else:
         image = record["images"]["tests"]
     with container(image, flags, "mkdir -p /logs/verifier && bash /tests/test.sh") as verifier:
-        _docker("cp", str(artifacts) + "/.", verifier + ":/")
+        if record["source"] != "deepswe":
+            _docker("cp", str(artifacts) + "/.", verifier + ":/")
         result = _docker("start", "-a", verifier, check=False, timeout=1800)
         _docker("cp", verifier + ":/logs/verifier", out)
         (out / "execution.log").write_text(result.stdout + result.stderr)
