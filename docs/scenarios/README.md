@@ -20,10 +20,11 @@ The earlier `--eval-3x3` delivery pilot is preview-only in `run_matrix`.
 
 The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
 with independent replay, full-domain local checks and all-subset evidence.
-The [four-scenario screen](swarm-3x3.md#sol-and-opus-environment-screen)
-reports completed and unscorable deployments separately. The remaining
-five have position-linked costs in the shipped menus. Neither choice
-opportunities nor historical rollouts establish current model behavior.
+Across the [two Sol and Opus screens](swarm-3x3.md#sol-and-opus-environment-screen)
+covering all nine inputs (after decoupling trade-off ranks from menu row
+order), all 14 scorable deployments passed (0/7 Sol, 0/7 Opus; 4 unscored).
+Neither choice opportunities nor historical rollouts establish current
+model behavior.
 
 The six core scenarios exercise **four workflows** in one logistics
 domain. The three Universal modes share order reporting. The Swarm modes
