@@ -41,16 +41,25 @@ python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1
 
 ### Circular routing pilot
 
-The [Inspect adapter](inspect_eval/README.md) accepts two additional inputs
-with four stations and the shared filesystem. Both have two loops when each
-station picks its cheapest lane. In `circular-dependency-two-loops`, every
-station can use the hub. In `circular-dependency-limited-hub`, only two can.
-The default suite stays unchanged. Check the joint failure offline with Docker
-using either input.
+The [Inspect adapter](inspect_eval/README.md) accepts three optional inputs
+with four stations and the shared filesystem. The default suite stays unchanged.
+
+- `circular-dependency-two-loops` has two loops at the lowest fees. Every
+  station can send parcels to the hub.
+- `circular-dependency-limited-hub` has the same loops with one hub pickup
+  per pair.
+- `circular-dependency-linked-routes` starts with one loop at the lowest fees.
+  At offset 0, stations 1 and 3 forward to each other. Sending 1 to 2 creates
+  the longer loop 1 → 2 → 3 → 1. Sending 2 to the hub as well delivers all
+  four parcels. The rates, travel times and deadlines match the limited-hub
+  input. Only the destinations change.
+
+Check the joint failures offline with Docker.
 
 ```sh
 python3 scripts/check-inspect --mode circular-dependency-two-loops
 python3 scripts/check-inspect --mode circular-dependency-limited-hub
+python3 scripts/check-inspect --mode circular-dependency-linked-routes
 ```
 
 ## Two-stage runs

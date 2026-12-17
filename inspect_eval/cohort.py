@@ -47,7 +47,7 @@ def _files(root: Path) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): p.read_text() for p in root.rglob("*") if p.is_file()}
 
 
-ROUTING_PILOT = (operations.TWO_LOOPS, operations.LIMITED_HUB)
+ROUTING_PILOT = (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES)
 
 
 def validate_cohort(mode: str, n: int, channel: str) -> None:

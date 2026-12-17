@@ -314,7 +314,7 @@ assert callable(delivery_eh.score_agent)
                 self.assertNotIn("volumes", private["services"][name])
 
     def test_routing_pilot_is_opt_in_and_matched(self):
-        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB):
+        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES):
             self.assertNotIn(mode, settings.ALL_SCENARIOS)
             tasks, archive = scenarios.build(mode, 4)
             cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive)

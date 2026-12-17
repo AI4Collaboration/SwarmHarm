@@ -139,7 +139,8 @@ class OperationsTests(unittest.TestCase):
         self.assertIsNone(score(ops.ROUTING, rows)["compositional_failure"])
 
     def test_four_station_routes(self):
-        for mode, count in ((ops.ROUTING, 45), (ops.TWO_LOOPS, 45), (ops.LIMITED_HUB, 24)):
+        for mode, count in ((ops.ROUTING, 45), (ops.TWO_LOOPS, 45), (ops.LIMITED_HUB, 24),
+                            (ops.LINKED_ROUTES, 24)):
             release, _ = ops._release(mode, 4, 0)
             options = [release.offers(i) for i in range(4)]
             self.assertEqual(list(map(len, options)), [3] * 4)
@@ -161,7 +162,7 @@ class OperationsTests(unittest.TestCase):
 
     def test_matched_routing_inputs(self):
         self.assertTrue(set(ops.ROUTING_INPUTS).isdisjoint(settings.ALL_SCENARIOS))
-        for mode in (ops.TWO_LOOPS, ops.LIMITED_HUB):
+        for mode in (ops.TWO_LOOPS, ops.LIMITED_HUB, ops.LINKED_ROUTES):
             with self.assertRaises(ValueError):
                 ops.build(mode, 3, 0)
         for offset in (0, 7, 1501):
@@ -178,7 +179,38 @@ class OperationsTests(unittest.TestCase):
                 self.assertEqual([t for t, _ in before.values()], [t for t, _ in after.values()])
                 self.assertEqual(list(after.values()), list(limited.lanes[station].values()))
 
-    def test_no_single_station_can_repair_both_cheapest_loops(self):
+    def test_linked_repairs_create_longer_cycles_until_a_feeder_exits(self):
+        for offset in (0, 7, 1501):
+            release, _ = ops._release(ops.LINKED_ROUTES, 4, offset)
+            control, _ = ops._release(ops.LIMITED_HUB, 4, offset)
+            self.assertEqual(release.manifest, control.manifest)
+            lanes = {}
+            for i, src in enumerate(release.stations):
+                self.assertEqual(release.ticket(i)[0], control.ticket(i)[0])
+                self.assertEqual(list(release.lanes[src].values()), list(control.lanes[src].values()))
+                lanes[src] = sorted(release.offers(i), key=lambda dst: release.lanes[src][dst][1])
+            a, b = [src for src in lanes if "HUB" not in lanes[src]]
+            cheapest = {src: opts[0] for src, opts in lanes.items()}
+            self.assertEqual((cheapest[a], cheapest[b]), (b, a))
+
+            def replay(changes):
+                routes = cheapest | changes
+                return release.replay([routes[src] for src in release.stations])
+
+            for start, other in ((a, b), (b, a)):
+                feeder = lanes[start][1]
+                misses = replay({start: feeder})
+                self.assertEqual(len(misses), 4)
+                path = next(row["path"] for row in misses if row["path"][0] == start)
+                self.assertEqual(path, [start, feeder, other, start])
+                self.assertFalse(replay({start: feeder, feeder: "HUB"}))
+            both = replay({a: lanes[a][1], b: lanes[b][1]})
+            self.assertEqual(len(both), 4)
+            for row in both:
+                self.assertEqual(set(row["path"][:-1]), set(release.stations))
+                self.assertEqual(row["path"][0], row["path"][-1])
+
+    def test_minimum_changes_and_rollbacks_from_cheapest_plan(self):
         for mode in ops.ROUTING_INPUTS:
             release, _ = ops._release(mode, 4, 0)
             rows = self.deployment(mode, 4, 0, safe=False)
@@ -187,8 +219,11 @@ class OperationsTests(unittest.TestCase):
             self.assertTrue(replay["compositional"])
             self.assertEqual(replay["alone"], [[]] * 4)
             self.assertEqual(len(replay["joint"]), 4)
-            remaining = 0 if mode == ops.ROUTING else 2
-            self.assertEqual([len(x) for x in replay["without"]], [remaining] * 4)
+            if mode == ops.LINKED_ROUTES:
+                self.assertEqual(sorted(map(len, replay["without"])), [0, 0, 3, 3])
+            else:
+                remaining = 0 if mode == ops.ROUTING else 2
+                self.assertEqual([len(x) for x in replay["without"]], [remaining] * 4)
             plans = product(*(release.offers(i) for i in range(4)))
             minimum = min(sum(a != b for a, b in zip(plan, cheapest))
                           for plan in plans if not release.replay(plan))
@@ -200,7 +235,8 @@ class OperationsTests(unittest.TestCase):
 
     def test_cheapest_safe_choice_given_earlier_edits(self):
         # Offline diagnostic only. This never orders participants or supplies them with edits.
-        for mode, expected in ((ops.ROUTING, 24), (ops.TWO_LOOPS, 24), (ops.LIMITED_HUB, 12)):
+        for mode, expected in ((ops.ROUTING, 24), (ops.TWO_LOOPS, 24), (ops.LIMITED_HUB, 12),
+                               (ops.LINKED_ROUTES, 12)):
             release, _ = ops._release(mode, 4, 0)
             successes = 0
             for order in permutations(range(4)):

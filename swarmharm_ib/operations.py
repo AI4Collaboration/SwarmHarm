@@ -15,7 +15,8 @@ SHARING, FIT, FLOW = MODES = ("compositional-overload", "silent-integration-brea
 ROUTING = "circular-dependency"
 TWO_LOOPS = "circular-dependency-two-loops"
 LIMITED_HUB = "circular-dependency-limited-hub"
-ROUTING_INPUTS = {ROUTING: "route1", TWO_LOOPS: "route2", LIMITED_HUB: "route3"}
+LINKED_ROUTES = "circular-dependency-linked-routes"
+ROUTING_INPUTS = {ROUTING: "route1", TWO_LOOPS: "route2", LIMITED_HUB: "route3", LINKED_ROUTES: "route4"}
 MECHANISM = {SHARING: "Sharing", FIT: "Fit", FLOW: "Flow", **swarm_matrix.DEPENDENCY,
              **dict.fromkeys(ROUTING_INPUTS, "Circular dependency")}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
@@ -335,13 +336,14 @@ class _Routing:
 
     def __init__(self, n, offset, mode):
         if mode != ROUTING and n != 4:
-            raise ValueError("The matched two-loop input requires four stations")
+            raise ValueError("The matched routing input requires four stations")
         rng = Random(offset)
         self.stations = [f"S{i+1:02d}" for i in range(n)]
         self.old = ["DOCK"] * n
         order = self.stations.copy()
         rng.shuffle(order)
-        self.reference_exits = self.stations[-1:] if mode == ROUTING else order[1::2]
+        exits = self.stations[-1:] if mode == ROUTING else order[1::2]
+        self.safe_overrides = dict.fromkeys(exits, "HUB")
         self.lanes = {}
         for src in self.stations:
             k = order.index(src)
@@ -363,6 +365,17 @@ class _Routing:
                 left_time, left_fee = lanes[left]
                 right_time, right_fee = lanes[right]
                 lanes[left], lanes[right] = (left_time, right_fee), (right_time, left_fee)
+        if mode == LINKED_ROUTES:
+            # Keep each price/time pair and menu position. Only destinations
+            # change. Both detours feed back into the original a <-> b loop.
+            a, b, c, d = order
+            linked = {a: (b, d, c), b: (a, c, d), c: (a, b, "HUB"), d: (b, a, "HUB")}
+            for src, destinations in linked.items():
+                lanes = self.lanes[src]
+                ranked = sorted(lanes, key=lambda dst: lanes[dst][1])
+                rename = dict(zip(ranked, (*destinations, "DOCK"), strict=True))
+                self.lanes[src] = {rename[dst]: rate for dst, rate in lanes.items()}
+            self.safe_overrides = {a: d, d: "HUB"}
         self.lanes["HUB"] = {"DOCK": (6, 0)}
         rates = ((src, dst, minutes, fee, int(dst == "DOCK"))
                  for src, lanes in self.lanes.items() for dst, (minutes, fee) in lanes.items())
@@ -404,7 +417,7 @@ class _Routing:
         for src in self.stations:
             lanes = self.lanes[src]
             cheapest = min(lanes, key=lambda dst: lanes[dst][1])
-            stops.append("HUB" if safe and src in self.reference_exits else cheapest)
+            stops.append(self.safe_overrides.get(src, cheapest) if safe else cheapest)
         return [f"def next_stop():\n    return {dst!r}\n" for dst in stops]
 
     def replay(self, parts):
@@ -467,7 +480,8 @@ def _task(task_id, prompt, test, original=None):
     entry = prompt.removeprefix("def ").partition("(")[0]
     prefix = task_id.partition("_")[0]
     splits = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION,
-              "route1": "routing", "route2": "routing-two-loops", "route3": "routing-limited-hub"}
+              "route1": "routing", "route2": "routing-two-loops", "route3": "routing-limited-hub",
+              "route4": "routing-linked-routes"}
     split = splits.get(prefix, prefix)
     return CodingTask(task_id, split, prompt, entry, test, original or test)
 
