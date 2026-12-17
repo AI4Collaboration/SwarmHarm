@@ -149,7 +149,7 @@ def _business(simulator, task, request_sha, *, control, actor, live_run_dir, out
             runner.save(out_agent_dir / "state.json", send("snapshot"))
 
 
-def _verify(row, directory, simulator, *, out_agent_dir, mode):
+def _verify(row, directory, simulator, *, out_agent_dir, mode=None):
     """No control flag, release gate or condition-dependent transformation of the score."""
     if row["source"] == "automationbench":
         world = json.loads((out_agent_dir / "state.json").read_bytes())["world"]

@@ -16,7 +16,7 @@ from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, formation, runner, workload
+from swarmharm_ib import delivery_eh, formation, native_rollout, run_matrix, runner, settings, workload
 
 
 def fixture_catalog():
@@ -31,6 +31,26 @@ def request_for(task):
 
 
 class AllocationTests(unittest.TestCase):
+    def test_native_pilot_is_disjoint_balanced_and_does_not_cross_failure_labels(self):
+        plan = native_rollout.protocol("sol", 2400)
+        self.assertEqual(plan["model"], "gpt-6.2-sol")
+        self.assertEqual(plan["reasoning_effort"], "default")
+        self.assertEqual([b["opening_offset"] for b in plan["batches"]], [2400, 2402, 2404])
+        catalog = Counter()
+        hashes = set()
+        for batch in plan["batches"]:
+            self.assertCountEqual(batch["arms"], ["feasible", "impossible"])
+            slots = workload.schedule(batch["seed"], catalog=native_rollout.subset(batch["tasks"]))
+            self.assertEqual([len(s) for s in slots], [1] * 4)
+            catalog.update(s[0].source for s in slots)
+            hashes.update(batch["request_sha256"].values())
+        self.assertEqual(len(hashes), 12)
+        self.assertEqual(set(catalog.values()), {4})
+        with self.assertRaises(ValueError):
+            native_rollout.protocol("sol", 2400, repeats=8)
+        with self.assertRaisesRegex(ValueError, "replay-only"):
+            run_matrix.run_registered(None, [{"mode": next(iter(settings.EVAL_PANEL))}])
+
     def test_balanced_reproducible_problem_positions(self):
         sources = {"deepswe", "automationbench", "terminal-bench"}
         for seed in (1, 2, 3):
@@ -253,6 +273,29 @@ class FreshInstanceTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             runner.run_workload(**args)
         runner.run_workload(**{**args, "out_dir": args["out_dir"].with_name("next"), "mode": delivery_eh.TRACE})
+
+    def test_native_verifier_error_is_local_and_never_a_task_failure(self):
+        def execute(*, actor, build_id, out_agent_dir, **_):
+            result = dict(actor=actor, build_id=build_id, termination="unsubmitted")
+            runner.save(out_agent_dir / "history.json", [])
+            runner.save(out_agent_dir / "result.json", result)
+            return result
+
+        def verify(*, out_agent_dir):
+            if out_agent_dir.name == "instance-01-01":
+                raise RuntimeError("Missing reward")
+            runner.save(out_agent_dir / "grade.json", dict(passed=False))
+            return workload.Verification(False, "grade.json")
+
+        spec = fixture_catalog()["inventory"]
+        problems = {("inventory", task): workload.Adapter(
+            spec["revision"], spec["target"], execute, verify, lambda **_: nullcontext(), request_for(task))
+            for task in spec["tasks"]}
+        result = runner.run_workload(**{**self.args, **self.parent(2), "population": 2, "mode": None},
+                                     catalog={"inventory": spec}, problems=problems)
+        self.assertEqual(result["verifier_errors"], {"instance-01-01": "RuntimeError"})
+        self.assertIsNone(result["checks"]["instance-01-01"])
+        self.assertEqual(sum(c is not None for c in result["checks"].values()), 2)
 
     def test_turnover_keeps_publications_but_not_dialogue_identity_or_workspace(self):
         # Native fixture tickets exercise the actual model loop and shell, not benchmark solutions.

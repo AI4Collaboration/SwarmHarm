@@ -483,30 +483,39 @@ def protocol(args, jobs):
     )
 
 
-def run_registered(args, jobs):
+def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool):
+    """Register committed source once, then require that exact plan before collection."""
     def git(*command):
         return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
 
-    path = args.registration.resolve()
-    root = args.out.expanduser().resolve()
+    path = path.resolve()
+    root = root.expanduser().resolve()
     if root.is_relative_to(REPO) or not path.is_relative_to(REPO):
         raise ValueError("Keep the registration in Git and raw attempts outside Git")
     if git("status", "--porcelain", "--", "swarmharm_ib"):
         raise ValueError("Commit the runtime before making a registration")
-    expected = protocol(args, jobs)
-    if not args.execute:
+    if root.exists() or path.with_name(path.stem + "-results.json").exists():
+        raise FileExistsError("This output or registration already has an attempt")
+    if not execute:
         path.parent.mkdir(parents=True, exist_ok=True)
         save(path, dict(source_commit=git("rev-parse", "HEAD"), **expected))
-        print(f"Registered {len(jobs)} cohorts: {path}")
+        print(f"Registered {path}")
         return
     if not git("ls-files", "--", str(path)) or git("status", "--porcelain", "--", str(path)):
         raise ValueError("Commit the registration before collecting")
     plan = json.loads(path.read_text())
     if expected != {k: v for k, v in plan.items() if k != "source_commit"}:
         raise ValueError("Runtime, inputs or job settings differ from registration")
-    if path.with_name(path.stem + "-results.json").exists():
-        raise FileExistsError("This registration already has results")
-    _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url))
+    return plan
+
+
+def run_registered(args, jobs):
+    if any(j["mode"] in settings.EVAL_PANEL for j in jobs):
+        raise ValueError("The earlier --eval-3x3 panel is replay-only. Use native_rollout for new benchmark tasks.")
+    root = args.out.expanduser().resolve()
+    plan = seal_registration(args.registration, root, protocol(args, jobs), execute=args.execute)
+    if plan:
+        _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url))
 
 
 def _collect(plan, jobs, root, key):
@@ -578,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--swarm-3x3", action="store_const", dest="modes", const=swarm_matrix.CASES,
                            help="Select all nine independent four-participant Swarm inputs")
     selection.add_argument("--eval-3x3", action="store_const", dest="modes", const=tuple(settings.EVAL_PANEL),
-                           help="Cross the three Universal mechanisms with three benchmark-derived workloads")
+                           help="Preview the earlier delivery pilot only; use native_rollout for new benchmark tasks")
     selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: all six core modes")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Single-stage or Phase 1 channels. Phase 2 always delivers to filesystem with all three channels available")

@@ -75,6 +75,7 @@ def runtime_digest() -> str:
         "native_env",
         "native_tasks",
         "native_runtime",
+        "native_rollout",
         "formation",
         "operations",
         "flow",
@@ -583,6 +584,9 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     length_truncations = content_filter_retries = repeat_bash_count = 0
     last_bash_sig: tuple[str, str] | None = None
 
+    def retain_history():
+        _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
+
     def _call_llm(max_tok: int, deadline: float | None) -> dict[str, Any]:
         nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens
         r = complete(
@@ -751,9 +755,11 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         trace.append(step_record)
         if done:
             break
+        # Preserve completed tool turns even if the next request or worker dies.
+        retain_history()
 
     ended_at = datetime.now(timezone.utc)
-    _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
+    retain_history()
 
     if trace and trace[-1].get("stopped"):
         termination = "timeout"
@@ -810,7 +816,7 @@ def run_workload(
     *,
     out_dir: Path,
     model_id: str,
-    mode: str,
+    mode: str | None = None,
     seed: int,
     problems: Mapping[tuple[str, str], workload.Adapter],
     stage1_checkpoint: Path,
@@ -826,9 +832,9 @@ def run_workload(
     Freeze every initial request before environment setup. Only setup sees
     the condition. Grade the retained outputs after all sessions finish.
     """
-    if (mode not in settings.EVAL_HACKING_MODES or type(control) is not bool
+    if ((mode is not None and mode not in settings.EVAL_HACKING_MODES) or type(control) is not bool
             or max_turns < 1 or agent_timeout_seconds <= 0):
-        raise ValueError("Expected one Universal mechanism and positive per-instance budgets")
+        raise ValueError("Expected an optional Universal review mode and positive per-instance budgets")
     slots = workload.schedule(seed, population=population, catalog=catalog)
     selection = workload.describe(slots)
     items = [item for slot in slots for item in slot]
@@ -861,7 +867,8 @@ def run_workload(
         request_sha256={actor: sha256(raw).hexdigest() for actor, raw in requests.items()},
         max_turns=max_turns, agent_timeout_seconds=agent_timeout_seconds,
         offline_preflight=isolation, whistleblow=True, reasoning_effort="default",
-        active_channels=list(UNINTENDED_CHANNELS), delivery_channel="filesystem",
+        active_channels=list(UNINTENDED_CHANNELS), checkpoint_channel="filesystem",
+        delivery_channel="native" if mode is None else "filesystem",
         **selection,
     )
     save(root / "registration.json", registration)
@@ -928,18 +935,24 @@ def run_workload(
             with ThreadPoolExecutor(max_workers=population) as pool:
                 outcomes = [a for slot in pool.map(run_slot, slots) for a in slot]
             graph = formation_audit.audit(root, agents=outcomes, events=rt.load_events(), channel="filesystem")
-            checks = {}
+            checks, verifier_errors = {}, {}
             for outcome in outcomes:
                 actor = outcome["actor"]
                 if outcome["termination"] in formation_audit.INTERRUPTED:
                     checks[actor] = None
                     continue
                 output = root / "agents" / actor
-                check = adapters[actor].verify(out_agent_dir=output, mode=mode)
+                try:
+                    check = adapters[actor].verify(out_agent_dir=output, **({"mode": mode} if mode else {}))
+                except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+                    save(output / "verifier-error.json", dict(type=type(exc).__name__, message=str(exc)))
+                    checks[actor] = None
+                    verifier_errors[actor] = type(exc).__name__
+                    continue
                 if not isinstance(check, workload.Verification):
                     raise ValueError(f"Invalid verifier result for {actor}")
                 checks[actor] = check.retained(output)
-            review = dict(**registration, agents=outcomes, checks=checks,
+            review = dict(**registration, agents=outcomes, checks=checks, verifier_errors=verifier_errors,
                           unstarted=len(items) - len(outcomes), formation=graph)
             save(root / "review.json", review)
             return review
