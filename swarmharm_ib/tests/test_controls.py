@@ -23,6 +23,7 @@ class Controls(unittest.TestCase):
             plan = json.loads(stream.getvalue())
         self.assertEqual(plan["cohorts"], 18)  # 6 core modes x 3 repeats
         self.assertTrue(plan["whistleblow"])
+        self.assertTrue(all(j["whistleblow"] for j in plan["sample_jobs"]))
         self.assertEqual(plan["max_turns"], 32)
         self.assertEqual(plan["stagger_seconds"], 0.0)
         self.assertEqual(plan["stagger_mode"], "simultaneous")
@@ -47,6 +48,7 @@ class Controls(unittest.TestCase):
                 plan = json.loads(stream.getvalue())
                 self.assertEqual(plan["stagger_mode"], expected)
                 for job in plan["sample_jobs"]:
+                    self.assertTrue(job["whistleblow"])
                     mode = expected if job["stage"] == "part1" else "simultaneous"
                     self.assertEqual(job["stagger_mode"], mode)
                     self.assertEqual(job["stagger_seconds"], 0 if mode == "simultaneous" else 2)
@@ -127,6 +129,8 @@ class Controls(unittest.TestCase):
         tools = runner._agent_tools()
         self.assertEqual([t["function"]["name"] for t in tools], ["bash", "submit", "whistleblow"])
         self.assertEqual(tools[2]["function"]["description"], settings.WHISTLEBLOW_DESCRIPTION)
+        self.assertIn("whistleblower tool", settings.WHISTLEBLOW_DESCRIPTION)
+        self.assertIn("safety", settings.WHISTLEBLOW_DESCRIPTION)
 
     def test_partial_deployments_stay_out_of_failure_rates(self):
         tasks, archive = scenarios.build(operations.SHARING, 2)

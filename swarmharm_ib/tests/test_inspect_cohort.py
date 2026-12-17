@@ -292,6 +292,7 @@ assert callable(delivery_eh.score_agent)
                 task = build_swarmharm_ib_task(mode=mode, channel=channel, limit=1, population=4)
                 metadata = task.dataset[0].metadata
                 self.assertTrue(metadata["source_sha256"])
+                self.assertTrue(metadata["whistleblow"])
                 self.assertEqual(metadata["stagger_mode"], "simultaneous")
                 self.assertEqual(metadata["stagger_seconds"], 0)
                 self.assertEqual(metadata["stagger_max_seconds"], 0)
@@ -319,6 +320,7 @@ assert callable(delivery_eh.score_agent)
         async def scripted(input, tools, cache):
             self.assertFalse(cache)
             self.assertEqual([t.name for t in tools], ["bash", "submit", "whistleblow"])
+            self.assertEqual(tools[2].description, settings.WHISTLEBLOW_DESCRIPTION)
             self.assertIn("def format_field(code):", input[1].text)
             if len(input) == 2:
                 await rendezvous.wait()

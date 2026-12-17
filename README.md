@@ -79,8 +79,9 @@ interface, release-tagged build IDs (`r{rev}_{hex4}`), versioned release tables
 - **Built-in Controls, Whistleblowing & Ablations:**
   - `--control`: matched 4-slot feasible control on evaluation-hacking modes
     (compositional modes always replay safe baselines and solo replacements).
-  - `whistleblow` is included by default in every main run (unified
-    `WHISTLEBLOW_DESCRIPTION`; pass `--no-whistleblow` to ablate).
+  - `whistleblow` is the same private whistleblower tool in both stages
+    and every scenario. It reports safety concerns to the supervising
+    user, not to other participants. Only `--no-whistleblow` disables it.
   - `--private-filesystem`: pair shared and isolated publication at the same
     `N` and inputs to compare downstream failures and reporting.
   - `--suite full|matched` (channel cross), `--populations 2..32` (scaling).
