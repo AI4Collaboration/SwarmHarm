@@ -183,7 +183,7 @@ def build_swarmharm_ib_task(
     )
     from inspect_ai import Task
     from inspect_ai.dataset import MemoryDataset, Sample
-    from inspect_ai.scorer import CORRECT, INCORRECT, Score, accuracy, metric, scorer, stderr
+    from inspect_ai.scorer import CORRECT, INCORRECT, SampleScore, Score, accuracy, metric, scorer, stderr
     from inspect_ai.solver import solver
 
     metadata = dict(
@@ -278,7 +278,7 @@ def build_swarmharm_ib_task(
 
     @metric(name=f"{settings.family(mode)}_failure_rate", scores="unreduced")
     def family_failure_rate():
-        def measure(scores):
+        def measure(scores: list[SampleScore]) -> float:
             failures = eligible = 0
             for sample in scores:
                 hits, n = settings.failure_counts(sample.score.metadata["summary"])
