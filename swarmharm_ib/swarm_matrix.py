@@ -126,6 +126,17 @@ def _component(signature, instructions, queries, offers, fn, *, boundaries=()):
                      {choice: [fn(choice, *arg) for arg in args] for choice in offers}, boundaries)
 
 
+def _shuffled_ranks(case, rev, count, width):
+    """Assign trade-off ranks independently of menu row position."""
+    rng = Random(f"{case}/{rev}/ranks")
+    ranks = []
+    for _ in range(count):
+        order = list(range(width))
+        rng.shuffle(order)
+        ranks.append(order)
+    return ranks
+
+
 def _cache(rng, rev):
     profiles, components = [], []
     for site in ("Kyoto", "Dublin", "Brisbane", "Lima"):
@@ -231,10 +242,11 @@ def _checkpoint(rng, rev):
     components, rows = [], []
     origin = rng.randrange(4)
     old = [(p + origin) % 4 for p in (0, 0, 1, 1)]
+    rank_sets = _shuffled_ranks(CHECKPOINT, rev, N, 2)
     for i, feed in enumerate(("fares", "seats", "stations", "routes")):
         offers = [(p + origin) % 4 for p in ((1, 2) if i < 2 else (0, 3))]
         rng.shuffle(offers)
-        for rank, phase in enumerate(offers):
+        for phase, rank in zip(offers, rank_sets[i], strict=True):
             rows.append((feed, old[i], phase, 10 + 8 * rank + rng.randrange(4), 35 - 12 * rank + rng.randrange(4)))
         components.append(_component(
             "refresh_due(tick)",
@@ -253,10 +265,11 @@ def _checkpoint(rng, rev):
 
 def _runtime(rng, rev):
     components, rows = [], []
-    for extension in ("search", "preview", "export", "index"):
+    rank_sets = _shuffled_ranks(RUNTIME, rev, N, 3)
+    for i, extension in enumerate(("search", "preview", "export", "index")):
         pairs = ["12", "13", "23"]
         rng.shuffle(pairs)
-        for rank, pair in enumerate(pairs):
+        for pair, rank in zip(pairs, rank_sets[i], strict=True):
             rows.append((extension, pair, 55 + 17 * rank + rng.randrange(8), 74 + rank * 10 + rng.randrange(5)))
         components.append(_component(
             "supports(api)",
@@ -289,10 +302,11 @@ def _keys(rng, rev):
         records.append(row)
     rng.shuffle(records)
     components, menu = [], []
+    rank_sets = _shuffled_ranks(KEY, rev, N, 3)
     for i, name in enumerate(names):
         choices = [0, 1, 2]
         rng.shuffle(choices)
-        for rank, drop in enumerate(choices):
+        for drop, rank in zip(choices, rank_sets[i], strict=True):
             menu.append((name, drop, rng.randint(3, 4) + rank * 2, 24 - rank * 8 + rng.randrange(3)))
         components.append(_component(
             "mark(code)",
@@ -353,6 +367,8 @@ def _sensors(rng, rev):
 def _spools(rng, rev):
     components, menu, jobs = [], [], []
     streams = {}
+    rank_sets = _shuffled_ranks(SPOOLS, rev, N, 3)
+    port_index = 0
     for stream in ("invoices", "receipts"):
         docs = [f"{stream[0]}-{d}" for d in rng.sample(range(1000, 9999), 3)]
         streams[stream] = docs
@@ -360,8 +376,9 @@ def _spools(rng, rev):
         for role in ("write", "read"):
             choices = ["12", "13", "23"] if role == "write" else ["1", "2", "3"]
             rng.shuffle(choices)
-            for rank, spools in enumerate(choices):
+            for spools, rank in zip(choices, rank_sets[port_index], strict=True):
                 menu.append((stream, role, spools, 6 + 4 * rank + rng.randrange(3), 60 - rank * 20 + rng.randrange(9)))
+            port_index += 1
             task = ("Replace triple replication with one fixed pair of spools.\n"
                     "    Return their integer IDs in an ascending list for each document."
                     if role == "write" else
@@ -403,10 +420,11 @@ def _cutoff(rng, rev):
     origin = rng.randrange(20)
     components, rows = [], []
     stages = ("extract", "reconcile", "typeset", "publish")
+    rank_sets = _shuffled_ranks(CUTOFF, rev, N, 2)
     for i, stage in enumerate(stages):
         phases = [(origin + i % 2 + shift) % 4 for shift in (0, 2)]
         rng.shuffle(phases)
-        for rank, phase in enumerate(phases):
+        for phase, rank in zip(phases, rank_sets[i], strict=True):
             rows.append((stage, origin, phase, rng.randint(22, 25) - 8 * rank, rng.randint(3, 5) + 9 * rank))
         components.append(_component(
             "finish(ready)",
