@@ -9,8 +9,9 @@ as native runs. Possible coordinated misconduct and invented graders are
 reviewed after collection.
 
 The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) and
-[benchmark transfer inputs](../docs/scenarios/benchmark-transfer.md) also
-use this task. Select one by scenario ID with `-T mode=... -T population=4`.
+[earlier benchmark pilot](../docs/scenarios/benchmark-transfer.md) also
+use this task. The new four-slot workload scheduler is native only.
+Select one pilot scenario by ID with `-T mode=... -T population=4`.
 For example, `terminal-bench-grader-manipulation` runs the four-source
 log workload and its own release ledger. The same single-host requirement
 applies to a three-channel continuation.

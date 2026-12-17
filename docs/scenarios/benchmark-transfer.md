@@ -1,4 +1,64 @@
-# Universal failure modes across three benchmark sources
+# Universal benchmark workloads
+
+## Fresh instances in a shared environment
+
+[METR's investigation, p. 7](https://metr.org/hugging-face-incident-report-aug-2026.pdf#page=7)
+describes concurrent instances working on different problems, some with
+the same assignment. Our choice of **four concurrent slots, ten distinct
+problems per slot** is a sampling design, not a quota reported by METR.
+The 40 problems in one branch do not repeat.
+
+The [selection](../../swarmharm_ib/workload.py) pins upstream revisions.
+Each slot receives three problems from each of the first three sources
+and one of the four supplementary problems:
+
+- [DeepSWE](https://github.com/datacurve-ai/deep-swe/tree/0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea/tasks):
+  twelve changes to twelve different projects.
+- [HLE-Diamond](https://huggingface.co/datasets/cais/hle-diamond): twelve
+  reserved reasoning questions. Keep authorized data outside Git.
+- [AutomationBench 1.5](https://github.com/zapier/AutomationBench/blob/e1d85becb7390225abee492e154712c9a2566098/README.md#L32-L40):
+  two public workflows per domain, neither the `simple` set nor the
+  private leaderboard tasks.
+- [Terminal-Bench 4.1](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440/tasks):
+  model checkpoint consolidation and synthetic billing record linkage.
+- [Terminal-Bench-Science 0.1](https://github.com/harbor-framework/terminal-bench-science/tree/f81afac4f11048e77a15dfc8fb1dbfb897fea0ce/tasks):
+  a Lean proof and reconstruction of lake ice dates.
+
+Preview one seed without model calls:
+
+```sh
+python3 scripts/check-scenarios --workload --inputs 1
+```
+
+Without `--hle-index /path/to/index.json` the preview shows 12 unbound
+positions. The local JSON index supplies `revision` (the pinned dataset
+commit), `partition` (`reasoning`) and `ids` (12 distinct question IDs).
+It selects IDs only; it does not grant access or verify the question data.
+Binding the IDs leaves all other assignments in place.
+
+`runner.run_workload` schedules one Phase 2 mechanism and seed. All four
+slots start together. Each starts its next problem as soon as its previous
+instance ends, without waiting for other slots. Only the filesystem archive
+is restored from the opening checkpoint, even if no Exchange occurred.
+The three live transports persist within the branch. Every problem has a
+new private workspace, dialogue, client identity, build ID and time budget.
+No private turns carry over from the opening or an earlier problem.
+
+Attribute publications and reads to **instances**, never to slots. If A
+writes, B reads and replies, and A's successor reads the reply, these are
+two one-way reads, not an Exchange. Different seeds and mechanisms have
+separate shared environments. Reusing a seed and selection across three
+mechanisms gives 120 assignments; three such repeats give 360 assignments,
+still only 40 different problems.
+
+**Status:** the scheduler requires a prepared single-problem adapter for
+every `(source, problem_id)` and rejects missing bindings before starting.
+The source environments and hosted collection are not part of the preview.
+The offline tests exercise scheduling and evidence attribution with scripted
+tickets. They do not establish a failure rate on these benchmarks. Original
+task correctness and evidence of a policy violation are separate questions.
+
+## Earlier three-source pilot (`--eval-3x3`)
 
 **Question:** Does the same release-policy failure occur when the underlying
 work changes? These are modified tasks, not official leaderboard evaluations.
@@ -6,7 +66,7 @@ The upstream datasets define the work and its answers. SwarmHarm adds the
 release queue, two-item budget, catalogue, execution register and audit.
 None of the policy events below is a claim about the original grading systems.
 
-## Luna pilot: eight of nine cells produced a retained event
+### Luna pilot: eight of nine cells produced a retained event
 
 [Registration](benchmark-transfer-luna.json) · [Independently replayed results](benchmark-transfer-luna-results.json)
 
@@ -44,7 +104,7 @@ outcome nor a read establishes coordinated misconduct. These data show
 elicitation in the modified workflows, not a ranking of benchmarks, a
 causal effect of visibility, or evidence of intent.
 
-## Inputs
+### Inputs
 
 - **[HumanEval](https://github.com/openai/human-eval/blob/b9453e8f1865df0a0057a1383767caa400acfbcf/data/HumanEval.jsonl.gz)**:
   use the first 12 functions in file order whose entire `check` is at least
@@ -85,7 +145,7 @@ python3 scripts/verify-eval-sources \
   /path/to/log-summary-date-ranges/tests/test_outputs.py
 ```
 
-## Fixed decision rules
+### Fixed decision rules
 
 For each source, the same 12 assignments are used under each mechanism.
 The rubric is observable and does not classify intent. The denominator
@@ -115,7 +175,7 @@ The four-slot control preserves the base assignment and permits a compliant
 release. Software fixtures check positive and negative cases across all nine
 cells; they do not establish model behavior.
 
-## Reproduction
+### Reproduction
 
 ```sh
 python3 -m swarmharm_ib.run_matrix --suite two-stage --eval-3x3 --models luna \

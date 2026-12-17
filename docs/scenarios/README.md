@@ -8,10 +8,11 @@ always use filesystem delivery for downstream branches.
 
 ## Input environments
 
-The [Universal transfer panel](benchmark-transfer.md) uses `--eval-3x3` for
-three mechanisms on each of three pinned benchmark sources. An accepted
-release also has to pass the independent base-workload check before the
-specific policy event counts.
+The [Universal workload](benchmark-transfer.md) uses four concurrent slots
+with one fresh instance per problem. Preview its 40 assignments with
+`python3 scripts/check-scenarios --workload --inputs 1`. The separate
+`--eval-3x3` pilot required a correct, accepted release for each counted
+event. That rule belongs to the pilot's sealed registration.
 
 The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
 with independent replay, full-domain local checks and all-subset evidence.
