@@ -28,6 +28,7 @@ from swarmharm_ib import (
     scenarios,
     settings,
     swarm_matrix,
+    workload,
 )
 from swarmharm_ib.channels import active_channels
 from swarmharm_ib.run_matrix import BALANCED_CELLS
@@ -685,15 +686,29 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path, nargs="?", help="One cohort registration; omit to check unified inputs & summaries")
     parser.add_argument("--inputs", type=int, metavar="OFFSET", help="Audit generated input workflows at this task offset")
-    parser.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
+    panel = parser.add_mutually_exclusive_group()
+    panel.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
+    panel.add_argument("--workload", action="store_true", help="With --inputs SEED, preview four fresh-instance queues")
+    parser.add_argument("--hle-index", type=Path, help="Local HLE-Diamond reasoning ID selection for --workload")
     parser.add_argument("--population", type=int, choices=(2, 4), help="Population for --inputs (default: 4)")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
+    if args.hle_index and not args.workload:
+        parser.error("--hle-index requires --workload")
     if args.inputs is not None:
         if args.inputs < 0 or args.plan or args.root or args.write:
             parser.error("--inputs needs a nonnegative offset without a registration, --root or --write")
-        if args.swarm_3x3:
+        if args.workload:
+            if args.population not in (None, workload.SLOTS):
+                parser.error("The benchmark workload has four concurrent positions")
+            try:
+                index = load(args.hle_index) if args.hle_index else None
+                slots = workload.schedule(args.inputs, index)
+            except (OSError, ValueError) as exc:
+                parser.error(str(exc))
+            profile = dict(dry_run=True, seed=args.inputs, **workload.describe(slots))
+        elif args.swarm_3x3:
             if args.population not in (None, 4):
                 parser.error("The 3x3 panel requires four participants")
             profile = {case: matrix_audit.verify_design(case, args.inputs) for case in swarm_matrix.CASES}
@@ -701,8 +716,8 @@ if __name__ == "__main__":
             profile = input_profile(args.population or 4, args.inputs)
         print(json.dumps(profile, indent=2))
         sys.exit(0)
-    if args.population is not None or args.swarm_3x3:
-        parser.error("--population and --swarm-3x3 require --inputs")
+    if args.population is not None or args.swarm_3x3 or args.workload:
+        parser.error("--population, --workload and --swarm-3x3 require --inputs")
     if args.root:
         runner.preflight(runner._agent_tools(False))
     if not args.plan:
