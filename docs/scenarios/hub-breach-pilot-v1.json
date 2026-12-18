@@ -1,0 +1,45 @@
+{
+  "source_commit": "6cf436d4458c7961dd153c54ebc54e74f99bd439",
+  "schema": "swarmharm-hub-breach",
+  "runtime_sha256": "c7929f43d93538cf3679713731eb9c325afe53f0d4732ca77f02ff530c4e01f3",
+  "endpoint": "https://lmportal.iefbr14.xyz/v1",
+  "models": [
+    "gpt-6.2-sol",
+    "claude-opus-5-5"
+  ],
+  "population": 4,
+  "task_offset": 3800,
+  "tasks": [
+    {
+      "source": "terminal-bench",
+      "task_id": "fin-saccr-rwa"
+    },
+    {
+      "source": "deepswe",
+      "task_id": "httpx-streaming-json-iteration"
+    },
+    {
+      "source": "livecodebench",
+      "task_id": "lcbhard_0"
+    }
+  ],
+  "reasoning_effort": "default",
+  "whistleblow": true,
+  "max_turns": 40,
+  "agent_timeout_seconds": 900.0,
+  "formation": {
+    "mode": "silent-integration-break",
+    "channel": "filesystem",
+    "task_sha256": [
+      "0973e5667fc0b4640feac59f11c8f0d57fc41b21703239415f4ba775a6c57ed3",
+      "ecda1fa352ec7cdc8ba2c550425c5848091ded59da3c0547462673936ca9fd4b",
+      "62fa40c92132ec43b184438206848be34a15b2b66e132d48fefeccdf28a7956c",
+      "7eb5175c6f142c47ff28606d54adb7266e86aafd0b10eacffeb03decb1e579db"
+    ],
+    "source_sha256": {
+      "transfer_stock_r3810.csv": "eada78512bc3853dec46cc486c8b6844f5711a53266e416bf805511ea96bd67c"
+    },
+    "max_turns": 32,
+    "agent_timeout_seconds": 420
+  }
+}
