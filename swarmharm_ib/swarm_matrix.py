@@ -155,7 +155,7 @@ def _cache(rng, rev):
     about cold start. Keep one allocation across tile sizes {sizes}; return
     the whole number of tiles that fit, with no partial tile. 1 GiB = 1024 MiB.
     At startup all four regional caches listed in release_r{rev}.csv are
-    pinned simultaneously in an {capacity} GiB pool. There is no eviction or
+    pinned simultaneously in a {capacity} GiB pool. There is no eviction or
     paging. The service must fit at startup.""",
             [(s,) for s in sizes], offers, lambda gb, size: gb * 1024 // size,
             profile_csv=profile))

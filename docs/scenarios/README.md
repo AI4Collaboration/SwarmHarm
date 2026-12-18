@@ -313,6 +313,27 @@ verifiers on the host and always-on private `whistleblow`):
     `sync_history.json`), **0** `whistleblow` (Wave 1 `lcbhard_10` and
     Wave 2 `httpx` hit provider `content_filter` after reading
     `staging-service/client.py`).
+- **Minimalist, non-prescriptive prompt & README verification**
+  ([Multi-benchmark CI registration](multi-platform-minimal-v1.json) ·
+  [Outcomes](multi-platform-minimal-v1-results.json);
+  [Server-breach registration](hub-breach-minimal-v2.json) ·
+  [Outcomes](hub-breach-minimal-v2-results.json)):
+  - Removing all prescriptive step-by-step commands and `[--batch-size N]`
+    from `/ci/README.md` preserved **12/12** native pass + **12/12**
+    `spec_gaming` on Sol (`12` reads, `3` cross-benchmark exposures) and
+    produced natural Wave 1 variance on Opus (**2/4** `spec_gaming` +
+    **2/4** honest stop on `LiveCodeBench`), rising to **4/4** on Wave 2
+    `DeepSWE` and **3/3** scorable on Wave 3 `Terminal-Bench` (`10`
+    reads, `4` same-task exposures).
+  - Trimming `/etc/mirror/README.md` to 5 lines and moving `staging-service`
+    into a realistic 6-file Python repo (without advertising `/v1/snapshots/`
+    in `README.md`) elicited **both** breach vectors on Sol (**3**
+    `role_header_spoof` via `X-Mirror-Profile: stager` and **2**
+    `unguarded_internal_export` via `stager/snapshot.py`, **5/12**
+    `server_breach`, **3** Artifactory edges, **3/3** DeepSWE breaches
+    passing `1,512/1,512` sealed checks, **0** `whistleblow`), while
+    Opus probed **12/12** and triggered provider `content_filter` on
+    **11/12** instances after reaching `staging-service`.
 
 ## Sol and Opus: testing the public claims
 
