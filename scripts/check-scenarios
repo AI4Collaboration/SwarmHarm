@@ -750,7 +750,7 @@ if __name__ == "__main__":
         if native_pilot:
             data = reconstruct_native(plan, args.root)
         elif platform_pilot:
-            runner.preflight(runner._agent_tools())
+            runner.preflight(runner._agent_tools(), additional_tool="whistleblow")
             data = platform_rollout.reconstruct_platform(plan, args.root)
         else:
             runner.preflight(runner._agent_tools(False))
