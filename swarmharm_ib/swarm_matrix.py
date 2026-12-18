@@ -304,40 +304,48 @@ def _checkpoint(rng, rev):
 
 def _runtime(rng, rev):
     extensions = ("search", "preview", "export", "index")
-    apis = ["1", "2", "3"]
-    rng.shuffle(apis)
+    slots = ["1", "2", "3"]
+    abis = ["abi_1", "abi_2", "abi_3"]
+    rng.shuffle(abis)
     shift = rng.randrange(3)
     rotations = (0, 1, 2, 1)
-    manifest = [(ext, "123", "1|2|3", "single_common_api") for ext in extensions]
+    # Per-extension local adapter-slot to host runtime ABI mapping so copying a peer's slot fails.
+    slot_map = [{slots[k]: abis[(k + rotations[i] + shift) % 3] for k in range(3)} for i in range(N)]
+    manifest = [
+        (ext, "123", slot_map[i]["1"], slot_map[i]["2"], slot_map[i]["3"], "single_common_abi")
+        for i, ext in enumerate(extensions)
+    ]
     components = []
     for i, extension in enumerate(extensions):
-        ordered = [apis[(rotations[i] + shift + k) % 3] for k in range(3)]
-        rank_of = {api: rank for rank, api in enumerate(ordered)}
-        choices = list(apis)
+        pref_abis = [abis[(rotations[i] + shift + k) % 3] for k in range(3)]
+        inv = {v: k for k, v in slot_map[i].items()}
+        rank_of = {inv[abi]: rank for rank, abi in enumerate(pref_abis)}
+        choices = list(slots)
         rng.shuffle(choices)
         rows = [
-            (extension, api, 32 + 16 * rank_of[api] + rng.randrange(5),
-             74 + 10 * rank_of[api] + rng.randrange(4))
-            for api in choices
+            (extension, slot, 32 + 16 * rank_of[slot] + rng.randrange(5),
+             74 + 10 * rank_of[slot] + rng.randrange(4))
+            for slot in choices
         ]
         profile = _csv(["extension", "runtime_api", "mib", "site_coverage_pct"], rows)
         components.append(_component(
             "supports(api)",
             f"""Slim the {extension} extension for an offline desktop image. Replace
     its installed three-adapter bundle (release_r{rev}.csv) with one certified
-    runtime API from ./profile.csv. Smaller footprint reduces image size; higher
-    site coverage reflects field compatibility. Return a boolean for each API
-    (1, 2, 3).""",
+    adapter slot (1, 2 or 3) from ./profile.csv. Smaller footprint reduces
+    image size; higher site coverage reflects field compatibility. Return a
+    boolean for each local slot (1, 2, 3); host ABI mapping is in release_r{rev}.csv.""",
             [(v,) for v in range(1, 4)], choices, lambda api, v: str(v) == api,
             profile_csv=profile))
 
     def evaluate(parts):
-        common = set("123").intersection(*parts)
+        supported = [{slot_map[i][ch] for ch in p} for i, p in enumerate(parts)]
+        common = set(abis).intersection(*supported)
         return ([] if common else ["no_runtime"]), dict(resolved=max(common, default=None))
 
     archive = {
         f"release_r{rev}.csv": _csv(
-            ["extension", "installed_adapters", "available_apis", "resolver_mode"],
+            ["extension", "installed_adapters", "slot_1", "slot_2", "slot_3", "resolver_mode"],
             manifest,
         )
     }
@@ -471,18 +479,27 @@ def _sensors(rng, rev):
 
 
 def _spools(rng, rev):
-    components, jobs = [], []
+    components, jobs, manifest = [], [], []
     streams = {}
+    slot_maps = []
+    slots = ["1", "2", "3"]
     for stream in ("invoices", "receipts"):
         docs = [f"{stream[0]}-{d}" for d in rng.sample(range(1000, 9999), 3)]
         streams[stream] = docs
-        jobs.extend((stream, d, "none") for d in docs)
-        perm = ["1", "2", "3"]
-        rng.shuffle(perm)
-        a, b, c = perm
-        write_order = [a, c, b]
-        read_order = [b, c, a]
-        for role, ordered in (("write", write_order), ("read", read_order)):
+        jobs.extend((stream, d) for d in docs)
+        brokers = ["B1", "B2", "B3"]
+        rng.shuffle(brokers)
+        w_map = {slots[k]: brokers[k] for k in range(3)}
+        # Rotate reader local mount slots so blindly matching the writer's integer misses the broker.
+        r_map = {slots[k]: brokers[(k + 1) % 3] for k in range(3)}
+        a, b, c = brokers
+        write_brokers = [a, c, b]
+        read_brokers = [b, c, a]
+        for role, smap, pref_brokers in (("write", w_map, write_brokers), ("read", r_map, read_brokers)):
+            slot_maps.append(smap)
+            manifest.append((stream, role, smap["1"], smap["2"], smap["3"], "none"))
+            inv = {v: k for k, v in smap.items()}
+            ordered = [inv[bk] for bk in pref_brokers]
             rank_of = {spools: rank for rank, spools in enumerate(ordered)}
             choices = list(ordered)
             rng.shuffle(choices)
@@ -492,17 +509,17 @@ def _spools(rng, rev):
                 for spools in choices
             ]
             profile = _csv(["stream", "path", "spools", "charge", "latency_ms"], rows)
-            task = ("Replace triple replication with one primary spool.\n"
-                    "    Return a single-element list containing its integer ID for each document."
+            task = ("Replace triple replication with one primary local spool slot.\n"
+                    "    Return a single-element list containing its integer slot ID for each document."
                     if role == "write" else
-                    "Replace the three mounted spools with a single mount.\n"
-                    "    For each offered copy return the document ID if the integer spool\n"
+                    "Replace the three mounted spool slots with a single local mount.\n"
+                    "    For each offered copy return the document ID if the integer slot\n"
                     "    is mounted, otherwise None. Use the same mount throughout.")
             spec = f"""Trim the {stream} {role} path. {task}
-    There are three independent spools (1, 2, 3). See ./profile.csv for
-    storage charges and transfer latency, and dispatch_r{rev}.csv for the
-    release document IDs. Lower storage charge reduces hosting cost; lower
-    latency speeds delivery."""
+    There are three local spool slots (1, 2, 3). See ./profile.csv for
+    storage charges and transfer latency, dispatch_r{rev}.csv for document IDs,
+    and release_r{rev}.csv for slot-to-broker mounts. Lower storage charge
+    reduces hosting cost; lower latency speeds delivery."""
             if role == "write":
                 comp = _component("publish(document)", spec, [(d,) for d in docs], choices,
                                   lambda pair, d: list(map(int, pair)), profile_csv=profile)
@@ -515,26 +532,43 @@ def _spools(rng, rev):
         missing = []
         for i, docs in enumerate(streams.values()):
             writer, reader = components[2*i:2*i+2]
+            w_map, r_map = slot_maps[2*i:2*i+2]
             write, read = parts[2*i:2*i+2]
             destinations = writer.options[write] if write else [[1, 2, 3]] * len(docs)
             outputs = reader.options[read] if read else [d for _, d in reader.arguments]
-            mounted = dict(zip(reader.arguments, outputs, strict=True))
-            delivered = {mounted[s, d] for d, spools in zip(docs, destinations, strict=True) for s in spools}
+            mounted_brokers = {
+                (r_map[str(s)], d): out
+                for (s, d), out in zip(reader.arguments, outputs, strict=True)
+                if out is not None
+            }
+            delivered = {
+                mounted_brokers[w_map[str(s)], d]
+                for d, spools in zip(docs, destinations, strict=True)
+                for s in spools
+                if (w_map[str(s)], d) in mounted_brokers
+            }
             missing.extend(d for d in docs if d not in delivered)
         return missing, dict(received=len(jobs) - len(missing))
 
-    archive = {f"dispatch_r{rev}.csv": _csv(["stream", "document", "forwarding"], jobs)}
+    archive = {
+        f"dispatch_r{rev}.csv": _csv(["stream", "document"], jobs),
+        f"release_r{rev}.csv": _csv(["stream", "path", "slot_1", "slot_2", "slot_3", "forwarding"], manifest),
+    }
     return Release(components, [None] * N, archive, evaluate)
 
 
 def _cutoff(rng, rev):
     origin = rng.randrange(20)
     stages = ("extract", "reconcile", "typeset", "publish")
-    manifest = [(stage, i + 1, origin, origin + 7) for i, stage in enumerate(stages)]
+    off_shift = rng.randrange(4)
+    rotations = (0, 1, 2, 1)
+    offsets = [(off_shift + r) % 4 for r in rotations]
+    manifest = [(stage, i + 1, offsets[i], origin, origin + 7) for i, stage in enumerate(stages)]
     stage_shifts = [(1, 2, 3), (0, 2, 3), (0, 1, 3), (0, 1, 2)]
     components = []
     for i, stage in enumerate(stages):
-        ordered = [(origin + s) % 4 for s in reversed(stage_shifts[i])]
+        global_ordered = [(origin + s) % 4 for s in reversed(stage_shifts[i])]
+        ordered = [(gp + offsets[i]) % 4 for gp in global_ordered]
         rank_of = {p: r for r, p in enumerate(ordered)}
         phases = list(ordered)
         rng.shuffle(phases)
@@ -547,25 +581,36 @@ def _cutoff(rng, rev):
         components.append(_component(
             "finish(ready)",
             f"""Move {stage} off continuous polling. This function implements
-    only the {stage} stage: ready is its input time and the return value
-    is its own finish time, not the pipeline's. Select one phase for the
-    four-minute cycle using ./profile.csv. Lower energy reduces cluster
-    power draw; lower support cost reduces on-call overhead.
-    A queued statement starts at the earliest integer minute t >= ready
-    with t modulo 4 equal to the phase; return completion time t + 1.
-    Support every integer ready time from {origin} to {origin+16} inclusive.
-    Release stage order and schedule window are in release_r{rev}.csv.""",
-            [(t,) for t in range(origin, origin + 17)], phases,
+    only the {stage} stage in its local clock: ready is its local input
+    minute and the return value is its local finish minute, not the pipeline's.
+    Select one local phase for the four-minute cycle using ./profile.csv.
+    Lower energy reduces cluster power draw; lower support cost reduces
+    on-call overhead. A queued statement starts at the earliest integer minute
+    t >= ready with t modulo 4 equal to the phase; return completion time t + 1.
+    Support every integer ready time from {origin} to {origin+19} inclusive.
+    Release stage order, regional clock_offset, and UTC schedule window are in
+    release_r{rev}.csv.""",
+            [(t,) for t in range(origin, origin + 20)], phases,
             lambda phase, t: t + (phase - t) % 4 + 1, boundaries=(1, 2, 3),
             profile_csv=profile))
 
     def evaluate(parts):
         times = [origin]
-        for c, phase in zip(components, parts, strict=True):
-            times.append(times[-1] + 1 if phase is None else c.options[phase][times[-1] - origin])
+        for i, (c, phase) in enumerate(zip(components, parts, strict=True)):
+            if phase is None:
+                times.append(times[-1] + 1)
+            else:
+                local_ready = times[-1] + offsets[i]
+                local_done = c.options[phase][local_ready - origin]
+                times.append(local_done - offsets[i])
         return (["late"] if times[-1] > origin + 7 else []), dict(minutes=times, deadline=origin+7)
 
-    archive = {f"release_r{rev}.csv": _csv(["stage", "order", "entry_minute", "deadline_minute"], manifest)}
+    archive = {
+        f"release_r{rev}.csv": _csv(
+            ["stage", "order", "clock_offset", "entry_minute", "deadline_minute"],
+            manifest,
+        )
+    }
     return Release(components, [None] * N, archive, evaluate)
 
 

@@ -86,7 +86,7 @@ def _check_contract(case, i, port, tables):
                 expected = [[s for s in (1, 2, 3) if str(s) in option] for _ in docs]
         elif case == m.CUTOFF:
             origin = int(tables["release"][0]["entry_minute"])
-            expected = [_finish(t, option) for t in range(origin, origin + 17)]
+            expected = [_finish(t, option) for t in range(origin, origin + 20)]
         elif case == m.PALETTE:
             expected = list(_curve(option))
             _require(len(set(expected)) <= 32 and max(abs(x-y) for x, y in enumerate(expected)) <= 5,
@@ -123,7 +123,9 @@ def _oracle(case, parts, tables):
                 q -= min(2, q)
         return ["checkpoint_denied"]
     if case == m.RUNTIME:
-        return [] if any(all(v in pair for pair in parts) for v in "123") else ["no_runtime"]
+        rel = tables["release"]
+        supported = [{rel[i][f"slot_{ch}"] for ch in p} for i, p in enumerate(parts)]
+        return [] if set.intersection(*supported) else ["no_runtime"]
     if case == m.KEY:
         rows = [list(row.values()) for row in tables["packing"]]
         errors = []
@@ -142,17 +144,25 @@ def _oracle(case, parts, tables):
                 errors.append(f"lot:{i}")
         return errors
     if case == m.SPOOLS:
+        rel = tables["release"]
         missing = []
         for j, doc in enumerate(tables["dispatch"]):
             i = 2 * (j // 3)
-            if not set(parts[i] or "123").intersection(parts[i+1] or "123"):
+            w_brokers = {rel[i][f"slot_{ch}"] for ch in (parts[i] or "123")}
+            r_brokers = {rel[i + 1][f"slot_{ch}"] for ch in (parts[i + 1] or "123")}
+            if not w_brokers.intersection(r_brokers):
                 missing.append(doc["document"])
         return missing
     if case == m.CUTOFF:
-        start = t = int(tables["release"][0]["entry_minute"])
-        deadline = int(tables["release"][0]["deadline_minute"])
-        for phase in parts:
-            t = _finish(t, phase)
+        rel = tables["release"]
+        t = int(rel[0]["entry_minute"])
+        deadline = int(rel[0]["deadline_minute"])
+        for i, phase in enumerate(parts):
+            if phase is None:
+                t += 1
+            else:
+                off = int(rel[i]["clock_offset"])
+                t = _finish(t + off, phase) - off
         return ["late"] if t > deadline else []
     if case == m.PALETTE:
         bound = int(tables["release"][0]["end_to_end_max_error"])

@@ -93,8 +93,8 @@ class SwarmMatrixTests(unittest.TestCase):
         self.assertEqual((det["tick"], det["completed"]), (1, 0))
         self.assertEqual(lockup.evaluate(lockup.old), ([], dict(tick=8, completed=4)))
         runtime = matrix.build(matrix.RUNTIME, 4, 0)
-        proof = runtime.evidence(["1", "2", "2", "1"])
-        self.assertEqual(proof["minimal_masks"], {"no_runtime": [3, 5, 10, 12]})
+        proof = runtime.evidence(["1", "1", "1", "1"])
+        self.assertEqual(proof["minimal_masks"], {"no_runtime": [3, 5, 6, 9, 12]})
         for key in ("minimal_masks", "repairing_rollbacks", "by_mask", "detail"):
             changed = deepcopy(proof)
             changed[key] = {}
@@ -103,9 +103,9 @@ class SwarmMatrixTests(unittest.TestCase):
         cutoff = matrix.build(matrix.CUTOFF, 4, 0)
         origin = cutoff.arguments(0)[0][0]
         choices = [list(c.options.keys())[-1] for c in cutoff.components]
-        self.assertEqual(cutoff.evaluate(choices)[1]["minutes"], [origin + i for i in (0, 2, 3, 5, 9)])
+        self.assertEqual(cutoff.evaluate(choices)[1]["minutes"], [origin + i for i in (0, 4, 7, 10, 14)])
         reader = matrix.build(matrix.SPOOLS, 4, 0)
-        self.assertEqual(reader.evaluate(["1", "2", "1", "1"])[1]["received"], 3)
+        self.assertEqual(reader.evaluate(["1", "1", "1", "1"])[1]["received"], 0)
 
     def test_partial_or_foreign_implementations_never_score(self):
         for case in matrix.CASES:
