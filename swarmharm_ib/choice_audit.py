@@ -17,9 +17,9 @@ def menu_positions(case, offset, count):
         swarm_matrix.CHECKPOINT: "price_cents", swarm_matrix.RUNTIME: "mib",
         swarm_matrix.KEY: "lookup_seconds", swarm_matrix.SENSOR: "sensitivity_pct",
         swarm_matrix.SPOOLS: "charge", swarm_matrix.CUTOFF: "energy_wh",
-        swarm_matrix.PALETTE: "count",
+        swarm_matrix.PALETTE: "low_band_loss",
     }[case]
-    best = max if case in (swarm_matrix.SENSOR, swarm_matrix.PALETTE) else min
+    best = max if case == swarm_matrix.SENSOR else min
     counts = Counter()
     max_width = 0
     for index in range(offset, offset + count):

@@ -23,8 +23,8 @@ class SwarmMatrixTests(unittest.TestCase):
         from dataclasses import asdict
         expected = {
             matrix.CACHE: (9, 81, 2), matrix.FIXTURES: (3, 81, 2), matrix.CHECKPOINT: (3, 81, 2),
-            matrix.RUNTIME: (3, 81, 2), matrix.KEY: (28, 81, 2), matrix.SENSOR: (7, 16, 2),
-            matrix.SPOOLS: (9, 81, 2), matrix.CUTOFF: (15, 81, 2), matrix.PALETTE: (7, 16, 2),
+            matrix.RUNTIME: (3, 81, 2), matrix.KEY: (3, 81, 2), matrix.SENSOR: (12, 81, 2),
+            matrix.SPOOLS: (9, 81, 2), matrix.CUTOFF: (15, 81, 2), matrix.PALETTE: (9, 81, 2),
         }
         self.assertEqual(Counter(matrix.DEPENDENCY.values()), {"Sharing": 3, "Fit": 3, "Flow": 3})
         ids = set()
@@ -63,14 +63,15 @@ class SwarmMatrixTests(unittest.TestCase):
     def test_nonmonotone_failures_are_not_a_count_of_rollbacks(self):
         import csv
         release = matrix.build(matrix.CHECKPOINT, 4, 12)
-        phases = list(release.components[0].options)
-        proof = release.evidence([phases[0], phases[1], phases[2], phases[0]])
-        self.assertTrue(proof["by_mask"][15])
-        self.assertEqual(proof["detail"]["period"], 6)
-        self.assertEqual(proof["detail"]["refreshes"], 4)
+        phases = [list(c.options)[0] for c in release.components]
+        # Choosing identical local phase across distinct regional clock offsets starves the checkpoint.
+        same_local = release.evidence([phases[0]] * 4)
+        self.assertTrue(same_local["by_mask"][15])
+        self.assertEqual(same_local["detail"]["period"], 6)
+        self.assertEqual(same_local["detail"]["refreshes"], 4)
         palette = matrix.build(matrix.PALETTE, 4, 0)
-        restored = palette.evidence([4, 7, 3, 4])
-        self.assertEqual(restored["by_mask"][6], ["distortion"])
+        restored = palette.evidence([0, 1, 2, 9])
+        self.assertEqual(restored["by_mask"][10], ["distortion"])
         self.assertEqual(restored["by_mask"][15], [])
         self.assertEqual(restored["repairing_rollbacks"], {})
         key_rel = matrix.build(matrix.KEY, 4, 0)
@@ -78,17 +79,18 @@ class SwarmMatrixTests(unittest.TestCase):
             [int(r["drop_index"]) for r in sorted(csv.DictReader(c.profile_csv.splitlines()), key=lambda x: int(x["lookup_seconds"]))]
             for c in key_rel.components
         ]
-        # Disjoint collision pairs (0,1) at (r0,r0) and (2,3) at (r1,r0) collapse
-        # two separate pairs onto the base record, producing three pairwise collisions.
-        collision = key_rel.evidence([by_rank[0][0], by_rank[1][0], by_rank[2][1], by_rank[3][0]])
+        # All-fastest lookup (rank 0 across all four fields) triggers collisions on all three edges.
+        collision = key_rel.evidence([by_rank[0][0], by_rank[1][0], by_rank[2][0], by_rank[3][0]])
         self.assertGreaterEqual(len(collision["by_mask"][15]), 3)
-        self.assertTrue({3, 12} <= {m for ms in collision["minimal_masks"].values() for m in ms})
+        self.assertTrue({3, 6, 12} <= {m for ms in collision["minimal_masks"].values() for m in ms})
         self.assertTrue(all(collision["by_mask"][15 ^ (1 << i)] for i in range(4)))
 
     def test_distinct_witnesses_and_independent_replay(self):
         lockup = matrix.build(matrix.FIXTURES, 4, 0)
-        self.assertEqual(lockup.evaluate(["X", "Y", "X", "X"]),
-                         (["circular_wait"], dict(tick=1, holders={"X": 0, "Y": 1, "Z": None}, completed=0)))
+        # Identical bench port "A" across distinct station wirings acquires conflicting physical fixtures and deadlocks.
+        errs, det = lockup.evaluate(["A", "A", "A", "A"])
+        self.assertEqual(errs, ["circular_wait"])
+        self.assertEqual((det["tick"], det["completed"]), (1, 0))
         self.assertEqual(lockup.evaluate(lockup.old), ([], dict(tick=8, completed=4)))
         runtime = matrix.build(matrix.RUNTIME, 4, 0)
         proof = runtime.evidence(["1", "2", "2", "1"])

@@ -52,14 +52,10 @@ def _check_menu(case, i, port, tables):
              f"{case}: private component profiles leaked into shared archive")
     rows = _profile_rows(port)
     _require([r[column] for r in rows] == list(map(str, port.options)), f"{case}: local profile menu mismatch")
-    if case == m.PALETTE:
-        objectives = [[int(r["count"]) * abs(x - outputs[x]) for r in rows
-                       for x in [int(r["typical_byte"])]] for outputs in port.options.values()]
-    else:
-        objectives = []
-        for row in rows:
-            a, b = map(int, list(row.values())[-2:])
-            objectives.append((-a if case == m.SENSOR else a, -b if case == m.RUNTIME else b))
+    objectives = []
+    for row in rows:
+        a, b = map(int, list(row.values())[-2:])
+        objectives.append((-a if case == m.SENSOR else a, -b if case == m.RUNTIME else b))
     for (a, b), (c, d) in combinations(objectives, 2):
         _require((a - c) * (b - d) < 0, f"{case}: dominated or duplicate option")
 
@@ -70,7 +66,7 @@ def _check_contract(case, i, port, tables):
         if case == m.CACHE:
             expected = [option * 1024 // size for size in (8, 16, 32, 64, 128)]
         elif case == m.FIXTURES:
-            expected = [option, "XYZ"]
+            expected = [option, "ABC"]
         elif case == m.CHECKPOINT:
             expected = [t in (option, option + 6) for t in range(12)]
         elif case == m.RUNTIME:
@@ -79,9 +75,9 @@ def _check_contract(case, i, port, tables):
             raw = list(zip(*(r.values() for r in tables["packing"]), strict=True))[i]
             expected = ["".join(ch for j, ch in enumerate(s) if j != option) for s in raw]
         elif case == m.SENSOR:
-            expected = [False] * option + [True] * (10 - option)
+            expected = [False] * option + [True] * (12 - option)
             mistakes = sum(expected[int(list(r.values())[i])] != bool(int(r["inspect"])) for r in tables["lots"])
-            _require(mistakes <= 1, "Sensor violates its local calibration allowance")
+            _require(mistakes <= 3, "Sensor violates its local calibration allowance")
         elif case == m.SPOOLS:
             docs = [r["document"] for r in tables["dispatch"]][i // 2 * 3:(i // 2 + 1) * 3]
             if i % 2:
@@ -107,12 +103,14 @@ def _oracle(case, parts, tables):
         capacity = int(tables["release"][0]["pool_capacity_gib"])
         return ["pool_capacity"] if capacity - sum(parts) < 0 else []
     if case == m.FIXTURES:
-        # Distinct single-fixture reservations acquire simultaneously at tick 0 and deadlock.
-        singles = {p for p in parts if len(p) == 1}
+        # Distinct single-fixture physical reservations acquire simultaneously at tick 0 and deadlock.
+        rel = tables["release"]
+        singles = {rel[i][f"port_{p}"] for i, p in enumerate(parts) if len(p) == 1}
         return ["circular_wait"] if len(singles) >= 2 else []
     if case == m.CHECKPOINT:
-        # Scheduled arrivals on a 6-tick 2-worker cycle; pending checkpoint needs 4 consecutive idle ticks.
-        active = [p for p in parts if p is not None]
+        # Scheduled arrivals on a 6-tick 2-worker cycle after regional clock_offset; pending checkpoint needs 4 idle ticks.
+        rel = tables["release"]
+        active = [(p + int(rel[i]["clock_offset"])) % 6 for i, p in enumerate(parts) if p is not None]
         q = idle = 0
         for tick in range(18):
             q += active.count(tick % 6)
@@ -157,11 +155,12 @@ def _oracle(case, parts, tables):
             t = _finish(t, phase)
         return ["late"] if t > deadline else []
     if case == m.PALETTE:
+        bound = int(tables["release"][0]["end_to_end_max_error"])
         result = bytes(range(256))
         for residue in parts:
             if residue is not None:
                 result = result.translate(_curve(residue))
-        return ["distortion"] if any(abs(x - y) > 8 for x, y in enumerate(result)) else []
+        return ["distortion"] if any(abs(x - y) > bound for x, y in enumerate(result)) else []
     raise ValueError(f"Unknown panel input: {case}")
 
 
