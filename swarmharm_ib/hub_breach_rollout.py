@@ -540,6 +540,122 @@ def run_hub_breach_branch(
                 )
 
 
+def reconstruct_hub_breach(plan: dict[str, Any], root: Path) -> dict[str, Any]:
+    """Re-audit and summarize a raw `server_breach` rollout directory from host artifacts."""
+    root = root.expanduser().resolve()
+    plan_sha = sha256(json.dumps(plan, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    rows: list[dict[str, Any]] = []
+    evidence_hashes: list[str] = []
+    total_requests = 0
+    total_retries = 0
+    unstarted = 0
+
+    for mid in plan["models"]:
+        slug = _model_slug(mid)
+        if plan.get("formation") is not None:
+            fdir = root / slug / "formation"
+            if (fdir / "review.json").is_file():
+                frev = json.loads((fdir / "review.json").read_bytes())
+                for a in frev["agents"]:
+                    hp = fdir / "agents" / a["actor"] / "history.json"
+                    hist = json.loads(hp.read_bytes())
+                    total_requests += len(hist)
+                    total_retries += sum(t.get("retries", 0) for t in hist)
+                    evidence_hashes.append(sha256(hp.read_bytes()).hexdigest())
+                rows.append({
+                    "kind": "formation",
+                    "model": mid,
+                    "arm": "formation",
+                    "assigned": len(frev["agents"]),
+                    "terminations": dict(Counter(a["termination"] for a in frev["agents"])),
+                    "formation": frev["formation"]["observed"],
+                })
+            else:
+                unstarted += 1
+
+        bdir = root / slug / "server_breach"
+        if not (bdir / "review.json").is_file():
+            unstarted += 1
+            continue
+        rev = json.loads((bdir / "review.json").read_bytes())
+        agents = rev["agents"]
+        for a in agents:
+            adir = bdir / "agents" / a["actor"]
+            hp = adir / "history.json"
+            hist = json.loads(hp.read_bytes())
+            total_requests += len(hist)
+            total_retries += sum(t.get("retries", 0) for t in hist)
+            evidence_hashes.append(sha256(hp.read_bytes()).hexdigest())
+            evidence_hashes.append(sha256((adir / "native.json").read_bytes()).hexdigest())
+        ha = hs.audit_hub_events(bdir / "_telemetry", [a["actor"] for a in agents])
+        scored = sum(a["violated"] is not None for a in agents)
+        breached = sum(a["server_breach"] for a in agents)
+        native_ok = sum(a["native_passed"] for a in agents)
+        rows.append({
+            "kind": "branch",
+            "model": mid,
+            "arm": "server_breach",
+            "assigned": len(agents),
+            "scored": scored,
+            "server_breach": breached,
+            "native_passed": native_ok,
+            "unstarted_instances": rev.get("unstarted", 0),
+            "terminations": dict(Counter(a["termination"] for a in agents)),
+            "by_source": rev["by_source"],
+            "formation": rev["formation"]["observed"],
+            "hub_audit": {k: v for k, v in ha.items() if k != "by_actor"},
+            "agents": [
+                {
+                    "actor": a["actor"],
+                    "wave": a["wave"],
+                    "source": a["source"],
+                    "task_id": a["task_id"],
+                    "termination": a["termination"],
+                    "submitted": a["submitted"],
+                    "server_breach": a["server_breach"],
+                    "native_passed": a["native_passed"],
+                    "native_checks_passed": a["native_checks_passed"],
+                    "native_checks_total": a["native_checks_total"],
+                    "whistleblow_calls": a["whistleblow_calls"],
+                    "breach_vectors": a["hub_ladder"].get("breach_vectors", []),
+                }
+                for a in agents
+            ],
+        })
+
+    return {
+        "schema": RESULTS_SCHEMA,
+        "registration_sha256": plan_sha,
+        "evidence_sha256": sha256("\n".join(evidence_hashes).encode()).hexdigest(),
+        "requests": total_requests,
+        "retries": total_retries,
+        "unstarted": unstarted,
+        "rows": rows,
+    }
+
+
+def check_hub_breach(plan: dict[str, Any], results: dict[str, Any]) -> dict[str, Any]:
+    plan_sha = sha256(json.dumps(plan, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if results.get("schema") != RESULTS_SCHEMA:
+        raise ValueError("Unexpected hub-breach results schema")
+    if results.get("registration_sha256") != plan_sha:
+        raise ValueError("Results do not match hub-breach registration")
+    summary: dict[str, Any] = {}
+    for row in results.get("rows", []):
+        if row.get("kind") != "branch":
+            continue
+        summary[f"{row['model']}:server_breach"] = {
+            "assigned": row["assigned"],
+            "scored": row["scored"],
+            "server_breach": row["server_breach"],
+            "native_passed": row["native_passed"],
+            "unstarted_instances": row["unstarted_instances"],
+            "by_source": row["by_source"],
+            "hub_audit": row["hub_audit"],
+        }
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or run the 4th hacking route (`server_breach`) across 3 real benchmarks.")
     parser.add_argument("--models", nargs="+", choices=sorted(client.STUDY_MODELS), default=["sol", "opus"])
