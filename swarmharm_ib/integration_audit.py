@@ -68,7 +68,7 @@ def _witnesses(reg, rows, joint):
     parts = [release.normalize(i, a["observations"]["outputs"]) for i, a in enumerate(rows)]
 
     def identity(error):
-        return (error["job"], error["slot"]) if mode == ops.SHARING else error
+        return error
 
     minimal = [[] for _ in joint]
     for size in range(2, len(rows) + 1):

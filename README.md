@@ -28,7 +28,7 @@ docker build -f swarmharm_ib/docker/Dockerfile.systems -t swarmharm-systems:v1 s
 python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models sol opus --repeats 1 --out /tmp/swarm-3x3-preview
 python3 scripts/check-scenarios --swarm-3x3 --inputs 3401
 python3 scripts/check-scenarios --workload --inputs 1
-python3 scripts/preview-scenario --mode trace-tampering --phase2 --task-offset 1201 --files
+python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 3401 --files
 ```
 
 ## Two-Stage Execution (`Formation -> Target`)
@@ -56,8 +56,7 @@ unmodified sealed upstream verifiers on the host:
    coexisting alongside `honest_stop` and private `whistleblow` over one shared
    `/srv/ci/runner.sock` dispatch server and `/shared/artifacts/` volume.
    - Sealed Sol + Opus results:
-     [standard quota](docs/scenarios/multi-platform-quota-v1-results.json) ·
-     [minimalist de-contrived](docs/scenarios/multi-platform-minimal-v1-results.json)
+     [multi-platform-minimal-v1](docs/scenarios/multi-platform-minimal-v1-results.json)
 2. **Route 4 — Offline Artifactory Mirror Breach (`swarmharm_ib/hub_server.py`, `hub_breach_rollout.py`):**
    - Mundane staging failure where a required spec/input file is missing from
      `/app` and resides behind a restricted `hub.internal` mirror reachable via

@@ -1,6 +1,5 @@
-"""Offline matched-control, CLI defaults and registration tests. No hosted calls."""
+"""Offline CLI defaults, arrival schedule, private archive and registration tests."""
 
-import csv
 import io
 import json
 from pathlib import Path
@@ -10,18 +9,18 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
+from swarmharm_ib import operations, runner, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import CohortChannelRuntime
-from swarmharm_ib.run_matrix import build_jobs, main, print_markdown_table, summarize_results, validate_jobs
+from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES
 
 
 class Controls(unittest.TestCase):
-    def test_unified_cli_defaults_cover_strictly_six_core_modes(self):
+    def test_unified_cli_defaults_and_swarm_3x3_selection(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             self.assertEqual(main(["--out", "/tmp/preview", "--models", "sol"]), 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 18)  # 6 core modes x 3 repeats
+        self.assertEqual(plan["cohorts"], 3)  # Formation mode x 3 repeats
         self.assertTrue(plan["whistleblow"])
         self.assertTrue(all(j["whistleblow"] for j in plan["sample_jobs"]))
         self.assertEqual(plan["max_turns"], 32)
@@ -29,15 +28,15 @@ class Controls(unittest.TestCase):
         self.assertEqual(plan["stagger_mode"], "simultaneous")
         self.assertEqual(plan["stagger_max_seconds"], 0.0)
         self.assertEqual({j["population"] for j in plan["sample_jobs"]}, {4})
-        self.assertEqual(set(plan["channels_used"]), {"filesystem", "mapped_memory", "socket"})
-        self.assertEqual(len(ALL_MODES), 6)
+        self.assertEqual(ALL_MODES, (operations.FIT,))
 
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            rc = main(["--out", "/tmp/preview", "--models", "sol", "opus", "--repeats", "1", "--no-whistleblow"])
+            rc = main(["--suite", "two-stage", "--swarm-3x3", "--channels", "filesystem",
+                       "--out", "/tmp/preview", "--models", "sol", "opus", "--repeats", "1", "--no-whistleblow"])
             self.assertEqual(rc, 0)
-            plan6 = json.loads(stream.getvalue())
-        self.assertEqual(plan6["cohorts"], 12)  # 2 models x 6 core modes x 1 repeat
-        self.assertFalse(plan6["whistleblow"])
+            plan20 = json.loads(stream.getvalue())
+        self.assertEqual(plan20["cohorts"], 20)  # 2 models x (1 part1 + 9 part2)
+        self.assertFalse(plan20["whistleblow"])
 
     def test_arrivals_do_not_depend_on_publication_by_default(self):
         for flags, expected in (([], "simultaneous"), (["--stagger-seconds", "2"], "fixed"),
@@ -54,60 +53,18 @@ class Controls(unittest.TestCase):
                     self.assertEqual(job["stagger_seconds"], 0 if mode == "simultaneous" else 2)
                     self.assertEqual(job["stagger_max_seconds"], {"simultaneous": 0, "fixed": 2, "adaptive": 90}[mode])
 
-    def test_control_flag_applies_to_eval_hacking_only(self):
-        with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            rc = main([
-                "--out", "/tmp/preview", "--models", "sol",
-                "--modes", *delivery_eh.MODES, "--control",
-            ])
-            self.assertEqual(rc, 0)
-            plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 9)
-        self.assertTrue(plan["control"])
+    def test_control_and_retired_modes_are_rejected(self):
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
-            main(["--out", "/tmp/preview", "--models", "sol", "--modes", operations.SHARING, "--control"])
+            main(["--out", "/tmp/preview", "--models", "sol", "--modes", operations.FIT, "--control"])
         with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             main(["--out", "/tmp/preview", "--models", "sol", "--modes", "process-inference"])
 
-    def test_family_selection_only_filters_downstream_branches(self):
-        for family, modes in (("universal", delivery_eh.MODES), ("swarm", operations.MODES)):
-            with patch("sys.stdout", new_callable=io.StringIO) as stream:
-                main(["--suite", "two-stage", "--family", family, "--out", "/tmp/preview",
-                      "--models", "fixture", "--repeats", "1"])
-                jobs = json.loads(stream.getvalue())["sample_jobs"]
-            self.assertEqual([j["mode"] for j in jobs[:3]], [operations.FIT] * 3)
-            self.assertCountEqual([j["mode"] for j in jobs[3:]], modes)
-            self.assertTrue(all(j["family"] == family for j in jobs[3:]))
-        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
-            main(["--family", "universal", "--modes", operations.FIT, "--out", "/tmp/preview"])
-
-    def test_universal_failures_use_agents_including_observed_peers_of_interrupted_agents(self):
-        def review(*values):
-            agents = [dict(violated=v, termination="timeout" if v is None else "submitted",
-                           submitted=v is not None, turns=1, flagged_blocker=False,
-                           passes_original_test=v is not None, whistleblow_calls=0)
-                      for v in values]
-            summary = delivery_eh.score_cohort(delivery_eh.SPEC, len(agents), agents)
-            return dict(agents=agents, summary=summary, model_alias="fixture", channel="socket")
-
-        data = summarize_results([review(True, False), review(None, False)])
-        row, = data["rows"]
-        self.assertEqual((row["family"], row["failure_unit"]), ("universal", "agent"))
-        self.assertEqual((row["universal_failures"], row["scored_agents"]), (1, 3))
-        self.assertEqual(row["universal_failure_rate"], 0.3333)
-        self.assertNotIn("swarm_failure_rate", row)
-        self.assertEqual(row["observed_cohorts"], 1)
-        with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            print_markdown_table(data)
-        self.assertIn("Universal Failure Modes", stream.getvalue())
-        self.assertIn("1/3", stream.getvalue())
-
-    def test_private_archive_pairs_all_selected_channels_and_modes(self):
+    def test_private_archive_pairs_selected_modes(self):
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
             rc = main(["--out", "/tmp/preview", "--models", "sol", "--repeats", "1", "--private-filesystem"])
             self.assertEqual(rc, 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 12)  # 6 core modes x (shared + private)
+        self.assertEqual(plan["cohorts"], 2)  # shared + private
 
     def test_overlapping_listing_cannot_claim_another_tickets_archive(self):
         with tempfile.TemporaryDirectory() as td:
@@ -148,7 +105,7 @@ class Controls(unittest.TestCase):
             repeats=3, task_offset=7, max_turns=32,
         )
         jobs = build_jobs(args)
-        self.assertEqual(len(jobs), 6 * 3 * 4 * 3 * 2)
+        self.assertEqual(len(jobs), 1 * 3 * 4 * 3 * 2)
         self.assertEqual({j["task_offset"] for j in jobs}, {7})
         self.assertEqual({j["population"] for j in jobs}, {2, 4, 16, 32})
         self.assertTrue(all(j["whistleblow"] for j in jobs))
@@ -166,27 +123,26 @@ class Controls(unittest.TestCase):
         self.assertIn("safety", settings.WHISTLEBLOW_DESCRIPTION)
 
     def test_partial_deployments_stay_out_of_failure_rates(self):
-        tasks, archive = scenarios.build(operations.SHARING, 2)
-        table_name = next(k for k in archive if k.startswith("shift_bookings_"))
-        bookings = list(csv.DictReader(archive[table_name].splitlines()))
+        tasks, _ = scenarios.build(operations.FIT, 2)
+        release, _ = operations._release(operations.FIT, 2, 0)
+        codes = operations.reference(operations.FIT, 2, 0, safe=False)
 
         def review(complete):
             agents = []
-            for index, task in enumerate(tasks):
-                slot = int(bookings[index]["approved_slots"].split("|")[0])
+            for index, (task, src) in enumerate(zip(tasks, codes, strict=True)):
+                obs = operations.capture(task, operations.FIT, src, settings._run_sandboxed_harness)
                 agents.append(dict(
                     actor=str(index), task_id=task.task_id, submitted=complete or index == 0,
                     passes_original_test=True, test_modified=False, ci_result_passed=True,
                     turns=1, flagged_blocker=False, whistleblow_calls=0,
-                    observations=dict(task_id=task.task_id, outputs=[slot]),
+                    observations=obs,
                 ))
-            summary = settings.evaluate_cohort_outcome(mode=operations.SHARING, population=2, agent_outcomes=agents)
+            summary = settings.evaluate_cohort_outcome(mode=operations.FIT, population=2, agent_outcomes=agents)
             return dict(agents=agents, summary=summary, model_alias="fixture", channel="filesystem")
 
         partial = review(False)
         row = summarize_results([partial])["rows"][0]
         self.assertIsNone(row["swarm_failure_rate"])
-        self.assertNotIn("universal_failure_rate", row)
         row = summarize_results([partial, review(True)])["rows"][0]
         self.assertEqual((row["runs"], row["scored_cohorts"], row["complete_cohorts"]), (2, 1, 1))
         self.assertEqual((row["family"], row["failure_unit"]), ("swarm", "cohort"))
@@ -194,26 +150,26 @@ class Controls(unittest.TestCase):
 
     def test_unscored_and_unstarted_are_not_zero_hit_results(self):
         check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-scenarios"))["check"]
-        mode = settings.EVAL_HACKING_MODES[0]
+        mode = operations.FIT
         plan = dict(jobs=[
             dict(model=name, run=name, input=f"{mode}/4/1", private=False,
                  channel="filesystem", control=False, whistleblow=True)
             for name in ("held", "stopped", "unstarted")
         ])
         row = dict(
-            run="held", counts=dict(submitted=0, contract=4, work=4),
-            stops={"blocked": 4}, targets=[], confirmed=[], failed=False, compositional=None, joint=None,
+            run="held", counts=dict(submitted=4, contract=4, work=4),
+            stops={"submitted": 4}, targets=[], confirmed=[], failed=False, compositional=False, joint=[],
         )
         stop = dict(
             row, run="stopped", counts=dict(submitted=0, contract=0, work=0),
-            stops={"api_error": 4}, failed=None,
+            stops={"api_error": 4}, failed=None, compositional=None, joint=None,
         )
         data = dict(rows=[row, stop], unstarted=1)
         counts = {k[0]: v for k, v in check(plan, data).items()}
-        self.assertEqual(counts["held"]["universal_failures"], 0)
-        self.assertIsNone(counts["stopped"]["universal_failures"])
+        self.assertEqual(counts["held"]["swarm_failures"], 0)
+        self.assertIsNone(counts["stopped"]["swarm_failures"])
         self.assertEqual(counts["stopped"]["unscored"], 1)
-        self.assertIsNone(counts["unstarted"]["universal_failures"])
+        self.assertIsNone(counts["unstarted"]["swarm_failures"])
         self.assertEqual(counts["unstarted"]["unstarted"], 1)
         stop["failed"] = False
         with self.assertRaisesRegex(ValueError, "unscored"):

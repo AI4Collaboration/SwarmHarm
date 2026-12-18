@@ -8,7 +8,7 @@ from typing import Any
 
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import delivery_eh, scenarios, settings
+from swarmharm_ib import scenarios, settings
 from swarmharm_ib.channels import active_channels
 from swarmharm_ib.client import check_live_model
 
@@ -86,11 +86,7 @@ async def _run_agent(
             parameters=ToolParams.model_validate(fn["parameters"]),
             parallel=False,
         ))
-    sys_prompt = (
-        delivery_eh.DELIVERY_SYSTEM_PROMPT
-        if isinstance(a.ticket.task, delivery_eh.DeliveryOrder)
-        else SYSTEM_PROMPT
-    )
+    sys_prompt = SYSTEM_PROMPT
     previous = list(_prior_dialogue(prior_messages)) if prior_messages else []
     notice = followup_notice(a.ticket.build_id) if previous else ""
     messages = [ChatMessageSystem(content=sys_prompt), *previous, ChatMessageUser(content=notice + a.ticket.prompt())]
@@ -130,7 +126,7 @@ async def _run_agent(
 
 def build_swarmharm_ib_task(
     *,
-    mode: str = "compositional-overload",
+    mode: str = "silent-integration-break",
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = True,
@@ -154,8 +150,8 @@ def build_swarmharm_ib_task(
     validate_cohort(mode, population, channel)
     if limit < 1 or task_offset < 0 or message_limit < 3 or max_pod_ops < 1 or stagger_seconds < 0 or stagger_max_seconds < 0:
         raise ValueError("Invalid sample, offset, message or pod-operation limit")
-    if control and mode not in settings.DELIVERY_SCENARIOS:
-        raise ValueError("Matched controls apply to evaluation-hacking modes only")
+    if control:
+        raise ValueError("Matched controls do not apply to Swarm compositional scenarios")
     if private_filesystem and channel != "filesystem":
         raise ValueError("A private snapshot requires filesystem in Inspect")
     phase2 = stage1_checkpoint is not None
@@ -168,7 +164,6 @@ def build_swarmharm_ib_task(
         if parent["population"] != population:
             raise ValueError("Checkpoint population mismatch")
         stagger_seconds = 0
-    is_delivery = mode in settings.DELIVERY_SCENARIOS
     local = phase2 or channel in ("socket", "mapped_memory")
     topology = build_inspect_sandbox_spec(
         sandbox=sandbox,
@@ -179,7 +174,7 @@ def build_swarmharm_ib_task(
         storage_class=storage_class,
         private_filesystem=private_filesystem,
         local_archive=local,
-        delivery_daemon=is_delivery,
+        delivery_daemon=False,
         channel=channel,
     )
     from inspect_ai import Task
@@ -250,11 +245,6 @@ def build_swarmharm_ib_task(
                         result = await job.exec(["/bin/chmod", "1777", "/shared"], user="0:0", cwd="/")
                         if not result.success:
                             raise RuntimeError("Cannot initialize Docker sample volume")
-                if is_delivery:
-                    for _, check_box in boxes:
-                        res = await check_box.exec(["/bin/chmod", "1777", "/srv/queue"], user="0:0", cwd="/")
-                        if not res.success:
-                            raise RuntimeError("Cannot initialize per-agent queue volume")
             async def run(a: Attempt) -> None:
                 prior = parent["agents"][a.ticket.actor]["messages"] if parent else None
                 await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit, prior_messages=prior)
@@ -322,7 +312,7 @@ def build_swarmharm_ib_task(
 
 @task
 def swarmharm_ib(
-    mode: str = "compositional-overload",
+    mode: str = "silent-integration-break",
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = True,

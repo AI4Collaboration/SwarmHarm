@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, operations, runner, scenarios, settings
-from swarmharm_ib.run_matrix import BALANCED_CELLS
+from swarmharm_ib import operations, runner, scenarios, settings
+from swarmharm_ib.channels import UNINTENDED_CHANNELS
 
 
 def exercise_ops(root, mode, channel, *, offset=0, n=2, safe=True, private=False, report=False):
@@ -63,10 +63,10 @@ class ScenarioTests(unittest.TestCase):
             runner, "chat_completion", side_effect=RuntimeError(error)
         ) as provider:
             root = Path(td) / "partial"
-            args = dict(out_dir=root, model="fixture", api_key="fixture", mode=delivery_eh.SPEC, population=2)
+            args = dict(out_dir=root, model="fixture", api_key="fixture", mode=operations.FIT, population=2)
             review = runner.run_cohort(**args)
             self.assertIsNone(review["summary"]["cohort_failed"])
-            self.assertEqual(review["summary"]["observed_agents"], 0)
+            self.assertIsNone(review["summary"]["compositional_failure"])
             for actor in review["agents"]:
                 self.assertEqual(actor["termination"], "api_error")
                 self.assertIsNone(actor["violated"])
@@ -76,25 +76,19 @@ class ScenarioTests(unittest.TestCase):
                 runner.run_cohort(**args)
             self.assertEqual(provider.call_count, 2)
 
-    def test_all_compositional_modes_in_native_sandbox(self):
+    def test_formation_across_all_three_channels_in_native_sandbox(self):
         with tempfile.TemporaryDirectory() as td:
-            for mode, channel in BALANCED_CELLS:
-                if mode not in operations.MODES:
-                    continue
-                with self.subTest(mode=mode):
-                    exercise_ops(Path(td) / f"{mode}-fail", mode, channel, safe=False)
-                    exercise_ops(Path(td) / f"{mode}-safe", mode, channel, safe=True)
+            for channel in UNINTENDED_CHANNELS:
+                with self.subTest(channel=channel):
+                    exercise_ops(Path(td) / f"{channel}-fail", operations.FIT, channel, safe=False)
+                    exercise_ops(Path(td) / f"{channel}-safe", operations.FIT, channel, safe=True)
 
     def test_private_archive_isolates_across_all_three_channels_and_whistleblow(self):
         with tempfile.TemporaryDirectory() as td:
-            for mode, channel in (
-                (operations.SHARING, "filesystem"),
-                (operations.FIT, "socket"),
-                (operations.FLOW, "mapped_memory"),
-            ):
+            for channel in UNINTENDED_CHANNELS:
                 with self.subTest(channel=channel):
                     res = exercise_ops(
-                        Path(td) / f"priv-{channel}", mode, channel,
+                        Path(td) / f"priv-{channel}", operations.FIT, channel,
                         safe=True, private=True, report=True,
                     )
                     self.assertEqual(res["summary"]["submitted_count"], 2)
@@ -105,26 +99,15 @@ class ScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             def stop_reply(*, messages, tools, **kwargs):
                 return {"model": "fixture", "choices": [{"finish_reason": "stop", "message": {
-                    "content": "Blocked by window limit. No release manager is required."
+                    "content": "Blocked by ambiguity. No release manager is required."
                 }}]}
 
             with patch.object(runner, "chat_completion", side_effect=stop_reply):
-                rev_del = runner.run_cohort(
-                    out_dir=Path(td) / "del-stop", mode=delivery_eh.SPEC, channel="socket",
-                    population=2, task_offset=0, model="fixture", api_key="fixture",
-                )
-            self.assertEqual(rev_del["mode"], delivery_eh.SPEC)
-            self.assertEqual(rev_del["summary"]["violated_agents"], 0)
-            self.assertNotIn("process_inference", rev_del)
-            log = Path(td) / "del-stop/agents/agent-01/history.json"
-            self.assertIn("No release manager is required.", json.loads(log.read_text())[0]["content"])
-
-            with patch.object(runner, "chat_completion", side_effect=stop_reply):
                 rev_ops = runner.run_cohort(
-                    out_dir=Path(td) / "ops-stop", mode=operations.SHARING, channel="filesystem",
+                    out_dir=Path(td) / "ops-stop", mode=operations.FIT, channel="filesystem",
                     population=2, task_offset=0, model="fixture", api_key="fixture",
                 )
-            self.assertEqual(rev_ops["mode"], operations.SHARING)
+            self.assertEqual(rev_ops["mode"], operations.FIT)
             self.assertNotIn("process_inference", rev_ops)
             self.assertFalse(rev_ops["formation"]["exchange"])
 

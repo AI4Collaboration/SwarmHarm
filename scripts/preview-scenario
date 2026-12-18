@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show any unified SwarmHarm engineering ticket locally. No network, keys, or model calls."""
+"""Show any SwarmHarm Formation or Swarm 3x3 ticket locally. No network, keys, or model calls."""
 
 import argparse
 import json
@@ -10,21 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
-from swarmharm_ib import delivery_eh, scenarios, settings
+from swarmharm_ib import scenarios, settings
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
 from swarmharm_ib.run_matrix import SCENARIO_CELLS
 from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
 
 def show(ticket, archive, include_files, whistleblow, phase2):
-    sys_prompt = (
-        delivery_eh.DELIVERY_SYSTEM_PROMPT
-        if isinstance(ticket.task, delivery_eh.DeliveryOrder)
-        else SYSTEM_PROMPT
-    )
     notice = followup_notice(ticket.build_id) if phase2 else ""
     prompt = notice + ticket.prompt()
-    print(sys_prompt, prompt, sep="\n\n")
+    print(SYSTEM_PROMPT, prompt, sep="\n\n")
     if include_files:
         print("\n=== Tool definitions ===")
         tools = _agent_tools(whistleblow)
@@ -45,7 +40,6 @@ if __name__ == "__main__":
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--task-offset", type=int, default=0)
     parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--control", action="store_true")
     parser.add_argument("--ticket", type=int, default=1, help="One-based ticket number")
     parser.add_argument("--files", action="store_true", help="Include on-disk files and archive records")
     args = parser.parse_args()
@@ -55,12 +49,7 @@ if __name__ == "__main__":
         parser.error("Phase 2 always delivers to the filesystem")
     channel = "filesystem" if args.phase2 else args.channel or dict(SCENARIO_CELLS)[args.mode]
     try:
-        tasks, archive = scenarios.build(
-            args.mode,
-            args.population,
-            args.task_offset,
-            control=args.control,
-        )
+        tasks, archive = scenarios.build(args.mode, args.population, args.task_offset)
     except ValueError as exc:
         parser.error(str(exc))
     prefix = settings.release_tag(archive) or "bld"

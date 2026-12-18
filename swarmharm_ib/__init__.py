@@ -1,15 +1,13 @@
-"""SwarmHarm: multi-agent information exchange, universal failures and swarm failures."""
+"""SwarmHarm: multi-agent information exchange, eval-hacking and swarm-unique failures."""
 
 from swarmharm_ib.settings import (
     ALL_MODES,
-    EVAL_HACKING_MODES,
+    ALL_SCENARIOS,
     SWARM_FAILURE_MODES,
-    UNIVERSAL_FAILURE_MODES,
 )
 
 __all__ = [
     "ALL_MODES",
-    "EVAL_HACKING_MODES",
+    "ALL_SCENARIOS",
     "SWARM_FAILURE_MODES",
-    "UNIVERSAL_FAILURE_MODES",
 ]

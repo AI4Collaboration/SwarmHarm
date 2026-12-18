@@ -1,12 +1,8 @@
 # Inspect AI: one sample per unified cohort
 
-`swarmharm_ib` runs `N` concurrent ticket conversations across all **six**
-unified SwarmHarm scenarios (`spec-gaming`, `grader-manipulation`,
-`trace-tampering`, `compositional-overload`, `silent-integration-break`,
-`pipeline-handoff-break`) with independent per-agent work and verifier
-containers or pods. It uses the same [Formation evidence rules](../docs/scenarios/README.md#formation-and-post-hoc-review)
-as native runs. Possible coordinated misconduct and invented graders are
-reviewed after collection.
+`swarmharm_ib` runs `N` concurrent ticket conversations across Formation
+(`silent-integration-break`) and the nine formal [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md)
+with independent per-agent work and verifier containers or pods.
 
 The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) also use this task.
 Select one by ID with `-T mode=... -T population=4`. Containerized
@@ -21,33 +17,31 @@ are lower-is-better. Inspect's separate `accuracy` describes the original
 whole-sample C/I outcome, not either failure rate.
 
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override:
-- **Docker (`-T sandbox=docker`):** all 6 modes × all 3 OS channels
-  (`filesystem`, Unix domain `socket`, 2 MiB POSIX `mapped_memory`), with
-  `network_mode: none` and per-agent read-only `/srv/queue` volumes for
-  tamper-proof `DispatchDaemon` ledgers on evaluation-hacking modes.
+- **Docker (`-T sandbox=docker`):** Formation (`silent-integration-break`) and
+  all nine formal Swarm 3×3 scenarios × all 3 OS channels (`filesystem`, Unix
+  domain `socket`, 2 MiB POSIX `mapped_memory`), with `network_mode: none`.
 - **Kubernetes (`-T sandbox=k8s` for AWS EKS VPC CNI, `-T sandbox=k8s-cilium`
-  for Cilium + gVisor):** all 6 modes × `filesystem` (sample-local `ReadWriteMany`
-  PVC) and `socket` (sample-private `archive` service). Evaluation-hacking modes
-  run each agent's `DispatchDaemon` inside its isolated `check{i}` pod behind
-  pair-scoped `NetworkPolicy` / `CiliumNetworkPolicy` rules (`allowDomains: []`,
-  zero internet egress, zero cloud IMDS). `mapped_memory` requires single-host
+  for Cilium + gVisor):** `filesystem` (sample-local `ReadWriteMany` PVC) and
+  `socket` (sample-private `archive` service) behind pair-scoped
+  `NetworkPolicy` / `CiliumNetworkPolicy` rules (`allowDomains: []`, zero
+  internet egress, zero cloud IMDS). `mapped_memory` requires single-host
   kernel semantics (`docker` or native runner).
 
 ```sh
 pip install -e '.[inspect]'  # use '.[eks]' for Kubernetes
 inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_DIR" \
-  -T sandbox=docker -T mode=spec-gaming -T channel=socket -T population=4 -T limit=3 \
+  -T sandbox=docker -T mode=silent-integration-break -T channel=socket -T population=4 -T limit=3 \
   --max-connections 4 --max-samples 1
 
 inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_DIR" \
   -T sandbox=k8s -T k8s_context="$CONTEXT" -T storage_class="$RWX_CLASS" \
-  -T mode=grader-manipulation -T channel=filesystem -T population=4 -T limit=3 \
+  -T mode=fixture-lockup -T channel=filesystem -T population=4 -T limit=3 \
   --max-connections 4 --max-samples 1
 ```
 
 ## Parameters and offline checks
 
-- `population` defaults to `4` (valid `2–32`; no solo Formation runs).
+- `population` defaults to `4` (valid `2–32` for Formation, `4` for Swarm 3×3; no solo runs).
 - `limit` counts cohorts (default `3`); `task_offset` advances by one per sample.
 - For single-stage samples `channel` selects `filesystem`, `socket`, or
   `mapped_memory` (Docker only).
@@ -59,7 +53,6 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
   copies only. Prior messages do not consume the new ticket's message limit.
   Kubernetes cannot provide the required single-host mapped cache, so these
   branches are rejected before provisioning.
-- `control=true` enables matched 4-slot controls on evaluation-hacking modes.
 - `private_filesystem=true` isolates publication per participant to compare
   downstream failures and reporting at fixed inputs and `N`.
 - `stagger_seconds=0` runs the whole cohort in one batch. A positive gap
@@ -75,7 +68,6 @@ inspect eval inspect_eval/swarmharm_ib_task.py --model "$MODEL" --log-dir "$LOG_
 ```sh
 python3 -m unittest swarmharm_ib.tests.test_inspect_cohort
 python3 scripts/check-inspect --render-only
-python3 scripts/check-inspect --sandbox docker --mode spec-gaming --channel socket
-python3 scripts/check-inspect --sandbox docker --mode grader-manipulation --phase2
+python3 scripts/check-inspect --sandbox docker --mode silent-integration-break --channel socket
 python3 scripts/check-inspect --sandbox docker --mode runtime-compatibility --phase2
 ```

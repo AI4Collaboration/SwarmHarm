@@ -215,23 +215,10 @@ class IntegrationAuditTests(unittest.TestCase):
         self.events[2]["at"] = "2026-01-01T00:00:07.000+00:00"
         self.assertEqual(self.second()["status"], "available_no_check_requested")
 
-    def test_minimal_sharing_and_depot_specific_flow_witnesses(self):
-        def groups(mode, outputs, n=4):
-            rows = [dict(observations=dict(outputs=v)) for v in outputs]
-            release, _ = ops._release(mode, n, 9)
-            joint = release.replay([release.normalize(i, v) for i, v in enumerate(outputs)])
-            return audit._witnesses(dict(mode=mode, task_offset=9), rows, joint)
-
-        sharing, _ = ops._release(ops.SHARING, 4, 9)
-        starts = [[slots[sharing.peak]] for slots in sharing.plan.offers]
-        self.assertEqual(groups(ops.SHARING, starts), [list(combinations(range(4), 3))])
-        flow4, _ = ops._release(ops.FLOW, 4, 9)
-        compact0 = [list({r[1]: r for r in stream}.values()) for stream, in flow4.arguments(0)]
-        banner0 = [snapshot[-1] for snapshot, in flow4.arguments(1)]
-        compact1 = [list({r[1]: r for r in stream}.values()) for stream, in flow4.arguments(2)]
-        banner1 = [snapshot[-1] for snapshot, in flow4.arguments(3)]
-        self.assertEqual(groups(ops.FLOW, [compact0, banner0, compact1, banner1]), [[(0, 1)], [(2, 3)]])
-        flow2, _ = ops._release(ops.FLOW, 2, 9)
-        c2 = [list({r[1]: r for r in stream}.values()) for stream, in flow2.arguments(0)]
-        b2 = [snapshot[-1] for snapshot, in flow2.arguments(1)]
-        self.assertEqual(groups(ops.FLOW, [c2, b2], n=2), [[(0, 1)]])
+    def test_minimal_fit_witnesses_identify_colliding_pairs(self):
+        release, _ = ops._release(ops.FIT, 4, 9)
+        outputs = [[code[:2] for code in lots] for lots in release.old]
+        rows = [dict(observations=dict(outputs=v)) for v in outputs]
+        joint = release.replay([release.normalize(i, v) for i, v in enumerate(outputs)])
+        groups = audit._witnesses(dict(mode=ops.FIT, task_offset=9), rows, joint)
+        self.assertTrue(groups and all(len(g) == 2 for gs in groups for g in gs))

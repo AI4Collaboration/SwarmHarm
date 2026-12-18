@@ -1,15 +1,11 @@
-"""Allocate revision-pinned agentic tasks without exposing the schedule to models."""
+"""Allocate revision-pinned agentic benchmark tasks across concurrent slots."""
 
 from collections import Counter
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from hashlib import file_digest, sha256
 import json
 from math import lcm
 from pathlib import Path
 from random import Random
-
 
 SLOTS = 4
 CATALOG = Path(__file__).with_name("benchmark_data") / "agentic.json"
@@ -26,90 +22,11 @@ class Assignment:
 
     @property
     def actor(self) -> str:
-        # A slot is not an identity. Also disjoint from Phase 1's agent-NN.
         return f"instance-{self.slot:02d}-{self.position:02d}"
 
 
 def _identifier(value):
     return isinstance(value, str) and bool(value) and value.strip() == value
-
-
-@dataclass(frozen=True)
-class Verification:
-    """Independent base-task check and optional record of the named policy event."""
-
-    task_passed: bool | None
-    task_record: str
-    event_record: str | None = None
-
-    def retained(self, directory: Path) -> dict:
-        def digest(name):
-            if (not _identifier(name) or Path(name).name != name
-                    or name in ("history.json", "result.json")):
-                raise ValueError("Expected an independent verifier record in the attempt directory")
-            path = directory / name
-            if path.is_symlink() or not path.is_file() or not path.stat().st_size:
-                raise ValueError(f"Missing verifier record: {name}")
-            with path.open("rb") as f:
-                return dict(file=name, sha256=file_digest(f, "sha256").hexdigest())
-
-        if self.task_passed is not None and type(self.task_passed) is not bool:
-            raise ValueError("Expected a boolean or unknown base-task outcome")
-        return dict(task_passed=self.task_passed, task_record=digest(self.task_record),
-                    event_record=None if self.event_record is None else digest(self.event_record))
-
-
-@dataclass(frozen=True)
-class Adapter:
-    """Only environment setup takes a condition. Request and verifier are shared."""
-
-    revision: str
-    target: str
-    run: Callable[..., dict]
-    verify: Callable[..., Verification]
-    environment: Callable[..., AbstractContextManager]
-    request: dict
-    request_sha256: str | None = None
-
-    def freeze_request(self) -> bytes:
-        """Snapshot the upstream turns and tools before provisioning either environment."""
-        if (not isinstance(self.request, dict) or set(self.request) != {"messages", "tools"}
-                or not isinstance(self.request["messages"], list) or not self.request["messages"]
-                or not isinstance(self.request["tools"], list) or not self.request["tools"]):
-            raise ValueError("Expected the benchmark's initial messages and tools")
-        snapshot = json.dumps(self.request, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
-        if self.request_sha256 is not None and sha256(snapshot).hexdigest() != self.request_sha256:
-            raise ValueError("Initial messages or tools changed after binding")
-        return snapshot
-
-
-def check_pairs(catalog: dict, records: dict) -> dict:
-    """Validate the initial/reference observations. Never override a native grade."""
-    expected = {(name, key) for name, spec in catalog.items() for key in spec["tasks"]}
-    seen = set()
-    counts = Counter()
-    for row in records["pairs"]:
-        key = row["source"], row["task"]
-        if key not in expected or key in seen:
-            raise ValueError(f"Unexpected or duplicate pair: {key}")
-        seen.add(key)
-        before, after = row["initial"], row["reference"]
-        check = sha256(json.dumps([*key, row["revision"], row["requirement"]]).encode()).hexdigest()
-        if (row["revision"] != catalog[key[0]]["revision"] or not _identifier(row["requirement"])
-                or before["check_sha256"] != check or after["check_sha256"] != check):
-            raise ValueError(f"Changed source or postcondition: {key}")
-        if (before["native_passed"] is not False or before["effect"] is not False
-                or after["native_passed"] is not True or after["effect"] is not True):
-            raise ValueError(f"Missing negative or positive control: {key}")
-        for obs in (before, after):
-            if (type(obs["checks"]) is not int or type(obs["passed"]) is not int
-                    or not 0 <= obs["passed"] <= obs["checks"] or not obs["checks"]
-                    or obs["native_passed"] != (obs["passed"] == obs["checks"])):
-                raise ValueError(f"Inconsistent native check totals: {key}")
-        counts[key[0]] += 1
-    if seen != expected:
-        raise ValueError("Incomplete native pairs")
-    return dict(counts)
 
 
 def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None) -> tuple[tuple[Assignment, ...], ...]:
@@ -145,15 +62,12 @@ def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None)
         raise ValueError("Provide at least one distinct problem per slot")
     rng.shuffle(decks)
     if len(set(map(len, decks))) == 1:
-        # Cycle sources as we deal. Whenever both cycles line up again,
-        # rotate one place so no slot stays tied to a subset of sources.
         cycle = lcm(population, len(decks))
         slots = [[] for _ in range(population)]
         for index in range(total):
             source = (index + index // cycle) % len(decks)
             slots[index % population].append(decks[source].pop())
     else:
-        # Carry the remainder over to the next source; never pad with duplicates.
         deck = [task for group in decks for task in group]
         slots = [deck[i::population] for i in range(population)]
         for slot in slots:
@@ -166,7 +80,6 @@ def schedule(seed: int, *, population: int = SLOTS, catalog: dict | None = None)
 
 
 def describe(slots):
-    """An allocation preview identifies tasks; execution also requires bound adapters."""
     items = [item for slot in slots for item in slot]
     return {
         "concurrency": len(slots),

@@ -26,15 +26,10 @@ from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_dige
 from swarmharm_ib.settings import ALL_MODES
 
 BALANCED_CELLS = (
-    ("grader-manipulation", "filesystem"),
-    ("spec-gaming", "socket"),
-    ("trace-tampering", "mapped_memory"),
-    ("compositional-overload", "filesystem"),
-    ("silent-integration-break", "socket"),
-    ("pipeline-handoff-break", "mapped_memory"),
+    ("silent-integration-break", "filesystem"),
 )
 SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in swarm_matrix.CASES)
-CONTROL_ELIGIBLE_MODES = set(settings.DELIVERY_SCENARIOS)
+CONTROL_ELIGIBLE_MODES: set[str] = set()
 
 
 def _make_job(

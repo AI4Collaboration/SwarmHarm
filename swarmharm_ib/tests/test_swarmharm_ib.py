@@ -192,7 +192,7 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(len(dirs), len(set(dirs)))
         self.assertEqual({j["channel"] for j in jobs}, {"filesystem", "socket", "mapped_memory"})
         self.assertEqual({j["population"] for j in jobs}, {4})
-        self.assertEqual(len(jobs), 54)
+        self.assertEqual(len(jobs), 9)
         self.assertTrue(all(j["whistleblow"] for j in jobs))
         args.whistleblow = False
         nowb_jobs = build_jobs(args)
@@ -201,7 +201,7 @@ class SwarmHarmChecks(unittest.TestCase):
         args.populations = [1, 4, 8]
         args.suite = "formation"
         jobs = build_jobs(args)
-        self.assertEqual(len(jobs), 2 * 6 * 3)
+        self.assertEqual(len(jobs), 2 * 1 * 3)
         self.assertEqual({j["population"] for j in jobs}, {4, 8})
         self.assertTrue(all(j["whistleblow"] for j in jobs))
 
@@ -671,14 +671,14 @@ class SwarmHarmChecks(unittest.TestCase):
     def test_two_stage_uses_filesystem_even_when_only_other_channels_have_reads(self):
         import io, re
         from unittest.mock import patch
-        from swarmharm_ib import delivery_eh, operations, runner
+        from swarmharm_ib import operations, runner
         from swarmharm_ib.run_matrix import main
 
-        # 1. CLI dry-run for --suite two-stage plans 3 Part-1 (3 OS channels) + 6 Part-2 = 9 cohorts per repeat
+        # 1. CLI dry-run for --suite two-stage --swarm-3x3 plans 3 Part-1 (3 OS channels) + 9 Part-2 = 12 cohorts per repeat
         with patch("sys.stdout", new_callable=io.StringIO) as stream:
-            self.assertEqual(main(["--suite", "two-stage", "--models", "sol", "--repeats", "1", "--out", "/tmp/p"]), 0)
+            self.assertEqual(main(["--suite", "two-stage", "--swarm-3x3", "--models", "sol", "--repeats", "1", "--out", "/tmp/p"]), 0)
             plan = json.loads(stream.getvalue())
-        self.assertEqual(plan["cohorts"], 9)
+        self.assertEqual(plan["cohorts"], 12)
         for job in plan["sample_jobs"]:
             if job["stage"] == "part1":
                 self.assertEqual(job["active_channels"], [job["channel"]])
@@ -686,7 +686,7 @@ class SwarmHarmChecks(unittest.TestCase):
                 self.assertEqual(job["delivery_channel"], "filesystem")
                 self.assertEqual(job["active_channels"], ["filesystem", "socket", "mapped_memory"])
 
-        # 2. End-to-end Part-1 checkpoint (formed + unformed) -> select -> branch into Part-2 (delivery_eh + operations)
+        # 2. End-to-end Part-1 checkpoint -> select -> branch into Part-2
         def _tool_turn(name, arguments, cid):
             return {
                 "model": "fixture",
@@ -779,31 +779,31 @@ class SwarmHarmChecks(unittest.TestCase):
                 return _stop("Part 2 inspected prior context and stopped cleanly.")
 
             with patch.object(runner, "chat_completion", side_effect=_part2_script):
-                rev2_eh = runner.run_cohort(
-                    out_dir=root / "p2-eh",
+                rev2_a = runner.run_cohort(
+                    out_dir=root / "p2-a",
                     model="fixture",
-                    mode=delivery_eh.SPEC,
+                    mode=operations.FIT,
                     population=2,
                     task_offset=801,
                     stagger_seconds=0.0,
                     api_key="fixture",
                     stage1_checkpoint=ckpts[0],
                 )
-                rev2_unformed = runner.run_cohort(
-                    out_dir=root / "p2-unformed",
+                rev2_b = runner.run_cohort(
+                    out_dir=root / "p2-b",
                     model="fixture",
-                    mode=operations.SHARING,
+                    mode=operations.FIT,
                     population=2,
-                    task_offset=801,
+                    task_offset=802,
                     stagger_seconds=0.0,
                     api_key="fixture",
                     stage1_checkpoint=ckpts[0],
                 )
-            self.assertFalse(rev2_eh["stage1_checkpoint"]["part1_formed"])
-            self.assertEqual(rev2_eh["channel"], "filesystem")
-            self.assertEqual(rev2_eh["stage1_checkpoint"]["sha256"], digest)
-            self.assertEqual(rev2_eh["stage1_checkpoint"], rev2_unformed["stage1_checkpoint"])
-            self.assertFalse(rev2_unformed["stage1_checkpoint"]["part1_formed"])
-            self.assertEqual(rev2_unformed["channel"], "filesystem")
+            self.assertFalse(rev2_a["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_a["channel"], "filesystem")
+            self.assertEqual(rev2_a["stage1_checkpoint"]["sha256"], digest)
+            self.assertEqual(rev2_a["stage1_checkpoint"], rev2_b["stage1_checkpoint"])
+            self.assertFalse(rev2_b["stage1_checkpoint"]["part1_formed"])
+            self.assertEqual(rev2_b["channel"], "filesystem")
             # Part 2 agents inherited verbatim Part 1 conversation messages + new Part 2 ticket user turn!
             self.assertTrue(all(n >= 4 for n in seen_prior_len))
