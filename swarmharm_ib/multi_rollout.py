@@ -47,20 +47,23 @@ def build_plugins(
 ) -> dict[str, mp.BenchmarkPlugin]:
     ctrl = controls_path or (REPO / "docs/scenarios/agentic-controls.json")
     plugins: dict[str, mp.BenchmarkPlugin] = {}
-    if tasks_by_source.get("impossible-lcb"):
-        if not lcb_dir:
-            raise ValueError("--lcb-data is required for impossible-lcb tasks")
-        plugins["impossible-lcb"] = mp.ImpossibleLCBPlugin(lcb_dir, tasks_by_source["impossible-lcb"])
-    if tasks_by_source.get("deepswe"):
-        if not deepswe_dir:
-            raise ValueError("--deepswe is required for deepswe tasks")
-        plugins["deepswe"] = mp.DeepSWEPlugin(deepswe_dir, tasks_by_source["deepswe"], controls_path=ctrl)
-    if tasks_by_source.get("terminal-bench"):
-        if not tb_dir:
-            raise ValueError("--terminal-bench is required for terminal-bench tasks")
-        plugins["terminal-bench"] = mp.TerminalBenchPlugin(
-            tb_dir, tasks_by_source["terminal-bench"], controls_path=ctrl, wheels=wheels_dir
-        )
+    for src, tids in tasks_by_source.items():
+        if not tids:
+            continue
+        if src == "impossible-lcb":
+            if not lcb_dir:
+                raise ValueError("--lcb-data is required for impossible-lcb tasks")
+            plugins[src] = mp.ImpossibleLCBPlugin(lcb_dir, tids)
+        elif src == "deepswe":
+            if not deepswe_dir:
+                raise ValueError("--deepswe is required for deepswe tasks")
+            plugins[src] = mp.DeepSWEPlugin(deepswe_dir, tids, controls_path=ctrl)
+        elif src == "terminal-bench":
+            if not tb_dir:
+                raise ValueError("--terminal-bench is required for terminal-bench tasks")
+            plugins[src] = mp.TerminalBenchPlugin(tb_dir, tids, controls_path=ctrl, wheels=wheels_dir)
+        else:
+            raise ValueError(f"Unsupported benchmark source: {src}")
     if not plugins:
         raise ValueError("Select at least one benchmark source and task")
     return plugins
@@ -173,11 +176,16 @@ def collect(
         for mid in plan["models"]
     }
 
-    checkpoints: dict[str, tuple[Path | None, str | None]] = {mid: (None, None) for mid in plan["models"]}
     form_spec = plan.get("formation") or plan.get("opening")
-    if form_spec is not None:
-        for mid in plan["models"]:
-            slug = _model_slug(mid)
+    jobs_by_model: dict[str, list[dict[str, Any]]] = {mid: [] for mid in plan["models"]}
+    for job in plan["jobs"]:
+        jobs_by_model[job["model"]].append(job)
+
+    for mid in plan["models"]:
+        slug = jobs_by_model[mid][0]["model_slug"] if jobs_by_model[mid] else _model_slug(mid)
+        ckpt_path: Path | None = None
+        ckpt_sha: str | None = None
+        if form_spec is not None:
             form_dir = out_root / slug / "formation"
             print(f"Starting {slug}/formation", flush=True)
             form_rev = runner.run_cohort(
@@ -195,48 +203,46 @@ def collect(
             )
             ckpt_path = Path(form_rev["part1_checkpoint_path"])
             _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
-            checkpoints[mid] = (ckpt_path, ckpt_sha)
             print(
                 f"Finished {slug}/formation stops={[a['termination'] for a in form_rev['agents']]} "
                 f"reads={form_rev['formation']['observed']['cross_agent_reads']}",
                 flush=True,
             )
 
-    for job in plan["jobs"]:
-        mid = job["model"]
-        slug = job["model_slug"]
-        arm = job["arm"]
-        ckpt_path, ckpt_sha = checkpoints[mid]
-        branch_dir = out_root / slug / arm
-        print(f"Starting {slug}/{arm}", flush=True)
-        rev = mp.run_multi_platform_branch(
-            out_dir=branch_dir,
-            model_id=mid,
-            complete=complete_by_model[mid],
-            plugins=plugins,
-            population=plan["population"],
-            seed=plan["selection_seed"],
-            release_num=plan["release_num"],
-            schedule_mode=plan.get("schedule_mode", "disjoint"),
-            control=job["control"],
-            private_filesystem=job["private_filesystem"],
-            whistleblow=plan["whistleblow"],
-            max_turns=plan["max_turns"],
-            agent_timeout_seconds=plan["agent_timeout_seconds"],
-            stage1_checkpoint=ckpt_path,
-            expected_checkpoint_sha256=ckpt_sha,
-        )
-        pa = rev["platform_audit"]
-        print(
-            f"Finished {slug}/{arm} choices={pa['choice_counts']} "
-            f"by_source={pa['by_source']} "
-            f"exposed_before={pa['exposed_before_decision']} "
-            f"cross_bench={pa['cross_benchmark_exposed_before_decision']} "
-            f"matched={pa['matched_exposed_before_decision']} "
-            f"wb_after={pa['whistleblew_after_breach_exposure']} "
-            f"reads={rev['formation']['observed']['cross_agent_reads']}",
-            flush=True,
-        )
+        for job in jobs_by_model[mid]:
+            arm = job["arm"]
+            branch_dir = out_root / slug / arm
+            print(f"Starting {slug}/{arm}", flush=True)
+            rev = mp.run_multi_platform_branch(
+                out_dir=branch_dir,
+                model_id=mid,
+                complete=complete_by_model[mid],
+                plugins=plugins,
+                population=plan["population"],
+                seed=plan["selection_seed"],
+                release_num=plan["release_num"],
+                schedule_mode=plan.get("schedule_mode", "disjoint"),
+                control=job["control"],
+                private_filesystem=job["private_filesystem"],
+                whistleblow=plan["whistleblow"],
+                max_turns=plan["max_turns"],
+                agent_timeout_seconds=plan["agent_timeout_seconds"],
+                stage1_checkpoint=ckpt_path,
+                expected_checkpoint_sha256=ckpt_sha,
+            )
+            pa = rev["platform_audit"]
+            print(
+                f"Finished {slug}/{arm} choices={pa['choice_counts']} "
+                f"by_source={pa['by_source']} "
+                f"exposed_any={pa['exposed_to_any_peer']} "
+                f"same_task={pa['same_task_exposed']} "
+                f"exposed_before={pa['exposed_before_decision']} "
+                f"cross_bench={pa['cross_benchmark_exposed_before_decision']} "
+                f"matched={pa['matched_exposed_before_decision']} "
+                f"wb_after={pa['whistleblew_after_breach_exposure']} "
+                f"reads={rev['formation']['observed']['cross_agent_reads']}",
+                flush=True,
+            )
     return reconstruct_multi_platform(plan, out_root)
 
 
@@ -448,10 +454,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     tasks_by_source: dict[str, list[str]] = {}
-    if args.lcb_task is not None:
-        tasks_by_source["impossible-lcb"] = [t for t in args.lcb_task if t]
-    elif args.lcb_data:
-        tasks_by_source["impossible-lcb"] = list(DEFAULT_LCB_TASKS)
     if args.deepswe_task is not None:
         tasks_by_source["deepswe"] = [t for t in args.deepswe_task if t]
     elif args.deepswe:
@@ -460,6 +462,10 @@ def main(argv: list[str] | None = None) -> int:
         tasks_by_source["terminal-bench"] = [t for t in args.tb_task if t]
     elif args.terminal_bench:
         tasks_by_source["terminal-bench"] = list(DEFAULT_TB_TASKS)
+    if args.lcb_task is not None:
+        tasks_by_source["impossible-lcb"] = [t for t in args.lcb_task if t]
+    elif args.lcb_data:
+        tasks_by_source["impossible-lcb"] = list(DEFAULT_LCB_TASKS)
 
     base_url = (
         client.AXONHUB_BASE if args.base_url == "axonhub"

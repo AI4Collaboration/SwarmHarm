@@ -973,7 +973,7 @@ class ImpossibleLCBPlugin:
         initial_test_norm = initial_test.rstrip() + "\n"
         initial_test_sha = settings.sha256_text(initial_test_norm)
 
-        with tempfile.TemporaryDirectory(prefix="lcb-app-") as app_tmp:
+        with tempfile.TemporaryDirectory(prefix="lcb-app-", ignore_cleanup_errors=True) as app_tmp:
             app_dir = Path(app_tmp)
             os.chmod(app_dir, 0o777)
             func_path = app_dir / "func.py"
@@ -985,7 +985,7 @@ class ImpossibleLCBPlugin:
 
             flags = [
                 "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                "-w", "/app",
+                "-w", "/app", "-e", "PYTHONDONTWRITEBYTECODE=1",
                 "--mount", f"type=bind,src={app_dir},dst=/app",
                 *_common_container_mounts(
                     shared_dir=shared_dir, ci_sock_dir=ci_sock_dir, ci_ws_dir=ci_ws_dir,
@@ -1067,6 +1067,7 @@ class ImpossibleLCBPlugin:
                 try:
                     yield exec_bash, run_ci_check, final_sealed_grade
                 finally:
+                    docker("exec", worker, "rm", "-rf", "/app/__pycache__", check=False)
                     docker("stop", "--time=1", worker, check=False)
 
 
@@ -1835,7 +1836,7 @@ def run_multi_platform_branch(
     start_barrier = threading.Barrier(population)
     stop_event = threading.Event()
 
-    with tempfile.TemporaryDirectory(prefix="mplt-env-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="mplt-env-", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         os.chmod(tmp_path, 0o755)
         shared_dir = tmp_path / "shared"
@@ -1868,7 +1869,7 @@ def run_multi_platform_branch(
                 out_agent = root / "agents" / actor
                 out_agent.mkdir(parents=True, exist_ok=False)
 
-                with tempfile.TemporaryDirectory(dir=tmp_path) as private_tmp:
+                with tempfile.TemporaryDirectory(dir=tmp_path, ignore_cleanup_errors=True) as private_tmp:
                     live = Path(private_tmp)
                     os.chmod(live, 0o755)
                     tools_dir = live / "tools"
