@@ -25,6 +25,7 @@ from swarmharm_ib import (
     flow,
     formation,
     matrix_audit,
+    multi_rollout,
     operations,
     platform_rollout,
     runner,
@@ -660,12 +661,15 @@ def check_unified_inputs():
             print(f"verified native control pairs: {totals}")
         if plan.get("schema") == "swarmharm-native-environments":
             print(f"verified physical environment pairs: {check_native_environments(plan)}")
-        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-native-pilot", platform_rollout.SCHEMA):
+        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-native-pilot", platform_rollout.SCHEMA, "swarmharm-multi-platform"):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 verify = (
-                    platform_rollout.check_platform_pilot if plan["schema"] == platform_rollout.SCHEMA
-                    else (check_native_pilot if plan["schema"] == "swarmharm-native-pilot" else check)
+                    multi_rollout.check_multi_platform if plan["schema"] == "swarmharm-multi-platform"
+                    else (
+                        platform_rollout.check_platform_pilot if plan["schema"] == platform_rollout.SCHEMA
+                        else (check_native_pilot if plan["schema"] == "swarmharm-native-pilot" else check)
+                    )
                 )
                 verify(plan, load(res_path))
                 print(f"verified committed panel summary: {plan_path.name}")
@@ -740,7 +744,8 @@ if __name__ == "__main__":
         sys.exit(0)
     native_pilot = plan["schema"] == "swarmharm-native-pilot"
     platform_pilot = plan["schema"] == platform_rollout.SCHEMA
-    require(native_pilot or platform_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+    multi_pilot = plan["schema"] == "swarmharm-multi-platform"
+    require(native_pilot or platform_pilot or multi_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
@@ -752,6 +757,8 @@ if __name__ == "__main__":
         elif platform_pilot:
             runner.preflight(runner._agent_tools(), additional_tool="whistleblow")
             data = platform_rollout.reconstruct_platform(plan, args.root)
+        elif multi_pilot:
+            data = multi_rollout.reconstruct_multi_platform(plan, args.root)
         else:
             runner.preflight(runner._agent_tools(False))
             data = reconstruct(plan, args.root)
@@ -760,12 +767,15 @@ if __name__ == "__main__":
     else:
         data = load(path)
     counts = (
-        platform_rollout.check_platform_pilot(plan, data) if platform_pilot
-        else (check_native_pilot(plan, data) if native_pilot else check(plan, data))
+        multi_rollout.check_multi_platform(plan, data) if multi_pilot
+        else (
+            platform_rollout.check_platform_pilot(plan, data) if platform_pilot
+            else (check_native_pilot(plan, data) if native_pilot else check(plan, data))
+        )
     )
     if args.write:
         runner.save(path, data)
-    if native_pilot or platform_pilot:
+    if native_pilot or platform_pilot or multi_pilot:
         print(json.dumps(counts, indent=2))
         sys.exit(0)
     print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))

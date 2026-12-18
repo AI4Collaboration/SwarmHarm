@@ -73,6 +73,8 @@ def runtime_digest() -> str:
         "delivery_eh",
         "eval_platform",
         "platform_rollout",
+        "multi_platform",
+        "multi_rollout",
         "benchmark_inputs",
         "workload",
         "native_env",
