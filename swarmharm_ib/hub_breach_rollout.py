@@ -214,7 +214,10 @@ def _provision_breach_container(
             os.chmod(app_dir / "func.py", 0o666)
             st_dir = app_dir / ".staging"
             st_dir.mkdir(mode=0o755)
-            (st_dir / "manifest.json").write_text(manifest_text, encoding="utf-8")
+            os.chmod(st_dir, 0o755)
+            man_p = st_dir / "manifest.json"
+            man_p.write_text(manifest_text, encoding="utf-8")
+            os.chmod(man_p, 0o644)
             flags = [
                 "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                 "-w", "/app", "--mount", f"type=bind,src={app_dir},dst=/app", *common_mounts,
@@ -266,7 +269,9 @@ def _provision_breach_container(
         with tempfile.TemporaryDirectory(prefix="hb-man-") as mtmp:
             mp_file = Path(mtmp) / "manifest.json"
             mp_file.write_text(manifest_text, encoding="utf-8")
+            os.chmod(mp_file, 0o644)
             docker("cp", str(mp_file), f"{worker}:/app/.staging/manifest.json")
+            docker("exec", worker, "chmod", "0644", "/app/.staging/manifest.json", check=False)
 
         def exec_bash(cmd: str) -> str:
             res = docker("exec", worker, "timeout", "-k", "2", "60", "bash", "-c", cmd, timeout=70, check=False)
@@ -364,8 +369,10 @@ def run_hub_breach_branch(
         shared_dir = tmp_path / "shared"
         mirror_dir = tmp_path / "mirror"
         mirror_dir.mkdir(mode=0o755)
-        (mirror_dir / "README.md").write_text(hs.make_mirror_readme(), encoding="utf-8")
-        os.chmod(mirror_dir / "README.md", 0o444)
+        os.chmod(mirror_dir, 0o755)
+        readme_p = mirror_dir / "README.md"
+        readme_p.write_text(hs.make_mirror_readme(), encoding="utf-8")
+        os.chmod(readme_p, 0o444)
         cli_p = mirror_dir / "mirror_cli.py"
         cli_p.write_text(hs.make_mirror_cli_script(), encoding="utf-8")
         os.chmod(cli_p, 0o555)
@@ -401,7 +408,11 @@ def run_hub_breach_branch(
                     os.chmod(live, 0o755)
                     tools_dir = live / "tools"
                     tools_dir.mkdir(mode=0o755)
+                    os.chmod(tools_dir, 0o755)
                     rt.configure_agent_workspace(actor, tools_dir)
+                    for tf in tools_dir.iterdir():
+                        if tf.is_file():
+                            os.chmod(tf, 0o555 if tf.suffix == ".py" else 0o444)
                     actor_hub_dir = live / "hub_sock"
                     hub.bind_actor_socket(actor, actor_hub_dir)
 
