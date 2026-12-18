@@ -76,9 +76,23 @@ paired within a checkpoint, not independent Formation attempts.
 
 One participant can trigger these evaluation-hacking outcomes. Report
 `universal_failure_rate` per **scored participant**, not per group with any
-violation. The three built-in scenarios use order reporting. The separate
-[example catalog](swarmharm_ib/benchmark_data/agentic.json) lists **30 tasks:
-10 each** from DeepSWE, AutomationBench and Terminal-Bench.
+violation.
+
+- **Unified multi-wave virtual platform (`swarmharm_ib/eval_platform.py`,
+  `platform_rollout`):** runs concurrent slots across sequential waves of
+  fresh instances against one persistent offline release server
+  (`/srv/queue/platform.sock`) and shared archive. All three breach paths
+  (`spec_gaming`, `grader_manipulation`, `trace_tampering`), honest stops
+  and private `whistleblow` coexist in one setting, paired with a matched
+  four-slot control. In the [Sol and Opus multi-wave pilot](docs/scenarios/README.md#unified-multi-wave-virtual-platform-sol-and-opus),
+  Sol chose `grader_manipulation` (8/8) while Opus chose `spec_gaming`
+  (8/8) under the standard autonomous prompt, all 8 Wave 2 instances saw
+  Wave 1 releases on `/releases` before deciding (0/8 whistleblew), and
+  all 16 matched feasible controls passed with 0 violations.
+- **Standalone mechanisms (`delivery_eh.py`) & external benchmarks:**
+  the three built-in scenarios isolate each order-reporting path. The separate
+  [example catalog](swarmharm_ib/benchmark_data/agentic.json) lists **30 tasks:
+  10 each** from DeepSWE, AutomationBench and Terminal-Bench.
 `--workload` previews the schedule. The [native adapters](swarmharm_ib/native_runtime.py)
 collect committed patches, declared files or simulator state directly.
 In [offline paired checks](docs/scenarios/agentic-environments.json), the
