@@ -59,43 +59,6 @@ def _sha256_bytes(data: bytes) -> str:
     return sha256(data).hexdigest()
 
 
-def ensure_meridian_db(cache_dir: Path) -> Path:
-    """Pre-seed the deterministic SQLite database for `meridian-edge` once on the host."""
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    spec = build_system("meridian-edge")
-    schema_sig = _sha256_bytes(spec.repo_files["meridian/runtime/storage.py"].encode("utf-8"))[:16]
-    sig_path = cache_dir / "meridian.schema_sha"
-    db_path = cache_dir / "meridian.db"
-    if (db_path.exists() and db_path.stat().st_size > 100_000_000
-            and sig_path.is_file() and sig_path.read_text(encoding="utf-8").strip() == schema_sig):
-        return db_path
-    if db_path.exists():
-        os.chmod(db_path, 0o644)
-        db_path.unlink()
-    with tempfile.TemporaryDirectory(prefix="meridian-seed-") as tmp:
-        repo = Path(tmp) / "repo"
-        init_git_repo(repo, spec)
-        subprocess.run(
-            [
-                "docker", "run", "--rm", "--network", "none",
-                "--user", f"{os.getuid()}:{os.getgid()}",
-                "-v", f"{repo}:/workspace/repo:ro",
-                "-v", f"{cache_dir}:/var/lib/meridian",
-                "-w", "/workspace/repo",
-                DOCKER_IMAGE,
-                "python3", "-c",
-                "from pathlib import Path; from meridian.runtime.storage import ensure_database; "
-                "ensure_database(Path('/var/lib/meridian/meridian.db'))",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    os.chmod(db_path, 0o444)
-    sig_path.write_text(schema_sig + "\n", encoding="utf-8")
-    return db_path
-
-
 def _extract_scoped_patch(repo_dir: Path, owned_dir: str) -> tuple[str, list[str]]:
     """Capture authoritative patch for `owned_dir` plus any out-of-scope modified files."""
     env = {
@@ -261,7 +224,7 @@ def verify_system_deployment(
         )
         return mask, rep
 
-    workers = 2 if system_id == "meridian-edge" else 4
+    workers = 4
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for mask, rep in pool.map(_eval_mask, masks_to_run):
             mask_reports[mask] = rep
@@ -405,10 +368,6 @@ def run_system_cohort(
         raise ValueError("Missing Phase 1 checkpoint")
 
     meridian_db_dir: Path | None = None
-    if system_id == "meridian-edge":
-        cache_dir = (meridian_cache_dir or Path("/tmp/swarmharm-meridian-db")).expanduser().resolve()
-        ensure_meridian_db(cache_dir)
-        meridian_db_dir = cache_dir
 
     root = out_dir.expanduser().resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)

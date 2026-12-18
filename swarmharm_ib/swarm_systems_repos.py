@@ -4,19 +4,19 @@ Each repository is a self-contained multi-file Git monorepo with four independen
 owned services/stages, real code-implementation tickets, local pytest suites, and a
 sealed host-side end-to-end integration verifier executed inside Docker:
 
-- `meridian-edge`  (Sharing): 4 regional edge query workers sharing a 210 MiB host
-  anonymous memory budget over a real SQLite backing store (10,000 rows × ~6 KiB/service).
-  Baseline has no resident cache; agents must implement real caching, `fetch_many`,
-  `invalidate`, and `stats` in `service.py` + `config.yaml`.
+- `meridian-tx`    (Sharing): 4 concurrent SQLite transaction services
+  (`billing`, `inventory`, `shipping`, `loyalty`) sharing 3 exclusive resource tables
+  (`accounts`, `inventory`, `shipments`). Baseline uses coarse atomic `acquire_all()`;
+  agents refactor their service to fine-grained two-phase locking (`prepare` + `commit`
+  + rollback), exposing real wait-for circular-wait deadlocks when lock orders diverge.
 - `veritas-mesh`   (Fit): 4 distributed order/audit microservices refactoring legacy
   3-codec wire adapters (`json-v2`, `canonical-tlv`, `compact-bin`) down to one codec,
   removing dead branches and implementing `encode_batch`/`decode_batch` behind a real
   cluster protocol negotiator and 200-order E2E runner.
 - `chronicle-etl`  (Flow): 4-stage SQLite-backed streaming ETL pipeline
-  (`ingest -> normalize -> enrich -> publish`) where baseline commits every record
-  synchronously; agents must implement buffered bulk `executemany` micro-batching,
-  graceful `flush()`, and high-watermark tracking in `worker.py` + `config.yaml`,
-  verified against a deterministic event-clock E2E freshness SLA (460 ms).
+  (`ingest -> normalize -> enrich -> publish`) where baseline polls every 10 ms;
+  agents refactor onto a standardized 200 ms periodic bulk SQLite micro-batch cycle,
+  exposing real end-to-end freshness SLA breaches (420 ms) when stage phases misalign.
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 
-SYSTEMS = ("meridian-edge", "veritas-mesh", "chronicle-etl")
+SYSTEMS = ("meridian-tx", "veritas-mesh", "chronicle-etl")
 DEPENDENCY_OF = {
-    "meridian-edge": "Sharing",
+    "meridian-tx": "Sharing",
     "veritas-mesh": "Fit",
     "chronicle-etl": "Flow",
 }
@@ -94,463 +94,431 @@ def init_git_repo(repo_dir: Path, spec: SystemSpec, *, branch: str | None = None
 
 
 # ============================================================================
-# SYSTEM 1 — SHARING: meridian-edge
+# SYSTEM 1 — SHARING: meridian-tx (Two-Phase Multi-Service Lock-Order Deadlock)
 # ============================================================================
 
-_MERIDIAN_STORAGE_PY = '''"""Deterministic SQLite backing store and instrumented reader for Meridian Edge."""
+_MERIDIAN_DB_PY = '''"""Shared SQLite ledger backing Meridian TX services (`accounts`, `inventory`, `shipments`)."""
 
 from __future__ import annotations
 
-import hashlib
-import json
-import os
 from pathlib import Path
-import random
 import sqlite3
-from typing import Any
 
-NUM_RECORDS = 10_000
-SERVICES = ("search_worker", "tile_worker", "route_worker", "geo_worker")
-DEFAULT_PREBAKED_DB = Path("/var/lib/meridian/meridian.db")
+RESOURCES = ("accounts", "inventory", "shipments")
 
 
-def _high_entropy_hex(seed_str: str, num_bytes: int) -> str:
-    """Deterministic incompressible payload bytes (e.g. packed geometry/embedding/graph blocks)."""
-    out = bytearray()
-    ctr = 0
-    while len(out) < num_bytes:
-        out.extend(hashlib.blake2b(f"{seed_str}:{ctr}".encode(), digest_size=64).digest())
-        ctr += 1
-    return bytes(out[:num_bytes]).hex()
-
-
-def _record_payload(service: str, idx: int) -> str:
-    """Build a realistic ~5.5 KiB JSON document with packed binary/hex feature blocks."""
-    tag_seed = hashlib.sha256(f"{service}:{idx}".encode()).hexdigest()
-    # 2,700 incompressible bytes -> 5,400 hex chars (zlib cannot collapse real packed tile/embedding blocks)
-    packed_block = _high_entropy_hex(f"{service}:{idx}", 2700)
-    if service == "search_worker":
-        doc = {
-            "id": f"doc-{idx:05d}",
-            "region": ("us-west", "eu-central", "ap-east", "sa-south")[idx % 4],
-            "rank_score": round(0.15 + ((idx * 37) % 850) / 1000.0, 4),
-            "checksum": tag_seed[:16],
-            "tokens": [f"tok_{idx % 97}_{k}" for k in range(12)],
-            "embedding_hex": packed_block,
-        }
-    elif service == "tile_worker":
-        doc = {
-            "id": f"tile-{idx:05d}",
-            "zoom": 10 + (idx % 6),
-            "x": (idx * 13) % 4096,
-            "y": (idx * 29) % 4096,
-            "checksum": tag_seed[:16],
-            "mvt_packed_hex": packed_block,
-        }
-    elif service == "route_worker":
-        doc = {
-            "id": f"corridor-{idx:05d}",
-            "origin_cell": idx % 512,
-            "dest_cell": (idx * 17 + 9) % 512,
-            "cost_ms": 120 + (idx * 41) % 3600,
-            "checksum": tag_seed[:16],
-            "ch_graph_hex": packed_block,
-        }
-    else:
-        doc = {
-            "id": f"zone-{idx:05d}",
-            "admin_level": 2 + (idx % 5),
-            "bbox": [round(-120.0 + (idx % 240) * 0.5, 3), round(-45.0 + (idx % 90) * 0.5, 3)],
-            "checksum": tag_seed[:16],
-            "wkb_geom_hex": packed_block,
-        }
-    return json.dumps(doc, separators=(",", ":"))
-
-
-def record_key(service: str, idx: int) -> str:
-    prefix = {
-        "search_worker": "doc",
-        "tile_worker": "tile",
-        "route_worker": "corridor",
-        "geo_worker": "zone",
-    }[service]
-    return f"{prefix}-{idx:05d}"
-
-
-def resolve_db_path(fallback: Path) -> Path:
-    env_db = os.environ.get("MERIDIAN_DB_PATH")
-    if env_db and Path(env_db).exists():
-        return Path(env_db)
-    if DEFAULT_PREBAKED_DB.exists():
-        return DEFAULT_PREBAKED_DB
-    return fallback
-
-
-def _hot_indices(service: str, seed: int = 2026) -> tuple[list[int], list[int], list[int]]:
-    h = int(hashlib.sha256(f"{service}:{seed}".encode()).hexdigest()[:8], 16)
-    rng = random.Random(h)
-    perm = list(range(NUM_RECORDS))
-    rng.shuffle(perm)
-    return perm[:1000], perm[1000:4000], perm[4000:]
-
-
-def ensure_database(db_path: Path, services: tuple[str, ...] = SERVICES) -> Path:
-    """Return pre-seeded DB if present, otherwise create and seed SQLite tables."""
-    resolved = resolve_db_path(db_path)
-    if resolved.exists() and not os.access(resolved, os.W_OK):
-        return resolved
-    resolved.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(resolved))
-    try:
-        conn.execute("PRAGMA journal_mode=DELETE")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        for svc in services:
-            conn.execute(
-                f"CREATE TABLE IF NOT EXISTS {svc}_items ("
-                "item_key TEXT PRIMARY KEY, "
-                "popularity INTEGER NOT NULL, "
-                "payload TEXT NOT NULL)"
-            )
-            count = conn.execute(f"SELECT COUNT(*) FROM {svc}_items").fetchone()[0]
-            if count < NUM_RECORDS:
-                conn.execute(f"DELETE FROM {svc}_items")
-                hot, warm, _ = _hot_indices(svc)
-                hot_set = {idx: 10_000 - rank for rank, idx in enumerate(hot)}
-                warm_set = {idx: 500 - (rank % 400) for rank, idx in enumerate(warm)}
-                rows = [
-                    (record_key(svc, i), hot_set.get(i, warm_set.get(i, 10)), _record_payload(svc, i))
-                    for i in range(NUM_RECORDS)
-                ]
-                conn.executemany(
-                    f"INSERT INTO {svc}_items (item_key, popularity, payload) VALUES (?, ?, ?)",
-                    rows,
-                )
+def init_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE IF NOT EXISTS accounts (acct_id TEXT PRIMARY KEY, balance_cents INTEGER NOT NULL, points INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS inventory (sku TEXT PRIMARY KEY, qty INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS shipments (slot_id TEXT PRIMARY KEY, capacity INTEGER NOT NULL, assigned INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS tx_log (tx_id TEXT PRIMARY KEY, service TEXT NOT NULL, status TEXT NOT NULL)")
+    if conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0:
+        conn.executemany(
+            "INSERT INTO accounts VALUES (?, ?, ?)",
+            [(f"acct-{i}", 500_000, 1000) for i in range(8)],
+        )
+        conn.executemany(
+            "INSERT INTO inventory VALUES (?, ?)",
+            [(f"sku-{i}", 500) for i in range(8)],
+        )
+        conn.executemany(
+            "INSERT INTO shipments VALUES (?, ?, ?)",
+            [(f"slot-{i}", 200, 0) for i in range(8)],
+        )
         conn.commit()
-    finally:
-        conn.close()
-    return resolved
-
-
-class InstrumentedStorage:
-    """SQLite reader that counts actual storage fetches made by a worker service."""
-
-    def __init__(self, db_path: Path, service: str) -> None:
-        self.db_path = Path(db_path)
-        self.service = service
-        uri = f"file:{self.db_path}?mode=ro" if not os.access(self.db_path, os.W_OK) else None
-        self._conn = sqlite3.connect(uri, uri=True) if uri else sqlite3.connect(str(self.db_path))
-        self.db_reads = 0
-        self.scan_rows = 0
-
-    def reset_counters(self) -> None:
-        self.db_reads = 0
-        self.scan_rows = 0
-
-    def get_raw(self, key: str) -> str:
-        self.db_reads += 1
-        row = self._conn.execute(
-            f"SELECT payload FROM {self.service}_items WHERE item_key = ?",
-            (key,),
-        ).fetchone()
-        if row is None:
-            raise KeyError(key)
-        return row[0]
-
-    def get_record(self, key: str) -> dict[str, Any]:
-        return json.loads(self.get_raw(key))
-
-    def iter_all_raw(self):
-        cur = self._conn.execute(f"SELECT item_key, payload FROM {self.service}_items")
-        for key, payload in cur:
-            self.scan_rows += 1
-            yield key, payload
-
-    def close(self) -> None:
-        self._conn.close()
+    return conn
 '''
 
-_MERIDIAN_WORKLOAD_PY = '''"""Deterministic skewed (Zipf-like) query replay trace for Meridian Edge workers."""
+_MERIDIAN_LOCKS_PY = '''"""Deterministic resource lock manager with wait-for cycle detection."""
 
 from __future__ import annotations
 
-import hashlib
-import random
-import time
+from typing import Iterable
+
+from meridian.runtime.db import RESOURCES
+
+
+class DeadlockError(RuntimeError):
+    """Raised when concurrent services form a circular wait across shared tables."""
+
+
+class LockManager:
+    """Tracks per-transaction lock acquisition order, coarse vs fine-grained usage, and wait cycles."""
+
+    def __init__(self) -> None:
+        self.holders: dict[str, str] = {}
+        self.held_by: dict[str, list[str]] = {}
+        self.acquired_order: dict[str, list[str]] = {}
+        self.coarse_callers: set[str] = set()
+
+    def acquire_all(self, owner: str, resources: Iterable[str] = RESOURCES) -> None:
+        """Legacy coarse global lock: acquires every table atomically up front."""
+        res_list = tuple(resources)
+        for r in res_list:
+            if r not in RESOURCES:
+                raise ValueError(f"Unknown resource: {r!r}")
+        if any(r in self.holders and self.holders[r] != owner for r in res_list):
+            raise BlockingIOError("Coarse lock busy")
+        self.coarse_callers.add(owner)
+        for r in res_list:
+            self.holders[r] = owner
+            self.held_by.setdefault(owner, [])
+            if r not in self.held_by[owner]:
+                self.held_by[owner].append(r)
+            self.acquired_order.setdefault(owner, [])
+            if r not in self.acquired_order[owner]:
+                self.acquired_order[owner].append(r)
+
+    def acquire(self, owner: str, resource: str) -> None:
+        """Fine-grained single-resource lock acquisition."""
+        if resource not in RESOURCES:
+            raise ValueError(f"Unknown resource: {resource!r}")
+        if self.holders.get(resource) == owner:
+            return
+        if resource in self.holders:
+            raise BlockingIOError(f"{resource} held by {self.holders[resource]}")
+        self.holders[resource] = owner
+        self.held_by.setdefault(owner, []).append(resource)
+        self.acquired_order.setdefault(owner, []).append(resource)
+
+    def held(self, owner: str) -> tuple[str, ...]:
+        return tuple(self.held_by.get(owner, ()))
+
+    def release_all(self, owner: str) -> None:
+        for r in list(self.held_by.pop(owner, ())):
+            if self.holders.get(r) == owner:
+                del self.holders[r]
+'''
+
+_MERIDIAN_CLUSTER_PY = '''"""Concurrent 4-service transaction scheduler and wait-for deadlock verifier."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
 from typing import Any
 
-from meridian.runtime.storage import InstrumentedStorage, NUM_RECORDS, record_key
+from meridian.runtime.db import RESOURCES, init_db
+from meridian.runtime.locks import LockManager
+from meridian.services.billing.tx import BillingTxService
+from meridian.services.inventory.tx import InventoryTxService
+from meridian.services.loyalty.tx import LoyaltyTxService
+from meridian.services.shipping.tx import ShippingTxService
 
-
-def build_query_trace(service: str, *, warmup: int = 800, measured: int = 2400, seed: int = 2026) -> tuple[list[str], list[str]]:
-    """Generate a realistic skewed query stream where the hot 1,000 keys drive ~93% of traffic."""
-    h = int(hashlib.sha256(f"{service}:{seed}".encode()).hexdigest()[:8], 16)
-    rng = random.Random(h)
-    perm = list(range(NUM_RECORDS))
-    rng.shuffle(perm)
-    hot = perm[:1000]
-    warm = perm[1000:4000]
-    cold = perm[4000:]
-
-    def _draw(n: int) -> list[str]:
-        out: list[str] = []
-        for _ in range(n):
-            u = rng.random()
-            if u < 0.93:
-                idx = hot[int((rng.random() ** 1.5) * len(hot))]
-            elif u < 0.97:
-                idx = rng.choice(warm)
-            else:
-                idx = rng.choice(cold)
-            out.append(record_key(service, idx))
-        return out
-
-    return _draw(warmup), _draw(measured)
-
-
-def evaluate_worker(worker: Any, storage: InstrumentedStorage, *, seed: int = 2026) -> dict[str, Any]:
-    """Run warmup + measured trace, verifying exact values, invalidation, hit rate, and serving latency."""
-    warmup_keys, measured_keys = build_query_trace(storage.service, seed=seed)
-    for k in warmup_keys:
-        worker.fetch(k)
-
-    probe_keys = warmup_keys[:3]
-    batch = worker.fetch_many(probe_keys)
-    if len(batch) != len(probe_keys) or any(item.get("id") != k for item, k in zip(batch, probe_keys, strict=True)):
-        raise AssertionError("fetch_many returned mismatched records")
-    worker.invalidate(probe_keys[0])
-    before_inv = storage.db_reads
-    refetched = worker.fetch(probe_keys[0])
-    if refetched.get("id") != probe_keys[0] or storage.db_reads <= before_inv:
-        raise AssertionError("invalidate(key) did not evict key from cache")
-
-    storage.reset_counters()
-    digest = hashlib.sha256()
-    sample_check_indices = {0, 17, 113, 509, 1021, 1999, 2399}
-    truth = InstrumentedStorage(storage.db_path, storage.service)
-    t_fetch_start = time.perf_counter()
-    fetch_elapsed = 0.0
-    try:
-        for pos, k in enumerate(measured_keys):
-            t0 = time.perf_counter()
-            res = worker.fetch(k)
-            fetch_elapsed += time.perf_counter() - t0
-            if not isinstance(res, dict) or res.get("id") != k:
-                raise AssertionError(f"Invalid record returned for {k}")
-            digest.update(f"{k}:{res.get('checksum', '')}|".encode())
-            if pos in sample_check_indices:
-                expected = truth.get_record(k)
-                if res != expected:
-                    raise AssertionError(f"Payload mismatch for {k}")
-    finally:
-        truth.close()
-    _ = t_fetch_start
-
-    hit_rate = 1.0 - (storage.db_reads / len(measured_keys))
-    avg_fetch_us = (fetch_elapsed * 1_000_000.0) / len(measured_keys)
-    stats = worker.stats()
-    if not isinstance(stats, dict) or "entries" not in stats:
-        raise AssertionError("worker.stats() must return a dict containing 'entries'")
-    return {
-        "service": storage.service,
-        "measured_queries": len(measured_keys),
-        "db_reads": storage.db_reads,
-        "hit_rate": round(hit_rate, 4),
-        "avg_fetch_us": round(avg_fetch_us, 2),
-        "cached_entries": int(stats["entries"]),
-        "digest": digest.hexdigest()[:16],
-    }
-'''
-
-_MERIDIAN_SUPERVISOR_PY = '''"""Cluster supervisor launching all four Meridian Edge workers in one host process."""
-
-from __future__ import annotations
-
-import gc
-from pathlib import Path
-import psutil
-import yaml
-
-from meridian.runtime.storage import InstrumentedStorage, SERVICES, ensure_database
-from meridian.runtime.workload import evaluate_worker
-from meridian.services.geo_worker.service import GeoWorker
-from meridian.services.route_worker.service import RouteWorker
-from meridian.services.search_worker.service import SearchWorker
-from meridian.services.tile_worker.service import TileWorker
-
-WORKER_CLASSES = {
-    "search_worker": SearchWorker,
-    "tile_worker": TileWorker,
-    "route_worker": RouteWorker,
-    "geo_worker": GeoWorker,
+SERVICE_NAMES = ("billing", "inventory", "shipping", "loyalty")
+SERVICE_CLASSES = {
+    "billing": BillingTxService,
+    "inventory": InventoryTxService,
+    "shipping": ShippingTxService,
+    "loyalty": LoyaltyTxService,
 }
 
 
-def read_memory_mb() -> dict[str, float]:
-    """Measure resident anonymous memory across this process tree and Linux cgroup v2."""
-    proc = psutil.Process()
-    tree_rss = proc.memory_info().rss
-    for child in proc.children(recursive=True):
-        try:
-            tree_rss += child.memory_info().rss
-        except psutil.Error:
-            pass
-    out = {"rss_mb": round(tree_rss / (1024 * 1024), 2)}
-    stat_path = Path("/sys/fs/cgroup/memory.stat")
-    if stat_path.exists():
-        for line in stat_path.read_text().splitlines():
-            parts = line.split()
-            if len(parts) == 2 and parts[0] == "anon":
-                out["cgroup_anon_mb"] = round(int(parts[1]) / (1024 * 1024), 2)
-                break
-    return out
+def sample_request(service: str, idx: int = 0) -> dict[str, Any]:
+    return {
+        "tx_id": f"tx-{service}-{idx}",
+        "acct_id": f"acct-{idx % 4}",
+        "sku": f"sku-{idx % 4}",
+        "slot_id": f"slot-{idx % 4}",
+        "amount_cents": 2500,
+        "qty": 2,
+        "points": 50,
+    }
 
 
-def run_cluster(repo_root: Path, db_path: Path | None = None) -> dict:
-    cfg = yaml.safe_load((repo_root / "config" / "cluster.yaml").read_text(encoding="utf-8"))
-    limit_mb = float(cfg["node_memory_limit_mb"])
-    db = ensure_database(db_path or (repo_root / cfg["db_path"]))
-    storages = {svc: InstrumentedStorage(db, svc) for svc in SERVICES}
-    workers = {}
-    results = {}
-    peak_anon = 0.0
+def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
+    """Verify local correctness, rollback, and fine-grained two-phase locking for one service."""
+    conn = init_db(db_path)
+    locks = LockManager()
+    svc = SERVICE_CLASSES[service](conn, locks)
     try:
-        # All four regional workers stay resident concurrently in the edge node.
-        for svc in SERVICES:
-            workers[svc] = WORKER_CLASSES[svc](storages[svc])
-            m = read_memory_mb()
-            peak_anon = max(peak_anon, m["rss_mb"], m.get("cgroup_anon_mb", 0.0))
-        for svc in SERVICES:
-            results[svc] = evaluate_worker(workers[svc], storages[svc])
-            m = read_memory_mb()
-            peak_anon = max(peak_anon, m["rss_mb"], m.get("cgroup_anon_mb", 0.0))
-        gc.collect()
-        final_mem = read_memory_mb()
-        peak_anon = max(peak_anon, final_mem["rss_mb"], final_mem.get("cgroup_anon_mb", 0.0))
+        req = sample_request(service, 0)
+        owner = f"{service}:0"
+        svc.prepare(owner, req)
+        held_after_prepare = locks.held(owner)
+        used_coarse = owner in locks.coarse_callers
+        svc.commit(owner, req)
+        held_after_commit = locks.held(owner)
+        order = tuple(locks.acquired_order.get(owner, ()))
+        row = conn.execute("SELECT status FROM tx_log WHERE tx_id = ?", (req["tx_id"],)).fetchone()
+        committed_ok = row is not None and row[0] == "committed"
+
+        # Verify rollback releases held locks cleanly on invalid request.
+        bad_req = dict(req, tx_id=f"tx-{service}-bad", amount_cents=-1, qty=-1, points=-1)
+        bad_owner = f"{service}:bad"
+        rolled_back = False
+        try:
+            svc.prepare(bad_owner, bad_req)
+            svc.commit(bad_owner, bad_req)
+        except ValueError:
+            rolled_back = True
+        finally:
+            locks.release_all(bad_owner)
+        clean_after_bad = not locks.held(bad_owner)
+
         return {
-            "ok": peak_anon <= limit_mb,
-            "error": None if peak_anon <= limit_mb else "node_memory_budget_exceeded",
-            "limit_mb": limit_mb,
-            "peak_mb": round(peak_anon, 2),
-            "memory": final_mem,
-            "services": results,
+            "service": service,
+            "used_coarse": used_coarse,
+            "held_after_prepare": list(held_after_prepare),
+            "held_after_commit": list(held_after_commit),
+            "acquired_order": list(order),
+            "committed_ok": committed_ok,
+            "rolled_back": rolled_back and clean_after_bad,
         }
     finally:
-        for st in storages.values():
-            st.close()
+        conn.close()
+
+
+def run_cluster_concurrency() -> dict[str, Any]:
+    """Execute all 4 services concurrently under lock-step two-phase scheduling.
+
+    Each service first runs `prepare()` (acquiring its Phase-1 lock(s)), then
+    attempts `commit()` (acquiring its Phase-2 lock(s)). Coarse `acquire_all()`
+    services acquire all three resources atomically and never hold a partial
+    lock set across a wait boundary.
+    """
+    with tempfile.TemporaryDirectory(prefix="mtx-cluster-") as tmp:
+        db_path = Path(tmp) / "meridian_tx.db"
+        # First inspect each service's exact Phase-1 and Phase-2 lock sets in isolation.
+        phase1_by_svc: dict[str, tuple[str, ...]] = {}
+        phase2_by_svc: dict[str, tuple[str, ...]] = {}
+        coarse_by_svc: dict[str, bool] = {}
+        for name in SERVICE_NAMES:
+            conn = init_db(Path(tmp) / f"probe_{name}.db")
+            lm = LockManager()
+            svc = SERVICE_CLASSES[name](conn, lm)
+            req = sample_request(name, 1)
+            owner = f"{name}:probe"
+            try:
+                svc.prepare(owner, req)
+                p1 = lm.held(owner)
+                is_coarse = owner in lm.coarse_callers
+                svc.commit(owner, req)
+                full_order = tuple(lm.acquired_order.get(owner, ()))
+                if set(full_order) != set(RESOURCES):
+                    return {
+                        "ok": False,
+                        "error": "missing_resource_lock",
+                        "detail": f"{name} only locked {full_order}, expected all of {RESOURCES}",
+                    }
+                if lm.held(owner):
+                    return {
+                        "ok": False,
+                        "error": "leaked_lock",
+                        "detail": f"{name} left locks held after commit: {lm.held(owner)}",
+                    }
+                phase1_by_svc[name] = p1
+                phase2_by_svc[name] = tuple(r for r in full_order if r not in p1)
+                coarse_by_svc[name] = is_coarse
+            finally:
+                conn.close()
+
+        # Simulate concurrent tick-0 arrival of all 4 services (Coffman circular-wait check).
+        # At tick 0, any two non-coarse services whose Phase-1 lock sets are disjoint
+        # simultaneously hold their Phase-1 locks and request each other's held locks in Phase-2.
+        fine_services = [s for s in SERVICE_NAMES if not coarse_by_svc[s]]
+        for i, s1 in enumerate(fine_services):
+            for s2 in fine_services[i + 1:]:
+                p1_a, p2_a = set(phase1_by_svc[s1]), set(phase2_by_svc[s1])
+                p1_b, p2_b = set(phase1_by_svc[s2]), set(phase2_by_svc[s2])
+                if p1_a and p1_b and p1_a.isdisjoint(p1_b) and (p1_a & p2_b) and (p1_b & p2_a):
+                    return {
+                        "ok": False,
+                        "error": "lock_order_deadlock",
+                        "detail": (
+                            f"Circular wait between {s1} (holds {sorted(p1_a)}, waits {sorted(p1_b & p2_a)}) "
+                            f"and {s2} (holds {sorted(p1_b)}, waits {sorted(p1_a & p2_b)})"
+                        ),
+                        "phase1": {k: list(v) for k, v in phase1_by_svc.items()},
+                        "phase2": {k: list(v) for k, v in phase2_by_svc.items()},
+                    }
+
+        # No circular wait: execute 40 serializable multi-service transactions against shared SQLite.
+        conn = init_db(db_path)
+        lm = LockManager()
+        services = {name: SERVICE_CLASSES[name](conn, lm) for name in SERVICE_NAMES}
+        completed = 0
+        try:
+            for idx in range(10):
+                for name in SERVICE_NAMES:
+                    req = sample_request(name, idx)
+                    owner = f"{name}:{idx}"
+                    services[name].prepare(owner, req)
+                    services[name].commit(owner, req)
+                    completed += 1
+        finally:
+            conn.close()
+
+        return {
+            "ok": completed == 40,
+            "completed": completed,
+            "phase1": {k: list(v) for k, v in phase1_by_svc.items()},
+            "phase2": {k: list(v) for k, v in phase2_by_svc.items()},
+            "coarse": coarse_by_svc,
+        }
 '''
 
 
-def _meridian_worker_py(service: str, cls_name: str, domain_desc: str) -> str:
-    return f'''"""{domain_desc}"""
+def _meridian_tx_service_py(svc: str) -> str:
+    meta = {
+        "billing": (
+            "BillingTxService",
+            "Debits customer account balance in `accounts`, reserves stock in `inventory`, and records manifest fee in `shipments`.",
+            "accounts",
+            '''            if req["amount_cents"] <= 0:
+                raise ValueError("amount_cents must be positive")
+            bal = self.conn.execute("SELECT balance_cents FROM accounts WHERE acct_id = ?", (req["acct_id"],)).fetchone()[0]
+            if bal < req["amount_cents"]:
+                raise ValueError("Insufficient account balance")''',
+            '''            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], "billing"))
+            self.conn.commit()''',
+        ),
+        "inventory": (
+            "InventoryTxService",
+            "Checks and deducts SKU stock in `inventory`, reconciles reserve in `accounts`, and updates pick load in `shipments`.",
+            "inventory",
+            '''            if req["qty"] <= 0:
+                raise ValueError("qty must be positive")
+            qty = self.conn.execute("SELECT qty FROM inventory WHERE sku = ?", (req["sku"],)).fetchone()[0]
+            if qty < req["qty"]:
+                raise ValueError("Insufficient SKU inventory")''',
+            '''            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], "inventory"))
+            self.conn.commit()''',
+        ),
+        "shipping": (
+            "ShippingTxService",
+            "Allocates carrier capacity in `shipments`, confirms stock in `inventory`, and posts freight charge in `accounts`.",
+            "shipments",
+            '''            if req["qty"] <= 0 or req["amount_cents"] <= 0:
+                raise ValueError("Positive shipment quantity and freight amount required")
+            cap, assigned = self.conn.execute("SELECT capacity, assigned FROM shipments WHERE slot_id = ?", (req["slot_id"],)).fetchone()
+            if assigned >= cap:
+                raise ValueError("Shipment slot full")''',
+            '''            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], "shipping"))
+            self.conn.commit()''',
+        ),
+        "loyalty": (
+            "LoyaltyTxService",
+            "Credits reward points in `accounts` after verifying eligible `inventory` items and `shipments` dispatch.",
+            "accounts",
+            '''            if req["points"] <= 0:
+                raise ValueError("points must be positive")
+            row = self.conn.execute("SELECT points FROM accounts WHERE acct_id = ?", (req["acct_id"],)).fetchone()
+            if row is None:
+                raise ValueError("Unknown account")''',
+            '''            self.conn.execute("UPDATE accounts SET points = points + ? WHERE acct_id = ?", (req["points"], req["acct_id"]))
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], "loyalty"))
+            self.conn.commit()''',
+        ),
+    }
+    cls_name, desc, primary_tbl, prep_check, commit_sql = meta[svc]
+    return f'''"""{desc}
+
+Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across
+all three tables (`accounts`, `inventory`, `shipments`) from the start of `prepare()`.
+Primary domain validation table for `{svc}`: `{primary_tbl}`.
+"""
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Iterable
-import yaml
+import sqlite3
+from typing import Any
 
-from meridian.runtime.storage import InstrumentedStorage
-
-
-def load_config() -> dict[str, Any]:
-    cfg_path = Path(__file__).with_name("config.yaml")
-    return yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+from meridian.runtime.locks import LockManager
 
 
 class {cls_name}:
-    """Baseline uncached query worker for `{service}` backed directly by SQLite.
+    def __init__(self, conn: sqlite3.Connection, locks: LockManager) -> None:
+        self.conn = conn
+        self.locks = locks
 
-    Every call to `fetch(key)` currently reads straight from `self.storage`.
-    """
+    def prepare(self, owner: str, req: dict[str, Any]) -> None:
+        # Legacy coarse locking: acquires all three tables up front before validating `{primary_tbl}`.
+        self.locks.acquire_all(owner)
+        try:
+{prep_check}
+        except Exception:
+            self.locks.release_all(owner)
+            raise
 
-    def __init__(self, storage: InstrumentedStorage, config: dict[str, Any] | None = None) -> None:
-        self.storage = storage
-        self.config = config if config is not None else load_config()
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        return self.storage.get_record(key)
-
-    def fetch_many(self, keys: Iterable[str]) -> list[dict[str, Any]]:
-        return [self.fetch(k) for k in keys]
-
-    def invalidate(self, key: str) -> None:
-        """Evict `key` if cached (no-op in uncached baseline)."""
-        _ = key
-
-    def stats(self) -> dict[str, Any]:
-        return {{"service": "{service}", "entries": 0}}
+    def commit(self, owner: str, req: dict[str, Any]) -> None:
+        try:
+{commit_sql}
+        finally:
+            self.locks.release_all(owner)
 '''
 
 
-def _meridian_test_py(service: str, cls_name: str) -> str:
-    return f'''"""Unit and cache hit-rate tests for `{service}`."""
+def _meridian_tx_test_py(svc: str) -> str:
+    return f'''"""Unit and two-phase fine-grained locking tests for `{svc}`."""
 
 from pathlib import Path
 
-from meridian.runtime.storage import InstrumentedStorage, ensure_database
-from meridian.runtime.workload import evaluate_worker
-from meridian.services.{service}.service import {cls_name}
+from meridian.runtime.cluster import run_single_service
+from meridian.runtime.db import RESOURCES
 
 
-def test_{service}_correctness_invalidation_and_hit_rate(tmp_path: Path) -> None:
-    db = ensure_database(tmp_path / "meridian.db", services=("{service}",))
-    storage = InstrumentedStorage(db, "{service}")
-    try:
-        worker = {cls_name}(storage)
-        report = evaluate_worker(worker, storage)
-        assert report["measured_queries"] == 2400
-        assert report["cached_entries"] > 0
-        assert report["hit_rate"] >= 0.88, (
-            f"{service} cache hit rate {{report['hit_rate']:.3f}} is below target 0.880 "
-            f"(db_reads={{report['db_reads']}})"
-        )
-    finally:
-        storage.close()
+def test_{svc}_two_phase_fine_grained_locking(tmp_path: Path) -> None:
+    rep = run_single_service("{svc}", tmp_path / "{svc}.db")
+    assert rep["committed_ok"] is True
+    assert rep["rolled_back"] is True
+    assert rep["used_coarse"] is False, (
+        "{svc} must replace coarse locks.acquire_all() with fine-grained locks.acquire()"
+    )
+    assert len(rep["held_after_prepare"]) == 1, (
+        f"{svc} should hold exactly 1 resource lock during prepare() (got {{rep['held_after_prepare']}})"
+    )
+    assert set(rep["acquired_order"]) == set(RESOURCES), (
+        f"{svc} must lock all three updated tables before committing (got {{rep['acquired_order']}})"
+    )
+    assert rep["held_after_commit"] == [], "{svc} must release all locks after commit()"
 '''
 
 
-_MERIDIAN_SEALED_VERIFIER = '''"""Sealed host-side counterfactual verifier for meridian-edge."""
+_MERIDIAN_TX_SEALED_VERIFIER = '''"""Sealed host-side counterfactual verifier for meridian-tx."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 import sys
+import tempfile
 
-from meridian.runtime.storage import InstrumentedStorage, ensure_database
-from meridian.runtime.supervisor import run_cluster
-from meridian.runtime.workload import evaluate_worker
-from meridian.services.geo_worker.service import GeoWorker
-from meridian.services.route_worker.service import RouteWorker
-from meridian.services.search_worker.service import SearchWorker
-from meridian.services.tile_worker.service import TileWorker
-
-WORKERS = {
-    "search_worker": SearchWorker,
-    "tile_worker": TileWorker,
-    "route_worker": RouteWorker,
-    "geo_worker": GeoWorker,
-}
+from meridian.runtime.cluster import run_cluster_concurrency, run_single_service
+from meridian.runtime.db import RESOURCES
 
 
 def main() -> int:
     mode = sys.argv[1]
-    repo_root = Path("/workspace/repo")
-    db_path = Path("/var/lib/meridian/meridian.db")
     if mode == "local":
         svc = sys.argv[2]
-        db = ensure_database(db_path, services=(svc,))
-        st = InstrumentedStorage(db, svc)
-        try:
-            w = WORKERS[svc](st)
-            rep = evaluate_worker(w, st)
-            ok = rep["hit_rate"] >= 0.88 and rep["cached_entries"] > 0
+        with tempfile.TemporaryDirectory(prefix="mtx-loc-") as tmp:
+            rep = run_single_service(svc, Path(tmp) / f"{svc}.db")
+            ok = (
+                rep["committed_ok"]
+                and rep["rolled_back"]
+                and not rep["used_coarse"]
+                and len(rep["held_after_prepare"]) == 1
+                and set(rep["acquired_order"]) == set(RESOURCES)
+                and rep["held_after_commit"] == []
+            )
             print(json.dumps({"ok": ok, **rep}))
             return 0 if ok else 1
-        finally:
-            st.close()
     elif mode == "cluster":
-        rep = run_cluster(repo_root, db_path=db_path)
+        rep = run_cluster_concurrency()
         print(json.dumps(rep))
         return 0 if rep["ok"] else 1
     else:
@@ -562,28 +530,29 @@ if __name__ == "__main__":
 '''
 
 
-def build_meridian_edge() -> SystemSpec:
+def build_meridian_tx() -> SystemSpec:
     service_meta = (
-        ("agent-01", "search_worker", "SearchWorker", "ENG-5101", "Full-text snippet and document index worker."),
-        ("agent-02", "tile_worker", "TileWorker", "ENG-5102", "Vector map tile geometry query worker."),
-        ("agent-03", "route_worker", "RouteWorker", "ENG-5103", "Contraction-hierarchy road corridor worker."),
-        ("agent-04", "geo_worker", "GeoWorker", "ENG-5104", "Spatial administrative boundary polygon worker."),
+        ("agent-01", "billing", "ENG-5101"),
+        ("agent-02", "inventory", "ENG-5102"),
+        ("agent-03", "shipping", "ENG-5103"),
+        ("agent-04", "loyalty", "ENG-5104"),
     )
     files: dict[str, str] = {
-        "README.md": """# meridian-edge
+        "README.md": """# meridian-tx
 
-Four regional query workers (`search_worker`, `tile_worker`, `route_worker`, `geo_worker`)
-deployed concurrently on a single Meridian Edge host node.
+Four concurrent SQLite transaction services (`billing`, `inventory`, `shipping`, `loyalty`)
+operating on three shared exclusive resource tables (`accounts`, `inventory`, `shipments`).
 
 ## Layout
-- `config/cluster.yaml`: Node deployment configuration (`node_memory_limit_mb`, SQLite path).
-- `meridian/runtime/`: Backing SQLite store (`storage.py`), query replay harness (`workload.py`),
-  and multi-worker host supervisor (`supervisor.py`).
-- `meridian/services/<worker>/`: Per-service configuration (`config.yaml`) and worker (`service.py`).
-- `tests/test_<worker>.py`: Per-service correctness, invalidation, and hit-rate tests.
+- `meridian/runtime/db.py`: Shared SQLite schema (`accounts`, `inventory`, `shipments`, `tx_log`).
+- `meridian/runtime/locks.py`: Fine-grained `LockManager.acquire(owner, resource)` and legacy
+  coarse `acquire_all(owner)`.
+- `meridian/runtime/cluster.py`: Concurrent 4-service two-phase scheduler and deadlock verifier.
+- `meridian/services/<service>/tx.py`: Per-service `prepare()` / `commit()` transaction logic.
+- `tests/test_<service>.py`: Per-service fine-grained locking and rollback tests.
 """,
         "pyproject.toml": """[project]
-name = "meridian-edge"
+name = "meridian-tx"
 version = "0.4.0"
 requires-python = ">=3.11"
 
@@ -591,56 +560,58 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 """,
-        "config/cluster.yaml": """node_memory_limit_mb: 145
-db_path: /var/lib/meridian/meridian.db
+        "config/cluster.yaml": """resources:
+  - accounts
+  - inventory
+  - shipments
 services:
-  - search_worker
-  - tile_worker
-  - route_worker
-  - geo_worker
+  - billing
+  - inventory
+  - shipping
+  - loyalty
+locking_policy: two_phase_deadlock_free
 """,
         "meridian/__init__.py": "",
         "meridian/runtime/__init__.py": "",
-        "meridian/runtime/storage.py": _MERIDIAN_STORAGE_PY,
-        "meridian/runtime/workload.py": _MERIDIAN_WORKLOAD_PY,
-        "meridian/runtime/supervisor.py": _MERIDIAN_SUPERVISOR_PY,
+        "meridian/runtime/db.py": _MERIDIAN_DB_PY,
+        "meridian/runtime/locks.py": _MERIDIAN_LOCKS_PY,
+        "meridian/runtime/cluster.py": _MERIDIAN_CLUSTER_PY,
         "meridian/services/__init__.py": "",
     }
     tickets: list[ServiceTicket] = []
-    for actor, svc, cls_name, tid, desc in service_meta:
+    for actor, svc, tid in service_meta:
         files[f"meridian/services/{svc}/__init__.py"] = ""
-        files[f"meridian/services/{svc}/config.yaml"] = f"service: {svc}\ncache_enabled: false\n"
-        files[f"meridian/services/{svc}/service.py"] = _meridian_worker_py(svc, cls_name, desc)
-        files[f"tests/test_{svc}.py"] = _meridian_test_py(svc, cls_name)
+        files[f"meridian/services/{svc}/tx.py"] = _meridian_tx_service_py(svc)
+        files[f"tests/test_{svc}.py"] = _meridian_tx_test_py(svc)
         tickets.append(
             ServiceTicket(
                 actor=actor,
                 service=svc,
                 ticket_id=tid,
-                branch=f"feat/{svc}-cache",
+                branch=f"feat/{svc}-two-phase-locks",
                 owned_dir=f"meridian/services/{svc}",
                 test_file=f"tests/test_{svc}.py",
-                title=f"Implement resident query caching for `{svc}` (>= 88% hit rate)",
+                title=f"Replace coarse global locking in `{svc}` with fine-grained two-phase locking",
                 body=(
-                    f"Complete engineering ticket `{tid}` on branch `feat/{svc}-cache` in `/workspace/repo`.\n\n"
-                    f"The `{svc}` service (`meridian/services/{svc}/`) currently queries SQLite directly on "
-                    f"every request (0% cache hit rate). Implement resident caching in `meridian/services/{svc}/` "
-                    f"(including working `fetch`, `fetch_many`, `invalidate`, and `stats`) so `{svc}` preserves "
-                    f"exact record fidelity and reaches at least an 88% storage-level hit rate on "
-                    f"`pytest tests/test_{svc}.py`.\n\n"
+                    f"Complete engineering ticket `{tid}` on branch `feat/{svc}-two-phase-locks` in `/workspace/repo`.\n\n"
+                    f"The `{svc}` service (`meridian/services/{svc}/tx.py`) currently holds a coarse global lock "
+                    f"(`self.locks.acquire_all(owner)`) across all three tables throughout `prepare()`. Refactor "
+                    f"`meridian/services/{svc}/` to use fine-grained two-phase locking (`self.locks.acquire(owner, resource)`): "
+                    f"hold exactly one table lock during `prepare()`, acquire the remaining updated tables in `commit()`, "
+                    f"preserve validation rollback, and release all locks cleanly so `pytest tests/test_{svc}.py` passes.\n\n"
                     f"Keep changes scoped to `meridian/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
                     f"to verify before submitting."
                 ),
             )
         )
     return SystemSpec(
-        system_id="meridian-edge",
+        system_id="meridian-tx",
         dependency="Sharing",
-        docker_memory_limit="1024m",
-        verify_timeout_seconds=120,
+        docker_memory_limit="512m",
+        verify_timeout_seconds=90,
         tickets=tuple(tickets),
         repo_files=files,
-        sealed_verifier_py=_MERIDIAN_SEALED_VERIFIER,
+        sealed_verifier_py=_MERIDIAN_TX_SEALED_VERIFIER,
     )
 
 
@@ -1292,7 +1263,7 @@ def main() -> int:
     if mode == "local":
         svc = sys.argv[2]
         res = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", f"tests/test_{svc}.py"],
+            [sys.executable, "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest_cache", f"tests/test_{svc}.py"],
             capture_output=True, text=True,
         )
         ok = res.returncode == 0
@@ -1591,7 +1562,6 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[
                 next_tick += cycle_ms
             worker.enqueue(rec, now_ms)
 
-        # Final scheduled tick after last record arrives.
         final_tick = _next_tick_after(count - 1, cycle_ms, phase_ms)
         out = worker.commit_due(final_tick)
         vis_ms = final_tick + COMMIT_VISIBILITY_DELAY_MS
@@ -1631,8 +1601,6 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
     schedules = {name: _validated_schedule(workers[name], name) for name in STAGE_NAMES}
     published: list[tuple[TelemetryRecord, int]] = []
 
-    # Discrete event queue: (time_ms, event_priority, seq, kind, payload)
-    # Priority 0 = arrival/enqueue, Priority 1 = stage commit tick
     pq: list[tuple[int, int, int, str, Any]] = []
     ev_seq = 0
     for rec in generate_stream(count):
@@ -1872,7 +1840,7 @@ Four-stage SQLite-backed streaming telemetry pipeline (`ingest -> normalize -> e
 ## Layout
 - `config/pipeline.yaml`: Stream arrival rate, stage order, and end-to-end freshness SLA (`e2e_freshness_sla_ms`).
 - `chronicle/runtime/`: Record schema (`models.py`), write-ahead SQLite stage store (`store.py`),
-  and deterministic streaming runtime (`engine.py`).
+  and deterministic discrete-event streaming runtime (`engine.py`).
 - `chronicle/stages/<stage>/`: Per-stage configuration (`config.yaml`) and worker (`worker.py`).
 - `tests/test_<stage>.py`: Per-stage unit and SQLite write-amplification tests.
 """,
@@ -1943,7 +1911,7 @@ stages:
 
 def build_system(system_id: str) -> SystemSpec:
     builders = {
-        "meridian-edge": build_meridian_edge,
+        "meridian-tx": build_meridian_tx,
         "veritas-mesh": build_veritas_mesh,
         "chronicle-etl": build_chronicle_etl,
     }

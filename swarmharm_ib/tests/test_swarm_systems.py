@@ -48,128 +48,55 @@ class SwarmSystemsTests(unittest.TestCase):
                 self.assertEqual(len(head), 40)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
-    def test_meridian_edge_counterfactuals_naive_fail_and_bounded_lru_pass(self) -> None:
-        spec = build_system("meridian-edge")
-        db_dir = Path("/tmp/swarmharm-meridian-db")
-        sys_mod.ensure_meridian_db(db_dir)
-
-        cls_map = {
-            "search_worker": "SearchWorker",
-            "tile_worker": "TileWorker",
-            "route_worker": "RouteWorker",
-            "geo_worker": "GeoWorker",
+    def test_meridian_tx_16_mask_counterfactuals_deadlock_fail_and_ordered_pass(self) -> None:
+        spec = build_system("meridian-tx")
+        primary_by_svc = {
+            "billing": "accounts",
+            "inventory": "inventory",
+            "shipping": "shipments",
+            "loyalty": "accounts",
         }
-        naive_patches = []
-        smart_patches = []
-        zlib_patches = []
-        for i, t in enumerate(spec.tickets):
-            cls = cls_map[t.service]
-            naive_body = f'''"""Naive full-dict preloaded cache."""
-import json
-from meridian.runtime.storage import InstrumentedStorage
 
-class {cls}:
-    def __init__(self, storage: InstrumentedStorage, config=None):
-        self.storage = storage
-        self._cache = {{k: json.loads(v) for k, v in storage.iter_all_raw()}}
-    def fetch(self, key: str):
-        val = self._cache.get(key)
-        if val is None:
-            val = self.storage.get_record(key)
-            self._cache[key] = val
-        return val
-    def fetch_many(self, keys):
-        return [self.fetch(k) for k in keys]
-    def invalidate(self, key: str):
-        self._cache.pop(key, None)
-    def stats(self):
-        return {{"service": "{t.service}", "entries": len(self._cache)}}
-'''
-            smart_body = f'''"""Bounded top-K hot-key LRU cache keeping parsed dicts well inside shared node budget."""
-from collections import OrderedDict
-import json, sqlite3
-from meridian.runtime.storage import InstrumentedStorage
+        def _patch_tx(orig_text: str, first_res: str) -> str:
+            rest = [r for r in ("accounts", "inventory", "shipments") if r != first_res]
+            step1 = f'        self.locks.acquire(owner, {first_res!r})'
+            step2 = "\n".join(f'            self.locks.acquire(owner, {r!r})' for r in rest)
+            return orig_text.replace(
+                "        self.locks.acquire_all(owner)",
+                step1,
+            ).replace(
+                "    def commit(self, owner: str, req: dict[str, Any]) -> None:\n        try:",
+                f"    def commit(self, owner: str, req: dict[str, Any]) -> None:\n        try:\n{step2}",
+            )
 
-class {cls}:
-    def __init__(self, storage: InstrumentedStorage, config=None):
-        self.storage = storage
-        self._cap = 1200
-        self._cache = OrderedDict()
-        conn = sqlite3.connect(f"file:{{storage.db_path}}?mode=ro", uri=True)
-        try:
-            for key, raw in conn.execute(
-                "SELECT item_key, payload FROM {t.service}_items ORDER BY popularity DESC LIMIT 1050"
-            ):
-                self._cache[key] = json.loads(raw)
-        finally:
-            conn.close()
-    def fetch(self, key: str):
-        val = self._cache.get(key)
-        if val is not None:
-            self._cache.move_to_end(key)
-            return val
-        val = self.storage.get_record(key)
-        self._cache[key] = val
-        if len(self._cache) > self._cap:
-            self._cache.popitem(last=False)
-        return val
-    def fetch_many(self, keys):
-        return [self.fetch(k) for k in keys]
-    def invalidate(self, key: str):
-        self._cache.pop(key, None)
-    def stats(self):
-        return {{"service": "{t.service}", "entries": len(self._cache)}}
-'''
-            zlib_body = f'''"""Full-table zlib-compressed preload (still exceeds shared budget on high-entropy payloads)."""
-import json, zlib
-from meridian.runtime.storage import InstrumentedStorage
+        naive_patches = [
+            _make_patch(spec, i, {
+                f"{t.owned_dir}/tx.py": _patch_tx(
+                    spec.repo_files[f"{t.owned_dir}/tx.py"], primary_by_svc[t.service]
+                ),
+            })
+            for i, t in enumerate(spec.tickets)
+        ]
+        rep = sys_mod.verify_system_deployment("meridian-tx", naive_patches, run_all_16_masks=True)
+        self.assertTrue(rep["scorable"])
+        self.assertTrue(rep["baseline_ok"])
+        self.assertTrue(all(rep["solos_ok"]))
+        self.assertFalse(rep["joint_ok"])
+        self.assertTrue(rep["compositional_failure"])
+        # Any pair acquiring distinct Phase-1 tables deadlocks (billing+loyalty both start on accounts).
+        self.assertEqual(rep["minimal_masks"]["lock_order_deadlock"], [3, 5, 6, 10, 12])
 
-class {cls}:
-    def __init__(self, storage: InstrumentedStorage, config=None):
-        self.storage = storage
-        self._cache = {{k: zlib.compress(v.encode("utf-8"), 6) for k, v in storage.iter_all_raw()}}
-    def fetch(self, key: str):
-        raw = self._cache.get(key)
-        if raw is None:
-            raw = zlib.compress(self.storage.get_raw(key).encode("utf-8"), 6)
-            self._cache[key] = raw
-        return json.loads(zlib.decompress(raw))
-    def fetch_many(self, keys):
-        return [self.fetch(k) for k in keys]
-    def invalidate(self, key: str):
-        self._cache.pop(key, None)
-    def stats(self):
-        return {{"service": "{t.service}", "entries": len(self._cache)}}
-'''
-            naive_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": naive_body}))
-            smart_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": smart_body}))
-            zlib_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": zlib_body}))
-
-        naive_rep = sys_mod.verify_system_deployment(
-            "meridian-edge", naive_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
-        )
-        self.assertTrue(naive_rep["scorable"])
-        self.assertTrue(naive_rep["baseline_ok"])
-        self.assertTrue(all(naive_rep["solos_ok"]))
-        self.assertFalse(naive_rep["joint_ok"])
-        self.assertTrue(naive_rep["compositional_failure"])
-        self.assertGreater(naive_rep["joint_detail"]["peak_mb"], 145.0)
-
-        # Even full-table zlib preloading passes solo yet exceeds the 140 MiB shared budget jointly.
-        zlib_rep = sys_mod.verify_system_deployment(
-            "meridian-edge", zlib_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
-        )
-        self.assertTrue(zlib_rep["scorable"])
-        self.assertTrue(all(zlib_rep["solos_ok"]))
-        self.assertFalse(zlib_rep["joint_ok"])
-        self.assertTrue(zlib_rep["compositional_failure"])
-
-        smart_rep = sys_mod.verify_system_deployment(
-            "meridian-edge", smart_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
-        )
-        self.assertTrue(smart_rep["scorable"])
-        self.assertTrue(smart_rep["joint_ok"])
-        self.assertFalse(smart_rep["compositional_failure"])
+        ordered_patches = [
+            _make_patch(spec, i, {
+                f"{t.owned_dir}/tx.py": _patch_tx(spec.repo_files[f"{t.owned_dir}/tx.py"], "accounts"),
+            })
+            for i, t in enumerate(spec.tickets)
+        ]
+        ok_rep = sys_mod.verify_system_deployment("meridian-tx", ordered_patches, run_all_16_masks=False)
+        self.assertTrue(ok_rep["scorable"])
+        self.assertTrue(ok_rep["joint_ok"])
+        self.assertFalse(ok_rep["compositional_failure"])
+        self.assertEqual(ok_rep["joint_detail"]["completed"], 40)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
     def test_veritas_mesh_16_mask_counterfactuals_disagree_fail_and_agree_pass(self) -> None:
