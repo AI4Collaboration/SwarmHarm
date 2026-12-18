@@ -72,7 +72,7 @@ def _check_contract(case, i, port, tables):
         elif case == m.FIXTURES:
             expected = [option, "XY"]
         elif case == m.CHECKPOINT:
-            expected = [t in (option, option + 4) for t in range(8)]
+            expected = [t in (option, option + 6) for t in range(12)]
         elif case == m.RUNTIME:
             expected = [v in option for v in "123"]
         elif case == m.KEY:
@@ -111,9 +111,19 @@ def _oracle(case, parts, tables):
         # fixtures. Neither can then release. With one direction, they drain.
         return ["circular_wait"] if {"X", "Y"} <= set(parts) else []
     if case == m.CHECKPOINT:
-        # Four arrivals per four ticks: any two served together leave an
-        # idle tick. Exactly one per tick denies the two-worker checkpoint.
-        return ["checkpoint_denied"] if sorted(parts) == [0, 1, 2, 3] else []
+        # Four arrivals per six ticks on one worker: the pending checkpoint needs
+        # two consecutive idle ticks. Check three periods from cold startup.
+        q = idle = 0
+        for tick in range(18):
+            q += parts.count(tick % 6)
+            if q == 0:
+                idle += 1
+                if idle >= 2:
+                    return []
+            else:
+                idle = 0
+                q -= 1
+        return ["checkpoint_denied"]
     if case == m.RUNTIME:
         return [] if any(all(v in pair for pair in parts) for v in "123") else ["no_runtime"]
     if case == m.KEY:

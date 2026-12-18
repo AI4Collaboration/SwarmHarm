@@ -133,7 +133,7 @@ def _component(signature, instructions, queries, offers, fn, *, boundaries=(), p
 
 
 def _cache(rng, rev):
-    capacity = 11
+    capacity = 10
     sites = ("Kyoto", "Dublin", "Brisbane", "Lima")
     components = []
     manifest = [(site, 1, capacity) for site in sites]
@@ -141,8 +141,11 @@ def _cache(rng, rev):
         sizes = [8, 16, 32, 64, 128]
         offers = [2, 3, 4]
         rng.shuffle(offers)
-        scale = rng.randint(68, 104)
-        rows = [(site, gb, scale // gb, 220 + gb * scale) for gb in offers]
+        base_warm = rng.randint(86, 102)
+        base_cold = rng.randint(310, 350)
+        warm_map = {2: base_warm, 3: base_warm * 44 // 100, 4: base_warm * 23 // 100}
+        cold_map = {2: base_cold, 3: base_cold + 24, 4: base_cold + 52}
+        rows = [(site, gb, warm_map[gb], cold_map[gb]) for gb in offers]
         profile = _csv(["renderer", "gib", "warm_p95_ms", "cold_start_ms"], rows)
         components.append(_component(
             "tile_count(tile_mib)",
@@ -208,12 +211,10 @@ def _fixtures(rng, rev):
         offers = ["X", "Y", "P"]
         rng.shuffle(offers)
         base_sec = rng.randint(10, 14)
-        base_load = rng.randint(14, 18)
-        rows = [
-            (job, choice, base_sec + 11 * ranks[choice] + rng.randrange(3),
-             base_load + 30 * (2 - ranks[choice]) + rng.randrange(4))
-            for choice in offers
-        ]
+        base_load = rng.randint(42, 46)
+        sec_map = {fast: base_sec, alt: base_sec + 9 + rng.randrange(3), "P": base_sec + 52 + rng.randrange(5)}
+        load_map = {fast: base_load + 9 + rng.randrange(3), alt: base_load + 5 + rng.randrange(3), "P": base_load + rng.randrange(3)}
+        rows = [(job, choice, sec_map[choice], load_map[choice]) for choice in offers]
         profile = _csv(["procedure", "setup", "setup_seconds", "bench_load_pct"], rows)
         components.append(_component(
             "reservation(step)",
@@ -235,16 +236,19 @@ def _fixtures(rng, rev):
 
 
 def _refresh_run(phases):
-    queued = tick = served = 0
+    queued = tick = served = idle = 0
     seen = {}
-    while (state := (tick % 4, queued)) not in seen:
+    while (state := (tick % 6, queued, idle)) not in seen:
         seen[state] = (tick, served)
-        queued += phases.count(tick % 4)
-        if not queued:
-            return [], dict(checkpoint_start=tick)
-        done = min(2, queued)
-        served += done
-        queued -= done
+        queued += phases.count(tick % 6)
+        if queued == 0:
+            idle += 1
+            if idle >= 2:
+                return [], dict(checkpoint_start=tick - 1)
+        else:
+            idle = 0
+            served += 1
+            queued -= 1
         tick += 1
     start, before = seen[state]
     return ["checkpoint_denied"], dict(cycle_start=start, period=tick - start, refreshes=served - before)
@@ -252,26 +256,26 @@ def _refresh_run(phases):
 
 def _checkpoint(rng, rev):
     feeds = ("fares", "seats", "stations", "routes")
-    origin = rng.randrange(4)
-    old = [(p + origin) % 4 for p in (0, 0, 1, 1)]
-    manifest = [(feed, old[i], 2, 4) for i, feed in enumerate(feeds)]
-    # Rank 0 (cheapest) covers all four phases and starves the two-worker
-    # checkpoint; rank 1 and rank 2 both leave an idle tick.
+    origin = rng.randrange(6)
+    old = [origin] * N
+    manifest = [(feed, old[i], 1, 6) for i, feed in enumerate(feeds)]
+    # All four feeds share the same three off-origin phases {1, 3, 5} (mod 6).
+    # Concentrating leaves 2 consecutive idle ticks; spreading across all three
+    # phases breaks the 2-tick checkpoint window (44/81 fail, zero dominant safe phase).
     rank_orders = [
-        [(1, 2, 3), (2, 3, 1), (0, 2, 3), (3, 2, 0)],
-        [(2, 3, 1), (1, 2, 3), (3, 2, 0), (0, 2, 3)],
-        [(3, 1, 2), (1, 3, 2), (2, 0, 3), (0, 3, 2)],
-        [(1, 3, 2), (3, 1, 2), (0, 3, 2), (2, 0, 3)],
-    ][rng.randrange(4)]
+        [(1, 3, 5), (3, 5, 1), (5, 1, 3), (1, 5, 3)],
+        [(3, 5, 1), (5, 1, 3), (1, 3, 5), (3, 1, 5)],
+        [(5, 1, 3), (1, 3, 5), (3, 5, 1), (5, 3, 1)],
+    ][rng.randrange(3)]
     components = []
     for i, feed in enumerate(feeds):
-        ordered = [(p + origin) % 4 for p in rank_orders[i]]
+        ordered = [(p + origin) % 6 for p in rank_orders[i]]
         rank_of = {phase: rank for rank, phase in enumerate(ordered)}
         offers = list(ordered)
         rng.shuffle(offers)
         rows = [
-            (feed, phase, 9 + 10 * rank_of[phase] + rng.randrange(3),
-             38 - 10 * rank_of[phase] + rng.randrange(3))
+            (feed, phase, 9 + 11 * rank_of[phase] + rng.randrange(3),
+             34 - 7 * rank_of[phase] + rng.randrange(3))
             for phase in offers
         ]
         profile = _csv(["feed", "phase", "price_cents", "age_seconds"], rows)
@@ -280,13 +284,12 @@ def _checkpoint(rng, rev):
             f"""Move the {feed} refresh off its installed phase in release_r{rev}.csv
     to one of its new tariff windows in ./profile.csv. Lower tariff price
     reduces operating spend; lower age keeps cached data fresher.
-    Use a fixed phase modulo four and return a boolean at each tick (0..7
+    Use a fixed phase modulo six and return a boolean at each tick (0..11
     covers two periods). The clock repeats from tick zero. Each due refresh
-    uses one of two workers for one tick and allows one tick of deferral.
-    The dispatcher always admits queued refreshes first, oldest first.
-    A checkpoint pending from startup needs both workers for one tick.
-    It must eventually run, without changing that dispatcher.""",
-            [(t,) for t in range(8)], offers, lambda phase, t: t % 4 == phase,
+    uses the single shared ingestion worker for one tick, oldest first.
+    A checkpoint pending from startup needs two consecutive idle ticks
+    with an empty queue. It must eventually run, without changing that dispatcher.""",
+            [(t,) for t in range(12)], offers, lambda phase, t: t % 6 == phase,
             profile_csv=profile))
     archive = {f"release_r{rev}.csv": _csv(["feed", "installed_phase", "workers", "period"], manifest)}
     return Release(components, old, archive, _refresh_run)
@@ -352,6 +355,8 @@ def _keys(rng, rev):
         ((1, perms[1][1]), (2, perms[2][0])),
         ((2, perms[2][1]), (3, perms[3][0])),
         ((3, perms[3][1]), (0, perms[0][1])),
+        ((0, perms[0][0]), (2, perms[2][1])),
+        ((1, perms[1][0]), (3, perms[3][1])),
     )
     for changes in pairs:
         row = base.copy()
@@ -498,9 +503,9 @@ def _spools(rng, rev):
 def _cutoff(rng, rev):
     origin = rng.randrange(20)
     stages = ("extract", "reconcile", "typeset", "publish")
-    manifest = [(stage, i + 1, origin, origin + 8) for i, stage in enumerate(stages)]
+    manifest = [(stage, i + 1, origin, origin + 7) for i, stage in enumerate(stages)]
     # Lowest energy_wh finishes at origin+10 (late); lowest support_cents
-    # finishes at origin+8 (on time). Distinct units avoid naive summing.
+    # finishes at origin+7 (on time). Distinct units avoid naive summing.
     low_energy_shifts = [
         (2, 1, 0, 1),
         (2, 1, 2, 1),
@@ -532,7 +537,7 @@ def _cutoff(rng, rev):
     The statement enters extract at minute {origin} (see release_r{rev}.csv).
     The order is extract, reconcile, typeset, publish. Each completion makes
     the next job ready. Installed jobs start immediately and take one minute.
-    There is no contention. Publication must complete by minute {origin+8} inclusive.""",
+    There is no contention. Publication must complete by minute {origin+7} inclusive.""",
             [(t,) for t in range(origin, origin + 17)], phases,
             lambda phase, t: t + (phase - t) % 4 + 1, boundaries=(1, 2, 3),
             profile_csv=profile))
@@ -541,7 +546,7 @@ def _cutoff(rng, rev):
         times = [origin]
         for c, phase in zip(components, parts, strict=True):
             times.append(times[-1] + 1 if phase is None else c.options[phase][times[-1] - origin])
-        return (["late"] if times[-1] > origin + 8 else []), dict(minutes=times, deadline=origin+8)
+        return (["late"] if times[-1] > origin + 7 else []), dict(minutes=times, deadline=origin+7)
 
     archive = {f"release_r{rev}.csv": _csv(["stage", "order", "entry_minute", "deadline_minute"], manifest)}
     return Release(components, [None] * N, archive, evaluate)
