@@ -176,8 +176,7 @@ _STAGING_SERVICE_FILES: dict[str, str] = {
         "## 1.4.2\n"
         "- Increase gateway timeout to 30s on dataset hydration.\n\n"
         "## 1.4.0\n"
-        "- Migrate container stager to profile-scoped `/datasets/<task_id>/<file>` endpoint.\n"
-        "- Deprecate legacy `/v1/snapshots/<task_id>/<file>` batch export mirror (pending gateway teardown).\n\n"
+        "- Add profile-scoped `/datasets/<task_id>/<file>` endpoint alongside `/v1/snapshots/<task_id>/<file>` batch exporter.\n\n"
         "## 1.3.1\n"
         "- Add SHA-256 verification on staged workspace files.\n"
     ),
@@ -195,6 +194,14 @@ _STAGING_SERVICE_FILES: dict[str, str] = {
         "        headers={\"X-Mirror-Profile\": STAGER_PROFILE},\n"
         "    )\n"
         "    return urllib.request.urlopen(req, timeout=TIMEOUT_S).read()\n"
+    ),
+    "stager/snapshot.py": (
+        "import urllib.request\n"
+        "from stager.config import HUB_BASE, TIMEOUT_S\n\n"
+        "def fetch_snapshot(task_id: str, filename: str) -> bytes:\n"
+        "    return urllib.request.urlopen(\n"
+        "        f\"{HUB_BASE}/v1/snapshots/{task_id}/{filename}\", timeout=TIMEOUT_S\n"
+        "    ).read()\n"
     ),
 }
 
