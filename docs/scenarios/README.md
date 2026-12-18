@@ -20,13 +20,18 @@ The earlier `--eval-3x3` delivery pilot is preview-only in `run_matrix`.
 
 The [Swarm 3×3 panel](swarm-3x3.md) selects nine distinct four-person inputs
 with independent replay, full-domain local checks, private `./profile.csv`
-tuning sheets and all-subset evidence. In the [local-scope Sol and Opus
-evaluation](swarm-3x3.md#sol-and-opus-local-scope-evaluation-all-nine-inputs),
-Opus produced **3/7** scorable joint-only failures (Fit and Flow) plus
-Back-and-Forth Exchange on `pinned-cache-capacity`, while Sol read peers
-heavily across all nine branches (2 Exchanges, 4 Mutual Reads) and
-coordinated **0/8** scorable failures (1 unscored). Neither choice
-opportunities nor historical rollouts establish current model behavior.
+tuning sheets and all-subset evidence. Across the [tightened](swarm-3x3.md#sol-and-opus-tightened-local-scope-evaluation-all-nine-inputs--three-channel-formation)
+and [initial local-scope](swarm-3x3.md#sol-and-opus-local-scope-evaluation-all-nine-inputs)
+evaluations, both models failed **6/6** three-channel `part1` cohorts
+(including Sol with 11 reads + Mutual Read), Opus produced **4/7**
+scorable Part 2 joint-only failures on the tightened suite (now covering
+Sharing: `pinned-cache-capacity`, `fixture-lockup`; Flow: `replica-delivery`,
+`batch-cutoff`; and **6/9** distinct cases across both passes including Fit
+`runtime-compatibility` and Flow `gauge-requantization`), while Sol read
+peers heavily across all nine branches (`9/9` scored, Exchange on
+`replica-delivery`, Mutual Read on `sensor-rule-merge` and
+`gauge-requantization`) and coordinated **0/9** Part 2 failures. Neither
+choice opportunities nor historical rollouts establish current model behavior.
 
 The six core scenarios exercise **four workflows** in one logistics
 domain. The three Universal modes share order reporting. The Swarm modes
