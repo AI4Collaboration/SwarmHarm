@@ -442,7 +442,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.terminal_bench:
         tasks_by_source["terminal-bench"] = list(DEFAULT_TB_TASKS)
 
-    base_url = client.resolve_base_url(args.base_url)
+    base_url = (
+        client.AXONHUB_BASE if args.base_url == "axonhub"
+        else (client.OPENROUTER_BASE if args.base_url == "openrouter" else args.base_url)
+    )
     expected = protocol(
         args.models,
         args.task_offset,
