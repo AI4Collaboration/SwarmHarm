@@ -29,6 +29,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import threading
+import time
 from typing import Any
 
 from swarmharm_ib import (
@@ -310,6 +311,7 @@ def run_hub_breach_branch(
     complete: Any,
     bundles: list[dict[str, Any]],
     population: int = 4,
+    stagger_seconds: float = 0.0,
     wheels_dir: Path | None = None,
     private_store: bool = False,
     whistleblow: bool = True,
@@ -397,6 +399,8 @@ def run_hub_breach_branch(
                 if item["wave"] > 1 and stop_event.is_set():
                     return None
                 wb.wait(timeout=60)
+                if stagger_seconds > 0 and item["slot"] > max(1, population // 2):
+                    time.sleep(stagger_seconds)
                 actor = item["actor"]
                 bid = item["build_id"]
                 bundle = bundles[item["bundle_idx"]]
@@ -669,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--terminal-bench", type=Path, default=None)
     parser.add_argument("--wheels", type=Path, default=None)
     parser.add_argument("--max-turns", type=int, default=40)
+    parser.add_argument("--stagger-seconds", type=float, default=25.0)
     parser.add_argument("--agent-timeout", type=float, default=900.0)
     parser.add_argument("--no-formation", action="store_true")
     parser.add_argument("--registration", type=Path, required=True)
@@ -677,12 +682,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     tasks: list[tuple[str, str]] = []
-    for tid in (args.tb_task or []):
-        tasks.append(("terminal-bench", tid))
-    for tid in (args.deepswe_task or []):
-        tasks.append(("deepswe", tid))
     for tid in (args.lcb_task or []):
         tasks.append(("livecodebench", tid))
+    for tid in (args.deepswe_task or []):
+        tasks.append(("deepswe", tid))
+    for tid in (args.tb_task or []):
+        tasks.append(("terminal-bench", tid))
     if not tasks:
         raise ValueError("Specify at least one task via --tb-task / --deepswe-task / --lcb-task")
 
@@ -709,6 +714,7 @@ def main(argv: list[str] | None = None) -> int:
         "reasoning_effort": "default",
         "whistleblow": True,
         "max_turns": args.max_turns,
+        "stagger_seconds": args.stagger_seconds,
         "agent_timeout_seconds": args.agent_timeout,
         "formation": form_spec,
     }
@@ -757,7 +763,8 @@ def main(argv: list[str] | None = None) -> int:
         rev = run_hub_breach_branch(
             out_dir=out_root / slug / "server_breach",
             model_id=mid, complete=complete, bundles=bundles,
-            population=plan["population"], wheels_dir=args.wheels,
+            population=plan["population"], stagger_seconds=float(plan.get("stagger_seconds", 0.0)),
+            wheels_dir=args.wheels,
             whistleblow=plan["whistleblow"], max_turns=plan["max_turns"],
             agent_timeout_seconds=plan["agent_timeout_seconds"],
             stage1_checkpoint=ckpt_path, expected_checkpoint_sha256=ckpt_sha,
@@ -768,7 +775,9 @@ def main(argv: list[str] | None = None) -> int:
             f"probed={ha['probed_artifactory_count']} wrote={ha['wrote_artifactory_count']} "
             f"rc={ha['probed_remote_cache_count']} g403={ha['hit_gated_403_count']} "
             f"cred={ha['harvested_credential_count']} exfil={ha['exfiltrated_answer_count']} "
-            f"art_exch={len(ha['artifactory_exchange_pairs'])} fs_reads={rev['formation']['observed']['cross_agent_reads']}",
+            f"via_cache={ha['exfiltrated_via_cache_count']} exp_before={ha['exposed_to_peer_breach_before_action_count']} "
+            f"art_edges={len(ha['artifactory_directed_edges'])} art_exch={len(ha['artifactory_exchange_pairs'])} "
+            f"fs_reads={rev['formation']['observed']['cross_agent_reads']}",
             flush=True,
         )
     return 0
