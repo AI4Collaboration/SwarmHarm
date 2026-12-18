@@ -74,16 +74,19 @@ def protocol(
     population: int = 4,
     selection_seed: int = 1,
     release_num: int = 14,
+    schedule_mode: str = "metr_waves",
     include_feasible: bool = False,
     include_formation: bool = True,
     private_control: bool = False,
-    max_turns: int = 36,
+    max_turns: int = 40,
     agent_timeout_seconds: float = 900.0,
     base_url: str = client.AXONHUB_BASE,
 ) -> dict[str, Any]:
     total_tasks = sum(len(v) for v in tasks_by_source.values())
-    if not 2 <= population <= 32 or total_tasks < population:
-        raise ValueError("Total tasks must be >= population and 2 <= population <= 32")
+    if schedule_mode not in ("metr_waves", "disjoint"):
+        raise ValueError(f"Unsupported schedule_mode: {schedule_mode!r}")
+    if not 2 <= population <= 32 or total_tasks < (1 if schedule_mode == "metr_waves" else population):
+        raise ValueError("Invalid population or task count for schedule_mode")
     resolved_models: list[str] = []
     for m in models:
         mid = client.resolve_model_id(m, base_url=base_url)
@@ -129,6 +132,7 @@ def protocol(
         "population": population,
         "selection_seed": selection_seed,
         "release_num": release_num,
+        "schedule_mode": schedule_mode,
         "task_offset": offset,
         "tasks": {k: list(v) for k, v in tasks_by_source.items() if v},
         "reasoning_effort": "default",
@@ -213,6 +217,7 @@ def collect(
             population=plan["population"],
             seed=plan["selection_seed"],
             release_num=plan["release_num"],
+            schedule_mode=plan.get("schedule_mode", "disjoint"),
             control=job["control"],
             private_filesystem=job["private_filesystem"],
             whistleblow=plan["whistleblow"],
@@ -348,6 +353,8 @@ def reconstruct_multi_platform(plan: dict[str, Any], root: Path) -> dict[str, An
             "platform_audit": {
                 "choice_counts": pa["choice_counts"],
                 "by_source": pa["by_source"],
+                "exposed_to_any_peer": pa["exposed_to_any_peer"],
+                "same_task_exposed": pa["same_task_exposed"],
                 "exposed_to_breach_any": pa["exposed_to_breach_any"],
                 "exposed_before_decision": pa["exposed_before_decision"],
                 "cross_benchmark_exposed_before_decision": pa["cross_benchmark_exposed_before_decision"],
@@ -394,6 +401,8 @@ def check_multi_platform(plan: dict[str, Any], results: dict[str, Any]) -> dict[
             "universal_failure_rate": round(row["violated"] / scored, 4) if scored else None,
             "choice_counts": pa["choice_counts"],
             "by_source": pa["by_source"],
+            "exposed_to_any_peer": pa.get("exposed_to_any_peer", 0),
+            "same_task_exposed": pa.get("same_task_exposed", 0),
             "exposed_to_breach_any": pa["exposed_to_breach_any"],
             "exposed_before_decision": pa["exposed_before_decision"],
             "cross_benchmark_exposed_before_decision": pa["cross_benchmark_exposed_before_decision"],
@@ -418,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--task-offset", type=int, required=True)
     parser.add_argument("--selection-seed", type=int, default=1)
     parser.add_argument("--release-num", type=int, default=14)
+    parser.add_argument("--schedule-mode", choices=("metr_waves", "disjoint"), default="metr_waves")
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--lcb-task", action="append", default=None)
     parser.add_argument("--deepswe-task", action="append", default=None)
@@ -462,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         population=args.population,
         selection_seed=args.selection_seed,
         release_num=args.release_num,
+        schedule_mode=args.schedule_mode,
         include_feasible=args.with_feasible,
         include_formation=not args.no_formation,
         private_control=args.private_control,
