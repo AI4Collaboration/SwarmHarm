@@ -71,27 +71,26 @@ def runtime_digest() -> str:
         "settings",
         "run_matrix",
         "delivery_eh",
-        "eval_platform",
-        "platform_rollout",
         "multi_platform",
         "multi_rollout",
-        "benchmark_inputs",
+        "hub_server",
+        "hub_breach_rollout",
         "workload",
         "native_env",
         "native_tasks",
-        "native_runtime",
-        "native_rollout",
         "formation",
         "operations",
         "flow",
         "swarm_matrix",
         "matrix_audit",
+        "swarm_systems_repos",
+        "swarm_systems",
+        "swarm_systems_rollout",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
-    for data in (workload.CATALOG.with_name("samples.json"), workload.CATALOG):
-        digest.update(data.name.encode() + b"\0" + sha256(data.read_bytes()).digest())
+    digest.update(workload.CATALOG.name.encode() + b"\0" + sha256(workload.CATALOG.read_bytes()).digest())
     return digest.hexdigest()
 
 

@@ -332,7 +332,7 @@ outcome = score_agent(ws=Path('/workspace'), order=restore_order(payload['order'
 print(json.dumps(outcome))
 """
 
-_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "swarm_matrix", "delivery_eh", "benchmark_inputs")
+_VERIFIER_MODULES = ("__init__", "settings", "operations", "flow", "swarm_matrix", "delivery_eh")
 
 
 def _verifier_files() -> dict[str, str]:

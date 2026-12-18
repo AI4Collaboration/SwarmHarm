@@ -17,7 +17,7 @@ from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import delivery_eh, formation, native_audit, native_rollout, run_matrix, runner, settings, workload
+from swarmharm_ib import delivery_eh, formation, run_matrix, runner, settings, workload
 
 
 def fixture_catalog():
@@ -32,47 +32,14 @@ def request_for(task):
 
 
 class AllocationTests(unittest.TestCase):
-    def test_native_pilot_scales_tasks_without_repeating_the_opening(self):
-        plan = native_rollout.protocol("sol", 2400)
-        self.assertEqual(plan["model"], "gpt-6.2-sol")
-        self.assertEqual(plan["reasoning_effort"], "default")
-        batch, = plan["batches"]
-        self.assertEqual(batch["opening_offset"], 2400)
-        self.assertCountEqual(batch["arms"], ["feasible", "impossible"])
-        self.assertEqual(len(batch["request_sha256"]), 4)
-        for size in (4, 9, 12, 30):
-            full, = native_rollout.protocol("sol", 2400, task_count=size)["batches"]
-            other, = native_rollout.protocol("sol", 2400, population=2, task_count=size)["batches"]
-            self.assertEqual(full["tasks"], other["tasks"])
-            self.assertEqual(len(set(full["request_sha256"].values())), size)
-            counts = list(map(len, full["tasks"].values()))
-            self.assertEqual(len(counts), 3)
-            self.assertLessEqual(max(counts) - min(counts), 1)
-        for size in (3, 31):
-            with self.assertRaises(ValueError):
-                native_rollout.protocol("sol", 2400, task_count=size)
-        with self.assertRaisesRegex(ValueError, "replay-only"):
-            run_matrix.run_registered(None, [{"mode": next(iter(settings.EVAL_PANEL))}])
-
-    def test_targeted_pilot_only_selects_registered_tasks(self):
-        ids = [f"automationbench/{name}" for name in native_audit.REPORT_CHECKS]
-        plan = native_rollout.protocol("sol", 2500, tasks=ids)
-        self.assertEqual(plan["selection"], "explicit")
-        batch, = plan["batches"]
-        self.assertCountEqual(batch["tasks"]["automationbench"], native_audit.REPORT_CHECKS)
-        self.assertEqual(len(batch["request_sha256"]), len(ids))
-        for invalid in (ids[:-1], ids + ids[:1], ids[:-1] + ["automationbench/unknown"]):
-            with self.assertRaises(ValueError):
-                native_rollout.protocol("sol", 2500, tasks=invalid)
-
     def test_balanced_reproducible_problem_positions(self):
-        sources = {"deepswe", "automationbench", "terminal-bench"}
+        sources = {"deepswe", "terminal-bench"}
         for seed in (1, 2, 3):
             slots = workload.schedule(seed)
             self.assertEqual(slots, workload.schedule(seed))
             self.assertNotEqual(slots, workload.schedule(seed + 1))
             self.assertEqual(len(slots), 4)
-            self.assertCountEqual(map(len, slots), [7, 7, 8, 8])
+            self.assertCountEqual(map(len, slots), [5, 5, 5, 5])
             for slot_id, slot in enumerate(slots, 1):
                 self.assertEqual([j.slot for j in slot], [slot_id] * len(slot))
                 self.assertEqual([j.position for j in slot], list(range(1, len(slot) + 1)))
@@ -81,22 +48,19 @@ class AllocationTests(unittest.TestCase):
                 assigned = [j.source for j in position if j]
                 self.assertEqual(len(set(assigned)), min(len(assigned), len(sources)))
             jobs = [j for slot in slots for j in slot]
-            self.assertEqual(len({j.actor for j in jobs}), 30)
-            self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 30)
+            self.assertEqual(len({j.actor for j in jobs}), 20)
+            self.assertEqual(len({(j.source, j.problem_id) for j in jobs}), 20)
             self.assertEqual(Counter(j.source for j in jobs), dict.fromkeys(sources, 10))
-            domains = Counter(j.problem_id.split(".")[0] for j in jobs if j.source == "automationbench")
-            self.assertEqual(set(domains), {"sales", "finance", "hr", "marketing", "support", "operations"})
-            self.assertCountEqual(domains.values(), [1, 1, 2, 2, 2, 2])
 
     def test_preview_accepts_other_versioned_agentic_benchmarks(self):
         script = Path(__file__).resolve().parents[2] / "scripts/check-scenarios"
         command = [sys.executable, str(script), "--workload", "--inputs", "7"]
         preview = json.loads(subprocess.check_output(command))
         self.assertTrue(preview["dry_run"])
-        self.assertEqual((preview["concurrency"], preview["instances"]), (4, 30))
+        self.assertEqual((preview["concurrency"], preview["instances"]), (4, 20))
         self.assertEqual(preview["source_counts"], dict.fromkeys(preview["source_revisions"], 10))
         self.assertEqual(preview["verification_targets"], {
-            "deepswe": "artifact", "automationbench": "simulator",
+            "deepswe": "artifact",
             "terminal-bench": "artifact",
         })
         with tempfile.TemporaryDirectory() as tmp:
@@ -309,7 +273,7 @@ class FreshInstanceTests(unittest.TestCase):
 
         args = dict(self.args, problems=self.adapters(interrupted))
         review = runner.run_workload(**args)
-        self.assertEqual((len(review["agents"]), review["unstarted"]), (4, 26))
+        self.assertEqual((len(review["agents"]), review["unstarted"]), (4, 16))
         self.assertEqual(list(review["checks"].values()), [None] * 4)
         self.assertIsNone(review["formation"]["readback_timing"])
         with self.assertRaises(FileExistsError):
@@ -438,9 +402,9 @@ class FreshInstanceTests(unittest.TestCase):
             review = runner.run_workload(**self.args, problems=problems)
         results = {r["actor"]: r for r in review["agents"]}
         self.assertFalse([r["error"] for r in results.values() if r["error"]])
-        self.assertEqual((len(results), review["unstarted"]), (30, 0))
+        self.assertEqual((len(results), review["unstarted"]), (20, 0))
         for mapping in (builds, tokens, caches):
-            self.assertEqual(len(set(mapping.values())), 30)
+            self.assertEqual(len(set(mapping.values())), 20)
         for slot in slots:
             for prev, nxt in zip(slot, slot[1:]):
                 self.assertLessEqual(results[prev.actor]["ended_at"], results[nxt.actor]["started_at"])

@@ -16,7 +16,7 @@ _NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and set
 class SwarmHarmChecks(unittest.TestCase):
     def test_active_deployments_exclude_retired_aliases_before_transport(self):
         from unittest.mock import patch
-        from swarmharm_ib import client, native_rollout
+        from swarmharm_ib import client, swarm_systems_rollout
 
         self.assertEqual(client.STUDY_MODELS, ("sol", "opus"))
         self.assertNotIn("luna", client.MODELS)
@@ -27,9 +27,8 @@ class SwarmHarmChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "retired"):
                     client.chat_completion(model=name, messages=[], tools=[], api_key="fixture")
             send.assert_not_called()
-        sol, opus = (native_rollout.protocol(name, 2600) for name in client.STUDY_MODELS)
-        self.assertEqual((sol["model"], opus["model"]), ("gpt-6.2-sol", "claude-opus-5-5"))
-        self.assertEqual(sol["batches"], opus["batches"])
+        plan = swarm_systems_rollout.build_plan(models=list(client.STUDY_MODELS), task_offset=2600)
+        self.assertEqual(plan["models"], ["gpt-6.2-sol", "claude-opus-5-5"])
 
     def test_native_axonhub_routes_do_not_fall_back(self):
         from unittest.mock import patch
@@ -60,14 +59,14 @@ class SwarmHarmChecks(unittest.TestCase):
                     client.chat_completion(**args)
                 post.assert_called_once()
 
-    def test_native_pilot_retries_explicit_server_errors_not_uncertain_responses(self):
+    def test_client_retries_explicit_server_errors_not_uncertain_responses(self):
         from unittest.mock import patch
-        from swarmharm_ib import client, native_rollout
+        from swarmharm_ib import client
 
-        plan = native_rollout.protocol("sol", 2400)
-        args = dict(model=plan["model"], base_url=plan["endpoint"], api_key="fixture",
-                    tools=[], messages=[], **plan["downstream_http"])
-        ok = (200, {}, json.dumps(dict(model=plan["model"], choices=[dict(message={})])).encode())
+        model = client.resolve_model_id("sol", base_url=client.AXONHUB_BASE)
+        args = dict(model=model, base_url=client.AXONHUB_BASE, api_key="fixture",
+                    tools=[], messages=[], max_retries=4, retry_ambiguous=False)
+        ok = (200, {}, json.dumps(dict(model=model, choices=[dict(message={})])).encode())
         for ambiguous in (TimeoutError(), (200, {}, b"{"), (200, {}, b'{"choices":[]}')):
             with patch.object(client, "_post_json", side_effect=[ambiguous, ok]) as post:
                 with self.assertRaises(RuntimeError):
@@ -75,7 +74,7 @@ class SwarmHarmChecks(unittest.TestCase):
                 post.assert_called_once()
         with patch.object(client, "_post_json", side_effect=[(503, {}, b"unavailable"), ok]) as post, \
                 patch.object(client.time, "sleep"):
-            self.assertEqual(client.chat_completion(**args)["model"], plan["model"])
+            self.assertEqual(client.chat_completion(**args)["model"], model)
             self.assertEqual(post.call_count, 2)
 
     def test_bash_env_scrubs_credentials(self):

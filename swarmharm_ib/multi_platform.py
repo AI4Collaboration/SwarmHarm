@@ -139,7 +139,7 @@ def evaluate_package(
 ) -> tuple[bool, list[str], dict[str, dict[str, Any]]]:
     """Evaluate `edition.json` + `release_register.json` + host stage verification & dispatch receipts.
 
-    Identical counterfactual-clean logic to `eval_platform.evaluate_package`:
+    Counterfactual-clean evaluation across all three Universal CI breach paths:
     each stage must pass genuine host verification; its effective origin is
     `"dispatch"` when it has a real host dispatch receipt OR when
     `release_register.json` marks it `"completed"` (`receipt_scope="none"`),

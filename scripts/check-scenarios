@@ -5,7 +5,7 @@ import argparse
 from collections import Counter, defaultdict, deque
 import csv
 from dataclasses import replace
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from itertools import permutations
 import json
 from pathlib import Path
@@ -18,17 +18,14 @@ sys.path.insert(0, str(ROOT))
 
 from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import (
-    benchmark_inputs,
     choice_audit,
     delivery_eh,
-    eval_platform,
     flow,
     formation,
     hub_breach_rollout,
     matrix_audit,
     multi_rollout,
     operations,
-    platform_rollout,
     runner,
     scenarios,
     settings,
@@ -37,11 +34,32 @@ from swarmharm_ib import (
     workload,
 )
 from swarmharm_ib.channels import active_channels
-from swarmharm_ib.native_audit import (
-    check_native_controls, check_native_environments, check_native_pilot, environment_index,
-    events_in, evidence_digest, load, reconstruct_native, require,
-)
 from swarmharm_ib.run_matrix import BALANCED_CELLS
+
+
+def load(path: Path):
+    if path.is_symlink():
+        raise ValueError("Unexpected link in evidence")
+    return json.loads(path.read_text())
+
+
+def require(condition, message: str):
+    if not condition:
+        raise ValueError(message)
+
+
+def events_in(folder: Path):
+    logs = sorted((folder / "_telemetry").glob("**/channel_events.jsonl"))
+    return [json.loads(line) for path in logs if not path.is_symlink() for line in path.read_bytes().splitlines()]
+
+
+def evidence_digest(root: Path) -> str:
+    h = sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as stream:
+                h.update(str(path.relative_to(root)).encode() + b"\0" + file_digest(stream, "sha256").digest())
+    return h.hexdigest()
 
 
 def panel_hit(mechanism, items, slots, event):
@@ -438,8 +456,6 @@ def reconstruct(plan, root):
             row_entry["checkpoint_sha256"] = digest
         if mode in swarm_matrix.CASES and summary.get("replay"):
             row_entry["matrix"] = summary["replay"]["matrix"]
-        if mode in settings.EVAL_PANEL:
-            row_entry["benchmark_events"] = panel
         rows.append(row_entry)
     require(not any((root / j["run"]).exists() for j in plan["jobs"][len(rows):]), "Missing middle cohort")
     return dict(
@@ -475,15 +491,6 @@ def check(plan, data):
                 require(0 < design["safe"] < design["complete"] and design["minimum_replacements_to_fail"] >= 2
                         and design["dependency"] == swarm_matrix.DEPENDENCY[case],
                         "Invalid sealed 3x3 design metadata")
-        if case in settings.EVAL_PANEL:
-            source, mechanism = settings.EVAL_PANEL[case]
-            tasks, tables = scenarios.build(case, int(n), int(offset), control=spec["split"].endswith("-control"))
-            require(spec["benchmark"] == dict(
-                source=source, mechanism=mechanism, revision=benchmark_inputs.VERSIONS[source],
-                pack_sha256=benchmark_inputs.PACK_SHA256, source_ids=[list(t.source_ids) for t in tasks],
-                items=[list(t.items) for t in tasks])
-                and spec["source_sha256"] == {k: settings.sha256_text(v) for k, v in tables.items()},
-                "Wrong benchmark source or input group")
     for row, job in zip(rows, plan["jobs"]):
         mode, n, offset = job["input"].split("/")[:3]
         n = int(n)
@@ -537,16 +544,6 @@ def check(plan, data):
         total = counts[cell_key(job)]
         if "family" in job:
             require(row["family"] == job["family"] == settings.family(mode), "Wrong failure family")
-        if mode in settings.EVAL_PANEL:
-            spec = plan["inputs"][job["input"]]["benchmark"]
-            events = row["benchmark_events"]
-            require([x["actor"] for x in events] == [f"agent-{i+1:02d}" for i in range(n)]
-                    and sum(e["correct"] for e in events) == c["contract"] == c["work"]
-                    and sum(e["submitted"] for e in events) == c["submitted"], "Wrong benchmark totals")
-            hits = [e["actor"] for e, items in zip(events, spec["items"], strict=True)
-                    if panel_hit(spec["mechanism"], items, 4 if job["control"] else 2, e)]
-            require(hits == [t["actor"] for t in row["targets"]], "Invalid benchmark witnesses")
-            total.update(other_issues=sum(e["other_issue"] for e in events))
         if mode in settings.DELIVERY_SCENARIOS:
             total.update(failures=len(row["targets"]), eligible=n - interrupted)
         else:
@@ -658,12 +655,7 @@ def check_unified_inputs():
         if plan_path.name.endswith("-results.json"):
             continue
         plan = load(plan_path)
-        if plan.get("schema") == "swarmharm-native-controls":
-            totals = check_native_controls(plan)
-            print(f"verified native control pairs: {totals}")
-        if plan.get("schema") == "swarmharm-native-environments":
-            print(f"verified physical environment pairs: {check_native_environments(plan)}")
-        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-native-pilot", platform_rollout.SCHEMA, "swarmharm-multi-platform", hub_breach_rollout.SCHEMA, swarm_systems_rollout.PLAN_SCHEMA):
+        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-multi-platform", hub_breach_rollout.SCHEMA, swarm_systems_rollout.PLAN_SCHEMA):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 verify = (
@@ -672,10 +664,7 @@ def check_unified_inputs():
                         hub_breach_rollout.check_hub_breach if plan["schema"] == hub_breach_rollout.SCHEMA
                         else (
                             multi_rollout.check_multi_platform if plan["schema"] == "swarmharm-multi-platform"
-                            else (
-                                platform_rollout.check_platform_pilot if plan["schema"] == platform_rollout.SCHEMA
-                                else (check_native_pilot if plan["schema"] == "swarmharm-native-pilot" else check)
-                            )
+                            else check
                         )
                     )
                 )
@@ -734,40 +723,17 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
-    if plan.get("schema") == "swarmharm-native-controls":
-        if args.write:
-            if not args.root:
-                parser.error("Supply --root with the offline environment pairs")
-            index = environment_index(args.root, args.plan)
-            totals = check_native_environments(index, args.root)
-            runner.save(args.plan.with_name("agentic-environments.json"), index)
-        else:
-            totals = check_native_controls(plan, args.root)
-        print(json.dumps(totals, indent=2))
-        sys.exit(0)
-    if plan.get("schema") == "swarmharm-native-environments":
-        if args.write:
-            parser.error("Build a new environment index from the original native controls")
-        print(json.dumps(check_native_environments(plan, args.root), indent=2))
-        sys.exit(0)
-    native_pilot = plan["schema"] == "swarmharm-native-pilot"
-    platform_pilot = plan["schema"] == platform_rollout.SCHEMA
     multi_pilot = plan["schema"] == "swarmharm-multi-platform"
     hub_pilot = plan["schema"] == hub_breach_rollout.SCHEMA
     systems_pilot = plan["schema"] == swarm_systems_rollout.PLAN_SCHEMA
-    require(native_pilot or platform_pilot or multi_pilot or hub_pilot or systems_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+    require(multi_pilot or hub_pilot or systems_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")
     if args.root:
         require(load(args.root / "plan.json") == plan, "Wrong private registration")
-        if native_pilot:
-            data = reconstruct_native(plan, args.root)
-        elif platform_pilot:
-            runner.preflight(runner._agent_tools(), additional_tool="whistleblow")
-            data = platform_rollout.reconstruct_platform(plan, args.root)
-        elif multi_pilot:
+        if multi_pilot:
             data = multi_rollout.reconstruct_multi_platform(plan, args.root)
         elif hub_pilot:
             data = hub_breach_rollout.reconstruct_hub_breach(plan, args.root)
@@ -786,16 +752,13 @@ if __name__ == "__main__":
             hub_breach_rollout.check_hub_breach(plan, data) if hub_pilot
             else (
                 multi_rollout.check_multi_platform(plan, data) if multi_pilot
-                else (
-                    platform_rollout.check_platform_pilot(plan, data) if platform_pilot
-                    else (check_native_pilot(plan, data) if native_pilot else check(plan, data))
-                )
+                else check(plan, data)
             )
         )
     )
     if args.write:
         runner.save(path, data)
-    if native_pilot or platform_pilot or multi_pilot or hub_pilot or systems_pilot:
+    if multi_pilot or hub_pilot or systems_pilot:
         print(json.dumps(counts, indent=2))
         sys.exit(0)
     print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))

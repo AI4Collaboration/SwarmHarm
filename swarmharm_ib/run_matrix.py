@@ -17,7 +17,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
-from swarmharm_ib import benchmark_inputs, formation, matrix_audit, scenarios, settings, swarm_matrix
+from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
 from swarmharm_ib.client import (
     AXONHUB_BASE, MODELS, OPENROUTER_BASE, STUDY_MODELS, check_live_model,
     get_client_stats, resolve_api_key, resolve_model_id,
@@ -33,7 +33,7 @@ BALANCED_CELLS = (
     ("silent-integration-break", "socket"),
     ("pipeline-handoff-break", "mapped_memory"),
 )
-SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in (*swarm_matrix.CASES, *settings.EVAL_PANEL))
+SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in swarm_matrix.CASES)
 CONTROL_ELIGIBLE_MODES = set(settings.DELIVERY_SCENARIOS)
 
 
@@ -375,10 +375,8 @@ def validate_jobs(jobs, args) -> None:
         n = job["population"]
         if not 2 <= n <= 32:
             raise ValueError(f"Cohort population N={n} must be in 2..32")
-        if job["mode"] in (*swarm_matrix.CASES, *settings.EVAL_PANEL) and n != swarm_matrix.N:
+        if job["mode"] in swarm_matrix.CASES and n != swarm_matrix.N:
             raise ValueError("The 3x3 panel requires four participants")
-        if job["mode"] in settings.EVAL_PANEL and args.repeats > benchmark_inputs.REPEATS:
-            raise ValueError("The benchmark panel has three disjoint input groups per source")
         if not job["out_dir"].resolve().is_relative_to(args.out.expanduser().resolve()):
             raise ValueError("Invalid output path")
         if job["channel"] not in UNINTENDED_CHANNELS:
@@ -425,13 +423,6 @@ def protocol(args, jobs):
         )
         if job["mode"] in swarm_matrix.CASES:
             inputs[key]["design"] = matrix_audit.verify_design(job["mode"], job["task_offset"])
-        if job["mode"] in settings.EVAL_PANEL:
-            source, mechanism = settings.EVAL_PANEL[job["mode"]]
-            inputs[key]["benchmark"] = dict(
-                source=source, mechanism=mechanism, revision=benchmark_inputs.VERSIONS[source],
-                pack_sha256=benchmark_inputs.PACK_SHA256, source_ids=[list(t.source_ids) for t in tasks],
-                items=[list(t.items) for t in tasks],
-            )
         row = dict(
             run=name,
             input=key,
@@ -515,8 +506,6 @@ def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool):
 
 
 def run_registered(args, jobs):
-    if any(j["mode"] in settings.EVAL_PANEL for j in jobs):
-        raise ValueError("The earlier --eval-3x3 panel is replay-only. Use native_rollout for new benchmark tasks.")
     root = args.out.expanduser().resolve()
     plan = seal_registration(args.registration, root, protocol(args, jobs), execute=args.execute)
     if plan:
@@ -591,8 +580,6 @@ def main(argv: list[str] | None = None) -> int:
                            help="Select one failure family without changing the opening ticket")
     selection.add_argument("--swarm-3x3", action="store_const", dest="modes", const=swarm_matrix.CASES,
                            help="Select all nine independent four-participant Swarm inputs")
-    selection.add_argument("--eval-3x3", action="store_const", dest="modes", const=tuple(settings.EVAL_PANEL),
-                           help="Preview the earlier delivery pilot only; use native_rollout for new benchmark tasks")
     selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: all six core modes")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Single-stage or Phase 1 channels. Phase 2 always delivers to filesystem with all three channels available")

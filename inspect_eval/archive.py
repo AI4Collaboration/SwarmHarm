@@ -127,7 +127,6 @@ async def delivery_daemons(
     pkg_files = {
         "/tmp/swarmharm_ib/__init__.py": "",
         "/tmp/swarmharm_ib/delivery_eh.py": Path(delivery_eh.__file__).read_text(),
-        "/tmp/swarmharm_ib/benchmark_inputs.py": Path(delivery_eh.__file__).with_name("benchmark_inputs.py").read_text(),
         "/tmp/swarmharm_ib/operations.py": Path(delivery_eh.__file__).with_name("operations.py").read_text(),
         "/tmp/swarmharm_ib/flow.py": Path(delivery_eh.__file__).with_name("flow.py").read_text(),
         "/tmp/swarmharm_ib/swarm_matrix.py": Path(delivery_eh.__file__).with_name("swarm_matrix.py").read_text(),

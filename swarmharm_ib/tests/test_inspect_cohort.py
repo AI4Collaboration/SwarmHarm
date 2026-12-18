@@ -113,7 +113,7 @@ class CohortTests(unittest.IsolatedAsyncioTestCase):
                 if path in ("/tmp/done", "/tmp/queue_done"):
                     self.done.set()
 
-        mode = "humaneval-spec-gaming"
+        mode = "spec-gaming"
         tasks, archive = scenarios.build(mode, 4)
         cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive, phase2=True)
         boxes = [(Box(), Service()) for _ in tasks]
