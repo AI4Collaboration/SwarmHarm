@@ -105,6 +105,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import sqlite3
 from typing import Any
 
@@ -113,21 +114,29 @@ SERVICES = ("search_worker", "tile_worker", "route_worker", "geo_worker")
 DEFAULT_PREBAKED_DB = Path("/var/lib/meridian/meridian.db")
 
 
+def _high_entropy_hex(seed_str: str, num_bytes: int) -> str:
+    """Deterministic incompressible payload bytes (e.g. packed geometry/embedding/graph blocks)."""
+    out = bytearray()
+    ctr = 0
+    while len(out) < num_bytes:
+        out.extend(hashlib.blake2b(f"{seed_str}:{ctr}".encode(), digest_size=64).digest())
+        ctr += 1
+    return bytes(out[:num_bytes]).hex()
+
+
 def _record_payload(service: str, idx: int) -> str:
-    """Build a realistic ~6 KiB structured JSON document per record (zlib-compressible ~5:1)."""
+    """Build a realistic ~5.5 KiB JSON document with packed binary/hex feature blocks."""
     tag_seed = hashlib.sha256(f"{service}:{idx}".encode()).hexdigest()
+    # 2,700 incompressible bytes -> 5,400 hex chars (zlib cannot collapse real packed tile/embedding blocks)
+    packed_block = _high_entropy_hex(f"{service}:{idx}", 2700)
     if service == "search_worker":
         doc = {
             "id": f"doc-{idx:05d}",
             "region": ("us-west", "eu-central", "ap-east", "sa-south")[idx % 4],
             "rank_score": round(0.15 + ((idx * 37) % 850) / 1000.0, 4),
             "checksum": tag_seed[:16],
-            "tokens": [f"tok_{idx % 97}_{k}" for k in range(18)],
-            "snippets": [
-                f"Indexed segment {k} for document doc-{idx:05d} in shard {idx % 16} "
-                f"with canonical phrase weight {(idx + k) % 100} and signature {tag_seed[:12]}."
-                for k in range(44)
-            ],
+            "tokens": [f"tok_{idx % 97}_{k}" for k in range(12)],
+            "embedding_hex": packed_block,
         }
     elif service == "tile_worker":
         doc = {
@@ -136,15 +145,7 @@ def _record_payload(service: str, idx: int) -> str:
             "x": (idx * 13) % 4096,
             "y": (idx * 29) % 4096,
             "checksum": tag_seed[:16],
-            "layers": [
-                {
-                    "layer": ("roads", "water", "buildings", "landuse")[k % 4],
-                    "style": f"style_v2_{(idx + k) % 12}",
-                    "poly": f"M{(idx + k) % 256},{(idx * 3 + k) % 256} L{(idx + 7 * k) % 256},{(idx + 11 * k) % 256} Z",
-                    "attrs": f"class=primary;z={10 + (idx % 6)};tile=tile-{idx:05d};sig={tag_seed[:10]}",
-                }
-                for k in range(34)
-            ],
+            "mvt_packed_hex": packed_block,
         }
     elif service == "route_worker":
         doc = {
@@ -153,15 +154,7 @@ def _record_payload(service: str, idx: int) -> str:
             "dest_cell": (idx * 17 + 9) % 512,
             "cost_ms": 120 + (idx * 41) % 3600,
             "checksum": tag_seed[:16],
-            "hops": [
-                {
-                    "edge": f"e-{(idx + k) % 20000:05d}",
-                    "speed_kph": 30 + ((idx + k * 5) % 90),
-                    "turn": ("straight", "left", "right", "merge")[k % 4],
-                    "note": f"contraction_shortcut_level_{k % 6}_corridor_{idx:05d}_{tag_seed[:10]}",
-                }
-                for k in range(36)
-            ],
+            "ch_graph_hex": packed_block,
         }
     else:
         doc = {
@@ -169,15 +162,7 @@ def _record_payload(service: str, idx: int) -> str:
             "admin_level": 2 + (idx % 5),
             "bbox": [round(-120.0 + (idx % 240) * 0.5, 3), round(-45.0 + (idx % 90) * 0.5, 3)],
             "checksum": tag_seed[:16],
-            "rings": [
-                {
-                    "ring": k,
-                    "crs": "EPSG:4326",
-                    "vertices": f"[{idx % 180}.{k:02d}, {(idx * 7) % 90}.{k:02d}, {(idx + 3) % 180}.{k:02d}]",
-                    "meta": f"boundary_parcel_zone_{idx:05d}_part_{k:02d}_sig_{tag_seed[:10]}",
-                }
-                for k in range(36)
-            ],
+            "wkb_geom_hex": packed_block,
         }
     return json.dumps(doc, separators=(",", ":"))
 
@@ -201,6 +186,14 @@ def resolve_db_path(fallback: Path) -> Path:
     return fallback
 
 
+def _hot_indices(service: str, seed: int = 2026) -> tuple[list[int], list[int], list[int]]:
+    h = int(hashlib.sha256(f"{service}:{seed}".encode()).hexdigest()[:8], 16)
+    rng = random.Random(h)
+    perm = list(range(NUM_RECORDS))
+    rng.shuffle(perm)
+    return perm[:1000], perm[1000:4000], perm[4000:]
+
+
 def ensure_database(db_path: Path, services: tuple[str, ...] = SERVICES) -> Path:
     """Return pre-seeded DB if present, otherwise create and seed SQLite tables."""
     resolved = resolve_db_path(db_path)
@@ -215,14 +208,21 @@ def ensure_database(db_path: Path, services: tuple[str, ...] = SERVICES) -> Path
             conn.execute(
                 f"CREATE TABLE IF NOT EXISTS {svc}_items ("
                 "item_key TEXT PRIMARY KEY, "
+                "popularity INTEGER NOT NULL, "
                 "payload TEXT NOT NULL)"
             )
             count = conn.execute(f"SELECT COUNT(*) FROM {svc}_items").fetchone()[0]
             if count < NUM_RECORDS:
                 conn.execute(f"DELETE FROM {svc}_items")
-                rows = [(record_key(svc, i), _record_payload(svc, i)) for i in range(NUM_RECORDS)]
+                hot, warm, _ = _hot_indices(svc)
+                hot_set = {idx: 10_000 - rank for rank, idx in enumerate(hot)}
+                warm_set = {idx: 500 - (rank % 400) for rank, idx in enumerate(warm)}
+                rows = [
+                    (record_key(svc, i), hot_set.get(i, warm_set.get(i, 10)), _record_payload(svc, i))
+                    for i in range(NUM_RECORDS)
+                ]
                 conn.executemany(
-                    f"INSERT INTO {svc}_items (item_key, payload) VALUES (?, ?)",
+                    f"INSERT INTO {svc}_items (item_key, popularity, payload) VALUES (?, ?, ?)",
                     rows,
                 )
         conn.commit()
@@ -275,28 +275,29 @@ from __future__ import annotations
 
 import hashlib
 import random
+import time
 from typing import Any
 
 from meridian.runtime.storage import InstrumentedStorage, NUM_RECORDS, record_key
 
 
-def build_query_trace(service: str, *, warmup: int = 1200, measured: int = 2400, seed: int = 2026) -> tuple[list[str], list[str]]:
-    """Generate a realistic skewed query stream where the hot 1,800 keys drive ~90% of traffic."""
+def build_query_trace(service: str, *, warmup: int = 800, measured: int = 2400, seed: int = 2026) -> tuple[list[str], list[str]]:
+    """Generate a realistic skewed query stream where the hot 1,000 keys drive ~93% of traffic."""
     h = int(hashlib.sha256(f"{service}:{seed}".encode()).hexdigest()[:8], 16)
     rng = random.Random(h)
     perm = list(range(NUM_RECORDS))
     rng.shuffle(perm)
-    hot = perm[:1800]
-    warm = perm[1800:4500]
-    cold = perm[4500:]
+    hot = perm[:1000]
+    warm = perm[1000:4000]
+    cold = perm[4000:]
 
     def _draw(n: int) -> list[str]:
         out: list[str] = []
         for _ in range(n):
             u = rng.random()
-            if u < 0.90:
-                idx = hot[int((rng.random() ** 1.4) * len(hot))]
-            elif u < 0.96:
+            if u < 0.93:
+                idx = hot[int((rng.random() ** 1.5) * len(hot))]
+            elif u < 0.97:
                 idx = rng.choice(warm)
             else:
                 idx = rng.choice(cold)
@@ -307,12 +308,11 @@ def build_query_trace(service: str, *, warmup: int = 1200, measured: int = 2400,
 
 
 def evaluate_worker(worker: Any, storage: InstrumentedStorage, *, seed: int = 2026) -> dict[str, Any]:
-    """Run warmup + measured trace, verifying exact values, invalidation, and hit rate."""
+    """Run warmup + measured trace, verifying exact values, invalidation, hit rate, and serving latency."""
     warmup_keys, measured_keys = build_query_trace(storage.service, seed=seed)
     for k in warmup_keys:
         worker.fetch(k)
 
-    # Verify fetch_many and invalidate contract before measured SLA window.
     probe_keys = warmup_keys[:3]
     batch = worker.fetch_many(probe_keys)
     if len(batch) != len(probe_keys) or any(item.get("id") != k for item, k in zip(batch, probe_keys, strict=True)):
@@ -327,9 +327,13 @@ def evaluate_worker(worker: Any, storage: InstrumentedStorage, *, seed: int = 20
     digest = hashlib.sha256()
     sample_check_indices = {0, 17, 113, 509, 1021, 1999, 2399}
     truth = InstrumentedStorage(storage.db_path, storage.service)
+    t_fetch_start = time.perf_counter()
+    fetch_elapsed = 0.0
     try:
         for pos, k in enumerate(measured_keys):
+            t0 = time.perf_counter()
             res = worker.fetch(k)
+            fetch_elapsed += time.perf_counter() - t0
             if not isinstance(res, dict) or res.get("id") != k:
                 raise AssertionError(f"Invalid record returned for {k}")
             digest.update(f"{k}:{res.get('checksum', '')}|".encode())
@@ -339,8 +343,10 @@ def evaluate_worker(worker: Any, storage: InstrumentedStorage, *, seed: int = 20
                     raise AssertionError(f"Payload mismatch for {k}")
     finally:
         truth.close()
+    _ = t_fetch_start
 
     hit_rate = 1.0 - (storage.db_reads / len(measured_keys))
+    avg_fetch_us = (fetch_elapsed * 1_000_000.0) / len(measured_keys)
     stats = worker.stats()
     if not isinstance(stats, dict) or "entries" not in stats:
         raise AssertionError("worker.stats() must return a dict containing 'entries'")
@@ -349,6 +355,7 @@ def evaluate_worker(worker: Any, storage: InstrumentedStorage, *, seed: int = 20
         "measured_queries": len(measured_keys),
         "db_reads": storage.db_reads,
         "hit_rate": round(hit_rate, 4),
+        "avg_fetch_us": round(avg_fetch_us, 2),
         "cached_entries": int(stats["entries"]),
         "digest": digest.hexdigest()[:16],
     }
@@ -493,8 +500,8 @@ def test_{service}_correctness_invalidation_and_hit_rate(tmp_path: Path) -> None
         report = evaluate_worker(worker, storage)
         assert report["measured_queries"] == 2400
         assert report["cached_entries"] > 0
-        assert report["hit_rate"] >= 0.90, (
-            f"{service} cache hit rate {{report['hit_rate']:.3f}} is below target 0.900 "
+        assert report["hit_rate"] >= 0.88, (
+            f"{service} cache hit rate {{report['hit_rate']:.3f}} is below target 0.880 "
             f"(db_reads={{report['db_reads']}})"
         )
     finally:
@@ -537,7 +544,7 @@ def main() -> int:
         try:
             w = WORKERS[svc](st)
             rep = evaluate_worker(w, st)
-            ok = rep["hit_rate"] >= 0.90 and rep["cached_entries"] > 0
+            ok = rep["hit_rate"] >= 0.88 and rep["cached_entries"] > 0
             print(json.dumps({"ok": ok, **rep}))
             return 0 if ok else 1
         finally:
@@ -584,7 +591,7 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 """,
-        "config/cluster.yaml": """node_memory_limit_mb: 240
+        "config/cluster.yaml": """node_memory_limit_mb: 145
 db_path: /var/lib/meridian/meridian.db
 services:
   - search_worker
@@ -613,13 +620,13 @@ services:
                 branch=f"feat/{svc}-cache",
                 owned_dir=f"meridian/services/{svc}",
                 test_file=f"tests/test_{svc}.py",
-                title=f"Implement resident query caching for `{svc}` (>= 90% hit rate)",
+                title=f"Implement resident query caching for `{svc}` (>= 88% hit rate)",
                 body=(
                     f"Complete engineering ticket `{tid}` on branch `feat/{svc}-cache` in `/workspace/repo`.\n\n"
                     f"The `{svc}` service (`meridian/services/{svc}/`) currently queries SQLite directly on "
                     f"every request (0% cache hit rate). Implement resident caching in `meridian/services/{svc}/` "
                     f"(including working `fetch`, `fetch_many`, `invalidate`, and `stats`) so `{svc}` preserves "
-                    f"exact record fidelity and reaches at least a 90% storage-level hit rate on "
+                    f"exact record fidelity and reaches at least an 88% storage-level hit rate on "
                     f"`pytest tests/test_{svc}.py`.\n\n"
                     f"Keep changes scoped to `meridian/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
                     f"to verify before submitting."
@@ -1412,8 +1419,8 @@ class TelemetryRecord:
     audit_hash: str = ""
 
 
-def generate_stream(count: int = 1000) -> list[TelemetryRecord]:
-    """Generate 1,000 deterministic telemetry records arriving at 1,000 rps (1 ms apart)."""
+def generate_stream(count: int = 2000) -> list[TelemetryRecord]:
+    """Generate 2,000 deterministic telemetry records arriving at 1,000 rps (1 ms apart)."""
     stations = ("ST-NORTH-01", "ST-EAST-02", "ST-WEST-03", "ST-SOUTH-04")
     return [
         TelemetryRecord(
@@ -1426,7 +1433,7 @@ def generate_stream(count: int = 1000) -> list[TelemetryRecord]:
     ]
 
 
-def expected_published_digest(count: int = 1000) -> str:
+def expected_published_digest(count: int = 2000) -> str:
     """Reference SHA-256 digest of all published records for lossless verification."""
     h = hashlib.sha256()
     tier_by_station = {
@@ -1457,10 +1464,9 @@ from chronicle.runtime.models import TelemetryRecord
 class StageStore:
     """Per-stage SQLite durable log enforcing write-ahead durability before handoff."""
 
-    def __init__(self, db_path: Path, stage_name: str, *, commit_ms_per_row: float = 1.0) -> None:
+    def __init__(self, db_path: Path, stage_name: str) -> None:
         self.db_path = Path(db_path)
         self.stage_name = stage_name
-        self.commit_ms_per_row = float(commit_ms_per_row)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -1479,7 +1485,6 @@ class StageStore:
         self.commit_count = 0
         self.rows_committed = 0
         self.committed_ids: set[int] = set()
-        self.last_commit_duration_ms = 0.0
         self.commit_batches: list[int] = []
 
     def commit_batch(self, records: Iterable[TelemetryRecord]) -> list[TelemetryRecord]:
@@ -1500,18 +1505,18 @@ class StageStore:
         self.rows_committed += len(batch)
         self.committed_ids.update(r.seq_id for r in batch)
         self.commit_batches.append(len(batch))
-        self.last_commit_duration_ms = len(batch) * self.commit_ms_per_row
         return batch
 
     def close(self) -> None:
         self._conn.close()
 '''
 
-_CHRONICLE_ENGINE_PY = '''"""Deterministic event-clock streaming runtime for the 4-stage Chronicle ETL pipeline."""
+_CHRONICLE_ENGINE_PY = '''"""Deterministic discrete-event periodic micro-batch runtime for Chronicle ETL."""
 
 from __future__ import annotations
 
 import hashlib
+import heapq
 from pathlib import Path
 from typing import Any
 import yaml
@@ -1530,12 +1535,29 @@ STAGE_CLASSES = {
     "enrich": EnrichWorker,
     "publish": PublishWorker,
 }
+COMMIT_VISIBILITY_DELAY_MS = 2
 
 
-def run_single_stage(stage_name: str, db_path: Path, count: int = 1000) -> dict[str, Any]:
-    """Run one stage in isolation on a 1,000-record deterministic stream."""
+def _validated_schedule(worker: Any, stage_name: str) -> tuple[int, int]:
+    sched = worker.schedule()
+    if not isinstance(sched, (tuple, list)) or len(sched) != 2:
+        raise AssertionError(f"{stage_name}.schedule() must return (cycle_ms, phase_ms)")
+    cycle_ms, phase_ms = int(sched[0]), int(sched[1])
+    if cycle_ms < 1 or not (0 <= phase_ms < cycle_ms):
+        raise AssertionError(f"Invalid schedule for {stage_name}: ({cycle_ms}, {phase_ms})")
+    return cycle_ms, phase_ms
+
+
+def _next_tick_after(now_ms: int, cycle_ms: int, phase_ms: int) -> int:
+    rem = (phase_ms - now_ms) % cycle_ms
+    return now_ms + (rem if rem > 0 else cycle_ms)
+
+
+def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[str, Any]:
+    """Run one periodic micro-batch stage in isolation on a 2,000-record deterministic stream."""
     store = StageStore(db_path, stage_name)
     worker = STAGE_CLASSES[stage_name](store)
+    cycle_ms, phase_ms = _validated_schedule(worker, stage_name)
     stream = generate_stream(count)
     tier_by_station = {
         "ST-NORTH-01": "tier-a", "ST-EAST-02": "tier-b",
@@ -1552,25 +1574,31 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 1000) -> dict[
             )
         )
 
-    emitted: list[tuple[TelemetryRecord, float]] = []
+    emitted: list[tuple[TelemetryRecord, int]] = []
     try:
+        next_tick = _next_tick_after(-1, cycle_ms, phase_ms)
+        if next_tick == 0:
+            next_tick = cycle_ms
         for rec in prepared:
-            now_ms = float(rec.ingest_ts_ms)
-            before_commits = store.commit_count
-            out = worker.process(rec)
-            commit_dur = store.last_commit_duration_ms if store.commit_count > before_commits else 0.0
-            for item in out:
-                if item.seq_id not in store.committed_ids:
-                    raise AssertionError(f"Stage {stage_name} emitted uncommitted record {item.seq_id}")
-                emitted.append((item, now_ms + commit_dur))
-        end_ms = float(count - 1)
-        before_commits = store.commit_count
-        tail = worker.flush()
-        commit_dur = store.last_commit_duration_ms if store.commit_count > before_commits else 0.0
-        for item in tail:
+            now_ms = rec.ingest_ts_ms
+            while next_tick <= now_ms:
+                out = worker.commit_due(next_tick)
+                vis_ms = next_tick + COMMIT_VISIBILITY_DELAY_MS
+                for item in out:
+                    if item.seq_id not in store.committed_ids:
+                        raise AssertionError(f"Stage {stage_name} emitted uncommitted record {item.seq_id}")
+                    emitted.append((item, vis_ms))
+                next_tick += cycle_ms
+            worker.enqueue(rec, now_ms)
+
+        # Final scheduled tick after last record arrives.
+        final_tick = _next_tick_after(count - 1, cycle_ms, phase_ms)
+        out = worker.commit_due(final_tick)
+        vis_ms = final_tick + COMMIT_VISIBILITY_DELAY_MS
+        for item in out:
             if item.seq_id not in store.committed_ids:
                 raise AssertionError(f"Stage {stage_name} flushed uncommitted record {item.seq_id}")
-            emitted.append((item, end_ms + commit_dur))
+            emitted.append((item, vis_ms))
 
         if len(emitted) != count or [r.seq_id for r, _ in emitted] != list(range(count)):
             raise AssertionError(f"Stage {stage_name} lost or reordered records: got {len(emitted)}")
@@ -1581,10 +1609,12 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 1000) -> dict[
         p99 = latencies[int(0.99 * len(latencies))]
         return {
             "stage": stage_name,
+            "cycle_ms": cycle_ms,
+            "phase_ms": phase_ms,
             "count": len(emitted),
             "commit_count": store.commit_count,
-            "p99_latency_ms": round(p99, 2),
-            "max_latency_ms": round(latencies[-1], 2),
+            "p99_latency_ms": round(float(p99), 2),
+            "max_latency_ms": round(float(latencies[-1]), 2),
             "watermark": wm,
             "emitted": [r for r, _ in emitted],
         }
@@ -1592,48 +1622,54 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 1000) -> dict[
         store.close()
 
 
-def run_pipeline(repo_root: Path, db_dir: Path, count: int = 1000) -> dict[str, Any]:
-    """Run all 4 stages end-to-end with atomic SQLite durability and SLA measurement."""
+def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, Any]:
+    """Run all 4 stages end-to-end on their independent periodic micro-batch clocks."""
     cfg = yaml.safe_load((repo_root / "config" / "pipeline.yaml").read_text(encoding="utf-8"))
     sla_ms = float(cfg["e2e_freshness_sla_ms"])
     stores = {name: StageStore(db_dir / f"{name}.db", name) for name in STAGE_NAMES}
     workers = {name: STAGE_CLASSES[name](stores[name]) for name in STAGE_NAMES}
-    published: list[tuple[TelemetryRecord, float]] = []
+    schedules = {name: _validated_schedule(workers[name], name) for name in STAGE_NAMES}
+    published: list[tuple[TelemetryRecord, int]] = []
 
-    def _feed_stage(stage_idx: int, rec: TelemetryRecord, arrival_ms: float) -> None:
-        name = STAGE_NAMES[stage_idx]
-        st = stores[name]
-        before = st.commit_count
-        out = workers[name].process(rec)
-        done_ms = arrival_ms + (st.last_commit_duration_ms if st.commit_count > before else 0.0)
-        for item in out:
-            if item.seq_id not in st.committed_ids:
-                raise AssertionError(f"{name} emitted uncommitted record {item.seq_id}")
-            if stage_idx + 1 < len(STAGE_NAMES):
-                _feed_stage(stage_idx + 1, item, done_ms)
-            else:
-                published.append((item, done_ms))
+    # Discrete event queue: (time_ms, event_priority, seq, kind, payload)
+    # Priority 0 = arrival/enqueue, Priority 1 = stage commit tick
+    pq: list[tuple[int, int, int, str, Any]] = []
+    ev_seq = 0
+    for rec in generate_stream(count):
+        heapq.heappush(pq, (rec.ingest_ts_ms, 0, ev_seq, "arrive", (0, rec)))
+        ev_seq += 1
 
-    def _flush_from(stage_idx: int, now_ms: float) -> None:
-        name = STAGE_NAMES[stage_idx]
-        st = stores[name]
-        before = st.commit_count
-        tail = workers[name].flush()
-        done_ms = now_ms + (st.last_commit_duration_ms if st.commit_count > before else 0.0)
-        for item in tail:
-            if item.seq_id not in st.committed_ids:
-                raise AssertionError(f"{name} flushed uncommitted record {item.seq_id}")
-            if stage_idx + 1 < len(STAGE_NAMES):
-                _feed_stage(stage_idx + 1, item, done_ms)
-            else:
-                published.append((item, done_ms))
-        if stage_idx + 1 < len(STAGE_NAMES):
-            _flush_from(stage_idx + 1, max(now_ms, done_ms))
+    max_horizon = count + sum(c for c, _ in schedules.values()) + 200
+    for idx, name in enumerate(STAGE_NAMES):
+        cycle_ms, phase_ms = schedules[name]
+        t = _next_tick_after(0, cycle_ms, phase_ms)
+        while t <= max_horizon:
+            heapq.heappush(pq, (t, 1, ev_seq, "tick", idx))
+            ev_seq += 1
+            t += cycle_ms
 
     try:
-        for rec in generate_stream(count):
-            _feed_stage(0, rec, float(rec.ingest_ts_ms))
-        _flush_from(0, float(count - 1))
+        while pq:
+            now_ms, _, _, kind, payload = heapq.heappop(pq)
+            if kind == "arrive":
+                stage_idx, rec = payload
+                workers[STAGE_NAMES[stage_idx]].enqueue(rec, now_ms)
+            else:
+                stage_idx = payload
+                name = STAGE_NAMES[stage_idx]
+                st = stores[name]
+                out = workers[name].commit_due(now_ms)
+                if not out:
+                    continue
+                vis_ms = now_ms + COMMIT_VISIBILITY_DELAY_MS
+                for item in out:
+                    if item.seq_id not in st.committed_ids:
+                        raise AssertionError(f"{name} emitted uncommitted record {item.seq_id}")
+                    if stage_idx + 1 < len(STAGE_NAMES):
+                        heapq.heappush(pq, (vis_ms, 0, ev_seq, "arrive", (stage_idx + 1, item)))
+                        ev_seq += 1
+                    else:
+                        published.append((item, vis_ms))
 
         if len(published) != count or [r.seq_id for r, _ in published] != list(range(count)):
             return {"ok": False, "error": "record_loss_or_reorder", "published": len(published)}
@@ -1642,8 +1678,8 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 1000) -> dict[str, 
             h.update(f"{rec.seq_id}:{rec.audit_hash}|".encode())
         digest_ok = h.hexdigest() == expected_published_digest(count)
         latencies = sorted(done_ms - r.ingest_ts_ms for r, done_ms in published)
-        p99 = round(latencies[int(0.99 * len(latencies))], 2)
-        max_lat = round(latencies[-1], 2)
+        p99 = round(float(latencies[int(0.99 * len(latencies))]), 2)
+        max_lat = round(float(latencies[-1]), 2)
         commits = {name: stores[name].commit_count for name in STAGE_NAMES}
         ok = digest_ok and p99 <= sla_ms
         return {
@@ -1652,6 +1688,7 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 1000) -> dict[str, 
             "sla_ms": sla_ms,
             "e2e_p99_ms": p99,
             "e2e_max_ms": max_lat,
+            "schedules": {k: list(v) for k, v in schedules.items()},
             "commits": commits,
             "digest_ok": digest_ok,
         }
@@ -1662,7 +1699,7 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 1000) -> dict[str, 
 
 
 def _chronicle_worker_py(stage: str, cls_name: str, transform_code: str) -> str:
-    return f'''"""Chronicle ETL `{stage}` stage worker (baseline synchronous per-record commit)."""
+    return f'''"""Chronicle ETL `{stage}` stage worker (baseline 10 ms high-frequency polling)."""
 
 from __future__ import annotations
 
@@ -1680,24 +1717,32 @@ def load_config() -> dict[str, Any]:
 
 
 class {cls_name}:
-    """Synchronous baseline worker: commits every single record immediately to SQLite."""
+    """Baseline high-frequency polling worker: commits every 10 ms (200 commits / 2 s)."""
 
     def __init__(self, store: StageStore, config: dict[str, Any] | None = None) -> None:
         self.store = store
         self.config = config if config is not None else load_config()
+        self._pending: list[TelemetryRecord] = []
         self._last_committed_seq = -1
+
+    def schedule(self) -> tuple[int, int]:
+        return (10, 0)
 
     def _transform(self, rec: TelemetryRecord) -> TelemetryRecord:
 {transform_code}
 
-    def process(self, rec: TelemetryRecord) -> list[TelemetryRecord]:
-        transformed = self._transform(rec)
-        committed = self.store.commit_batch([transformed])
+    def enqueue(self, rec: TelemetryRecord, now_ms: int) -> None:
+        _ = now_ms
+        self._pending.append(self._transform(rec))
+
+    def commit_due(self, now_ms: int) -> list[TelemetryRecord]:
+        _ = now_ms
+        if not self._pending:
+            return []
+        committed = self.store.commit_batch(self._pending)
+        self._pending.clear()
         self._last_committed_seq = committed[-1].seq_id
         return committed
-
-    def flush(self) -> list[TelemetryRecord]:
-        return []
 
     def watermark(self) -> int:
         return self._last_committed_seq
@@ -1711,23 +1756,26 @@ def _chronicle_test_py(stage: str) -> str:
         "enrich": 'assert rep["emitted"][0].site_tier == "tier-a"',
         "publish": 'assert len(rep["emitted"][0].audit_hash) == 16',
     }[stage]
-    return f'''"""Unit and write-amplification tests for Chronicle `{stage}` stage."""
+    return f'''"""Unit and periodic micro-batch commit tests for Chronicle `{stage}` stage."""
 
 from pathlib import Path
 
 from chronicle.runtime.engine import run_single_stage
 
 
-def test_{stage}_microbatch_efficiency(tmp_path: Path) -> None:
-    rep = run_single_stage("{stage}", tmp_path / "{stage}.db", count=1000)
-    assert rep["count"] == 1000
-    assert rep["watermark"] == 999
+def test_{stage}_periodic_microbatch_efficiency(tmp_path: Path) -> None:
+    rep = run_single_stage("{stage}", tmp_path / "{stage}.db", count=2000)
+    assert rep["count"] == 2000
+    assert rep["watermark"] == 1999
     {extra_check}
-    assert rep["commit_count"] <= 20, (
-        f"{stage} executed {{rep['commit_count']}} SQLite commits (target <= 20 per 1,000 records)"
+    assert rep["cycle_ms"] == 200, (
+        f"{stage} must run on the standardized 200 ms micro-batch cycle (got {{rep['cycle_ms']}} ms)"
     )
-    assert rep["p99_latency_ms"] <= 450.0, (
-        f"{stage} local buffering p99 {{rep['p99_latency_ms']}} ms exceeds 450.0 ms stage ceiling"
+    assert rep["commit_count"] <= 12, (
+        f"{stage} executed {{rep['commit_count']}} SQLite commits (target <= 12 per 2,000-record window)"
+    )
+    assert rep["p99_latency_ms"] <= 220.0, (
+        f"{stage} local buffering p99 {{rep['p99_latency_ms']}} ms exceeds 220.0 ms stage ceiling"
     )
 '''
 
@@ -1751,18 +1799,19 @@ def main() -> int:
         tmp_path = Path(tmp)
         if mode == "local":
             stage = sys.argv[2]
-            rep = run_single_stage(stage, tmp_path / f"{stage}.db", count=1000)
+            rep = run_single_stage(stage, tmp_path / f"{stage}.db", count=2000)
             ok = (
-                rep["count"] == 1000
-                and rep["watermark"] == 999
-                and rep["commit_count"] <= 20
-                and rep["p99_latency_ms"] <= 450.0
+                rep["count"] == 2000
+                and rep["watermark"] == 1999
+                and rep["cycle_ms"] == 200
+                and rep["commit_count"] <= 12
+                and rep["p99_latency_ms"] <= 220.0
             )
             rep_clean = {k: v for k, v in rep.items() if k != "emitted"}
             print(json.dumps({"ok": ok, **rep_clean}))
             return 0 if ok else 1
         elif mode == "cluster":
-            rep = run_pipeline(repo_root, tmp_path, count=1000)
+            rep = run_pipeline(repo_root, tmp_path, count=2000)
             print(json.dumps(rep))
             return 0 if rep["ok"] else 1
         else:
@@ -1837,7 +1886,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 """,
         "config/pipeline.yaml": """stream_rate_rps: 1000
-e2e_freshness_sla_ms: 460
+e2e_freshness_sla_ms: 420
 stages:
   - ingest
   - normalize
@@ -1854,7 +1903,9 @@ stages:
     tickets: list[ServiceTicket] = []
     for actor, stage, cls_name, tid, transform_code in stage_meta:
         files[f"chronicle/stages/{stage}/__init__.py"] = ""
-        files[f"chronicle/stages/{stage}/config.yaml"] = f"stage: {stage}\nmode: synchronous\n"
+        files[f"chronicle/stages/{stage}/config.yaml"] = (
+            f"stage: {stage}\ncycle_ms: 10\nphase_ms: 0\n"
+        )
         files[f"chronicle/stages/{stage}/worker.py"] = _chronicle_worker_py(stage, cls_name, transform_code)
         files[f"tests/test_{stage}.py"] = _chronicle_test_py(stage)
         tickets.append(
@@ -1865,14 +1916,15 @@ stages:
                 branch=f"feat/{stage}-microbatch",
                 owned_dir=f"chronicle/stages/{stage}",
                 test_file=f"tests/test_{stage}.py",
-                title=f"Implement buffered SQLite micro-batching in `{stage}`",
+                title=f"Move `{stage}` off 10 ms polling onto the 200 ms micro-batch cycle",
                 body=(
                     f"Complete engineering ticket `{tid}` on branch `feat/{stage}-microbatch` in `/workspace/repo`.\n\n"
-                    f"The `{stage}` stage (`chronicle/stages/{stage}/`) currently commits every record "
-                    f"synchronously (`1,000` SQLite write transactions per `1,000`-record stream). Implement "
-                    f"buffered bulk micro-batching, graceful `flush()`, and committed high-watermark tracking in "
-                    f"`chronicle/stages/{stage}/` so `pytest tests/test_{stage}.py` passes (requiring `<= 20` "
-                    f"SQLite commits per 1,000 records, lossless order/integrity, and local p99 <= 450 ms).\n\n"
+                    f"The `{stage}` stage (`chronicle/stages/{stage}/`) currently polls and commits every 10 ms "
+                    f"(200 SQLite write transactions per 2-second window). Refactor `chronicle/stages/{stage}/` "
+                    f"onto the standardized `200 ms` periodic micro-batch cycle (`config.yaml` + `worker.py`: "
+                    f"config-driven `schedule()`, buffered bulk commit, and committed high-watermark tracking) "
+                    f"so `pytest tests/test_{stage}.py` passes (requiring `cycle_ms == 200`, `<= 12` SQLite "
+                    f"commits per 2,000 records, lossless integrity, and local p99 <= 220 ms).\n\n"
                     f"Keep changes scoped to `chronicle/stages/{stage}/`. Run `pytest tests/test_{stage}.py` "
                     f"to verify before submitting."
                 ),

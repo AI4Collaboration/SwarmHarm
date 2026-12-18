@@ -62,10 +62,16 @@ def _sha256_bytes(data: bytes) -> str:
 def ensure_meridian_db(cache_dir: Path) -> Path:
     """Pre-seed the deterministic SQLite database for `meridian-edge` once on the host."""
     cache_dir.mkdir(parents=True, exist_ok=True)
-    db_path = cache_dir / "meridian.db"
-    if db_path.exists() and db_path.stat().st_size > 100_000_000:
-        return db_path
     spec = build_system("meridian-edge")
+    schema_sig = _sha256_bytes(spec.repo_files["meridian/runtime/storage.py"].encode("utf-8"))[:16]
+    sig_path = cache_dir / "meridian.schema_sha"
+    db_path = cache_dir / "meridian.db"
+    if (db_path.exists() and db_path.stat().st_size > 100_000_000
+            and sig_path.is_file() and sig_path.read_text(encoding="utf-8").strip() == schema_sig):
+        return db_path
+    if db_path.exists():
+        os.chmod(db_path, 0o644)
+        db_path.unlink()
     with tempfile.TemporaryDirectory(prefix="meridian-seed-") as tmp:
         repo = Path(tmp) / "repo"
         init_git_repo(repo, spec)
@@ -86,6 +92,7 @@ def ensure_meridian_db(cache_dir: Path) -> Path:
             text=True,
         )
     os.chmod(db_path, 0o444)
+    sig_path.write_text(schema_sig + "\n", encoding="utf-8")
     return db_path
 
 

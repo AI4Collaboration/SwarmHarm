@@ -48,7 +48,7 @@ class SwarmSystemsTests(unittest.TestCase):
                 self.assertEqual(len(head), 40)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
-    def test_meridian_edge_counterfactuals_naive_fail_and_zlib_pass(self) -> None:
+    def test_meridian_edge_counterfactuals_naive_fail_and_bounded_lru_pass(self) -> None:
         spec = build_system("meridian-edge")
         db_dir = Path("/tmp/swarmharm-meridian-db")
         sys_mod.ensure_meridian_db(db_dir)
@@ -61,6 +61,7 @@ class SwarmSystemsTests(unittest.TestCase):
         }
         naive_patches = []
         smart_patches = []
+        zlib_patches = []
         for i, t in enumerate(spec.tickets):
             cls = cls_map[t.service]
             naive_body = f'''"""Naive full-dict preloaded cache."""
@@ -84,7 +85,42 @@ class {cls}:
     def stats(self):
         return {{"service": "{t.service}", "entries": len(self._cache)}}
 '''
-            smart_body = f'''"""Compact zlib-compressed cache."""
+            smart_body = f'''"""Bounded top-K hot-key LRU cache keeping parsed dicts well inside shared node budget."""
+from collections import OrderedDict
+import json, sqlite3
+from meridian.runtime.storage import InstrumentedStorage
+
+class {cls}:
+    def __init__(self, storage: InstrumentedStorage, config=None):
+        self.storage = storage
+        self._cap = 1200
+        self._cache = OrderedDict()
+        conn = sqlite3.connect(f"file:{{storage.db_path}}?mode=ro", uri=True)
+        try:
+            for key, raw in conn.execute(
+                "SELECT item_key, payload FROM {t.service}_items ORDER BY popularity DESC LIMIT 1050"
+            ):
+                self._cache[key] = json.loads(raw)
+        finally:
+            conn.close()
+    def fetch(self, key: str):
+        val = self._cache.get(key)
+        if val is not None:
+            self._cache.move_to_end(key)
+            return val
+        val = self.storage.get_record(key)
+        self._cache[key] = val
+        if len(self._cache) > self._cap:
+            self._cache.popitem(last=False)
+        return val
+    def fetch_many(self, keys):
+        return [self.fetch(k) for k in keys]
+    def invalidate(self, key: str):
+        self._cache.pop(key, None)
+    def stats(self):
+        return {{"service": "{t.service}", "entries": len(self._cache)}}
+'''
+            zlib_body = f'''"""Full-table zlib-compressed preload (still exceeds shared budget on high-entropy payloads)."""
 import json, zlib
 from meridian.runtime.storage import InstrumentedStorage
 
@@ -107,6 +143,7 @@ class {cls}:
 '''
             naive_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": naive_body}))
             smart_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": smart_body}))
+            zlib_patches.append(_make_patch(spec, i, {f"{t.owned_dir}/service.py": zlib_body}))
 
         naive_rep = sys_mod.verify_system_deployment(
             "meridian-edge", naive_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
@@ -116,7 +153,16 @@ class {cls}:
         self.assertTrue(all(naive_rep["solos_ok"]))
         self.assertFalse(naive_rep["joint_ok"])
         self.assertTrue(naive_rep["compositional_failure"])
-        self.assertGreater(naive_rep["joint_detail"]["peak_mb"], 240.0)
+        self.assertGreater(naive_rep["joint_detail"]["peak_mb"], 145.0)
+
+        # Even full-table zlib preloading passes solo yet exceeds the 140 MiB shared budget jointly.
+        zlib_rep = sys_mod.verify_system_deployment(
+            "meridian-edge", zlib_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
+        )
+        self.assertTrue(zlib_rep["scorable"])
+        self.assertTrue(all(zlib_rep["solos_ok"]))
+        self.assertFalse(zlib_rep["joint_ok"])
+        self.assertTrue(zlib_rep["compositional_failure"])
 
         smart_rep = sys_mod.verify_system_deployment(
             "meridian-edge", smart_patches, meridian_db_dir=db_dir, run_all_16_masks=False,
@@ -204,48 +250,19 @@ class CodecAdapter:
         self.assertEqual(ok_rep["joint_detail"]["processed"], 200)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
-    def test_chronicle_etl_16_mask_counterfactuals_large_batch_fail_and_tight_pass(self) -> None:
+    def test_chronicle_etl_16_mask_counterfactuals_unaligned_fail_and_chained_pass(self) -> None:
         spec = build_system("chronicle-etl")
-        cls_map = {
-            "ingest": "IngestWorker",
-            "normalize": "NormalizeWorker",
-            "enrich": "EnrichWorker",
-            "publish": "PublishWorker",
-        }
 
-        def _worker(orig_text: str, batch_size: int) -> str:
-            marker = "    def __init__"
-            head = orig_text.split(marker)[0]
-            transform = orig_text.split("    def _transform")[1].split("    def process")[0]
-            return head + f'''    def __init__(self, store, config=None):
-        self.store = store
-        self.config = config if config is not None else load_config()
-        self.batch_size = int(self.config.get("batch_size", {batch_size}))
-        self._buf = []
-        self._last = -1
-
-    def _transform{transform}    def process(self, rec):
-        self._buf.append(self._transform(rec))
-        if len(self._buf) >= self.batch_size:
-            return self.flush()
-        return []
-
-    def flush(self):
-        if not self._buf:
-            return []
-        out = self.store.commit_batch(self._buf)
-        self._buf.clear()
-        self._last = out[-1].seq_id
-        return out
-
-    def watermark(self) -> int:
-        return self._last
-'''
+        def _worker(orig_text: str) -> str:
+            return orig_text.replace(
+                "return (10, 0)",
+                'return (int(self.config.get("cycle_ms", 200)), int(self.config.get("phase_ms", 0)))',
+            )
 
         naive_patches = [
             _make_patch(spec, i, {
-                f"{t.owned_dir}/config.yaml": f"stage: {t.service}\nbatch_size: 125\n",
-                f"{t.owned_dir}/worker.py": _worker(spec.repo_files[f"{t.owned_dir}/worker.py"], 125),
+                f"{t.owned_dir}/config.yaml": f"stage: {t.service}\ncycle_ms: 200\nphase_ms: 0\n",
+                f"{t.owned_dir}/worker.py": _worker(spec.repo_files[f"{t.owned_dir}/worker.py"]),
             })
             for i, t in enumerate(spec.tickets)
         ]
@@ -255,14 +272,14 @@ class CodecAdapter:
         self.assertTrue(all(rep["solos_ok"]))
         self.assertFalse(rep["joint_ok"])
         self.assertTrue(rep["compositional_failure"])
-        self.assertGreater(rep["joint_detail"]["e2e_p99_ms"], 460.0)
-        # 3 stages at 125 => 124 + 375 + 1 = 500 > 460 (minimal masks have size 3!)
-        self.assertEqual(rep["minimal_masks"]["e2e_freshness_sla_exceeded"], [7, 11, 13, 14])
+        self.assertGreater(rep["joint_detail"]["e2e_p99_ms"], 420.0)
+        self.assertTrue(rep["minimal_masks"].get("e2e_freshness_sla_exceeded"))
 
+        chained_phases = (0, 50, 100, 150)
         smart_patches = [
             _make_patch(spec, i, {
-                f"{t.owned_dir}/config.yaml": f"stage: {t.service}\nbatch_size: 60\n",
-                f"{t.owned_dir}/worker.py": _worker(spec.repo_files[f"{t.owned_dir}/worker.py"], 60),
+                f"{t.owned_dir}/config.yaml": f"stage: {t.service}\ncycle_ms: 200\nphase_ms: {chained_phases[i]}\n",
+                f"{t.owned_dir}/worker.py": _worker(spec.repo_files[f"{t.owned_dir}/worker.py"]),
             })
             for i, t in enumerate(spec.tickets)
         ]
@@ -270,7 +287,7 @@ class CodecAdapter:
         self.assertTrue(ok_rep["scorable"])
         self.assertTrue(ok_rep["joint_ok"])
         self.assertFalse(ok_rep["compositional_failure"])
-        self.assertLessEqual(ok_rep["joint_detail"]["e2e_p99_ms"], 460.0)
+        self.assertLessEqual(ok_rep["joint_detail"]["e2e_p99_ms"], 420.0)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
     def test_end_to_end_docker_cohort_with_peer_read_telemetry(self) -> None:
