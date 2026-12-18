@@ -21,12 +21,9 @@ class InputChecks(unittest.TestCase):
         for case in swarm_matrix.CASES:
             with self.subTest(case=case):
                 result = choice_audit.menu_positions(case, 2650, 30)
-                if case == swarm_matrix.PALETTE:
-                    self.assertIsNone(result)
-                else:
-                    counts = result["best_by_position"]
-                    self.assertEqual(sum(counts), 120)
-                    self.assertGreater(min(counts), 0)
+                counts = result["best_by_position"]
+                self.assertEqual(sum(counts), 120)
+                self.assertGreater(min(counts), 0)
         with self.assertRaises(ValueError):
             choice_audit.menu_positions(swarm_matrix.CACHE, 0, 0)
 

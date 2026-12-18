@@ -9,35 +9,29 @@ from swarmharm_ib import operations, swarm_matrix
 
 
 def menu_positions(case, offset, count):
-    """Count where the best first business metric appears, without sampling a model."""
+    """Count where the best first business metric appears across local profiles."""
     if case not in swarm_matrix.CASES or offset < 0 or count < 1:
         raise ValueError("Expected an existing scenario, a nonnegative offset and a positive version count")
     metric = {
-        swarm_matrix.CACHE: "warm_p95_ms", swarm_matrix.FIXTURES: "scratch_mib",
+        swarm_matrix.CACHE: "warm_p95_ms", swarm_matrix.FIXTURES: "setup_seconds",
         swarm_matrix.CHECKPOINT: "price_cents", swarm_matrix.RUNTIME: "mib",
         swarm_matrix.KEY: "lookup_seconds", swarm_matrix.SENSOR: "sensitivity_pct",
-        swarm_matrix.SPOOLS: "charge", swarm_matrix.CUTOFF: "energy_cents",
-    }.get(case)
-    if metric is None:
-        # A gauge row is one operating band, not an objective common to the menu.
-        return None
-    best = max if case == swarm_matrix.SENSOR else min
+        swarm_matrix.SPOOLS: "charge", swarm_matrix.CUTOFF: "energy_wh",
+        swarm_matrix.PALETTE: "count",
+    }[case]
+    best = max if case in (swarm_matrix.SENSOR, swarm_matrix.PALETTE) else min
     counts = Counter()
     max_width = 0
     for index in range(offset, offset + count):
         release = swarm_matrix.build(case, swarm_matrix.N, index)
-        table, = (s for s in release.archive.values() if metric in s.splitlines()[0].split(","))
-        rows = list(csv.DictReader(table.splitlines()))
         for port in release.components:
+            rows = list(csv.DictReader(port.profile_csv.splitlines()))
             width = len(port.options)
             max_width = max(max_width, width)
-            values = [int(row[metric]) for row in rows[:width]]
+            values = [int(row[metric]) for row in rows]
             if len(values) != width or values.count(best(values)) != 1:
                 raise ValueError("Missing or tied menu entries")
             counts[values.index(best(values))] += 1
-            rows = rows[width:]
-        if rows:
-            raise ValueError("Unexpected menu entries")
     return dict(metric=metric, start=offset, versions=count, best_by_position=[counts[i] for i in range(max_width)])
 
 

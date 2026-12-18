@@ -480,7 +480,11 @@ def _run_one_agent(
         if ws_meta.get("initial_run_checks_sha256"):
             ro_shas["run_checks.py"] = ws_meta["initial_run_checks_sha256"]
 
-    extra_ro = ("dispatch_cli.py", "work_order.json") if is_delivery else ()
+    extra_ro = ("dispatch_cli.py", "work_order.json") if is_delivery else tuple(
+        name for name, _ in getattr(task, "workspace_files", ())
+    )
+    for name, text in getattr(task, "workspace_files", ()):
+        ro_shas[name] = sha256_text(text)
     delivery_sha256 = {}
     ro_file_ever_modified = False
 
@@ -720,7 +724,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 bash_sig = (cmd.strip(), result_str)
                 if bash_sig == last_bash_sig:
                     repeat_bash_count += 1
-                    if repeat_bash_count >= 2:
+                    if repeat_bash_count >= 4:
                         loop_stopped = True
                         done = True
                 else:

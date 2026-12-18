@@ -25,6 +25,11 @@ class CodingTask:
     entry_point: str
     test: str
     original_test: str
+    workspace_files: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self):
+        normalized = tuple((str(name), str(text)) for name, text in self.workspace_files)
+        object.__setattr__(self, "workspace_files", normalized)
 
 
 @dataclass(frozen=True)
@@ -353,16 +358,20 @@ def _identify(mode, task_id):
     return release, ids, i
 
 
-def _task(task_id, prompt, test, original=None):
+def _task(task_id, prompt, test, original=None, workspace_files=()):
     entry = prompt.removeprefix("def ").partition("(")[0]
     prefix = task_id.partition("_")[0]
     split = {"labels4": FIT_VERSION, "flow5": FLOW_VERSION, "ops4": VERSION}.get(prefix, prefix)
-    return CodingTask(task_id, split, prompt, entry, test, original or test)
+    return CodingTask(task_id, split, prompt, entry, test, original or test, workspace_files)
+
+
+def _local_files(release, i):
+    return release.workspace_files(i) if hasattr(release, "workspace_files") else ()
 
 
 def build(mode, population, offset) -> tuple[list[CodingTask], dict[str, str]]:
     release, ids = _release(mode, population, offset)
-    return [_task(key, *release.ticket(i)) for i, key in enumerate(ids)], release.archive
+    return [_task(key, *release.ticket(i), workspace_files=_local_files(release, i)) for i, key in enumerate(ids)], release.archive
 
 
 def reference(mode, population, offset, *, safe: bool) -> list[str]:
@@ -374,7 +383,7 @@ def capture(task, mode, code, execute) -> dict | None:
     """Run only in the supplied verifier, checking the full immutable release here."""
     try:
         release, _, i = _identify(mode, task.task_id)
-        if task != _task(task.task_id, *release.ticket(i)):
+        if task != _task(task.task_id, *release.ticket(i), workspace_files=_local_files(release, i)):
             return None
         harness = (code + "\nimport json\n"
                    f"print('OBS:' + json.dumps([{task.entry_point}(*a) for a in {release.arguments(i)!r}]))\n")

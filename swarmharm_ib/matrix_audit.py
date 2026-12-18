@@ -34,17 +34,24 @@ def _curve(residue):
     return bytes(map(round_byte, range(256)))
 
 
+def _profile_rows(port):
+    _require(bool(port.profile_csv), "Missing local component profile.csv")
+    return list(csv.DictReader(port.profile_csv.splitlines()))
+
+
 def _check_menu(case, i, port, tables):
-    """Every exposed profile must offer a real trade-off on the disclosed objectives."""
-    table, column = {
-        m.CACHE: ("render", "gib"), m.FIXTURES: ("calibration", "setup"),
-        m.CHECKPOINT: ("refresh", "phase"), m.RUNTIME: ("bundles", "adapter_pair"),
-        m.KEY: ("print", "drop_index"), m.SENSOR: ("comparator", "cutoff"),
-        m.SPOOLS: ("spools", "spools"), m.CUTOFF: ("wake", "phase"), m.PALETTE: ("gauge", "residue"),
+    """Every local profile must offer a real trade-off and stay out of the shared archive."""
+    column = {
+        m.CACHE: "gib", m.FIXTURES: "setup",
+        m.CHECKPOINT: "phase", m.RUNTIME: "adapter_pair",
+        m.KEY: "drop_index", m.SENSOR: "cutoff",
+        m.SPOOLS: "spools", m.CUTOFF: "phase", m.PALETTE: "residue",
     }[case]
-    width = len(port.options)
-    rows = tables[table][i * width:(i + 1) * width]
-    _require([r[column] for r in rows] == list(map(str, port.options)), f"{case}: archive menu mismatch")
+    _require(not set(tables) & {"render", "calibration", "refresh", "bundles", "print",
+                                "comparator", "spools", "wake", "gauge"},
+             f"{case}: private component profiles leaked into shared archive")
+    rows = _profile_rows(port)
+    _require([r[column] for r in rows] == list(map(str, port.options)), f"{case}: local profile menu mismatch")
     if case == m.PALETTE:
         objectives = [[int(r["count"]) * abs(x - outputs[x]) for r in rows
                        for x in [int(r["typical_byte"])]] for outputs in port.options.values()]
@@ -82,7 +89,7 @@ def _check_contract(case, i, port, tables):
             else:
                 expected = [[s for s in (1, 2, 3) if str(s) in option] for _ in docs]
         elif case == m.CUTOFF:
-            origin = int(tables["wake"][0]["origin"])
+            origin = int(tables["release"][0]["entry_minute"])
             expected = [_finish(t, option) for t in range(origin, origin + 17)]
         elif case == m.PALETTE:
             expected = list(_curve(option))
@@ -97,7 +104,8 @@ def _check_contract(case, i, port, tables):
 def _oracle(case, parts, tables):
     """Compute error identities without calling the runtime simulators."""
     if case == m.CACHE:
-        return ["pool_capacity"] if 12 - sum(parts) < 0 else []
+        capacity = int(tables["release"][0]["pool_capacity_gib"])
+        return ["pool_capacity"] if capacity - sum(parts) < 0 else []
     if case == m.FIXTURES:
         # At tick zero the first X and first Y both acquire their single
         # fixtures. Neither can then release. With one direction, they drain.
@@ -133,10 +141,11 @@ def _oracle(case, parts, tables):
                 missing.append(doc["document"])
         return missing
     if case == m.CUTOFF:
-        start = t = int(tables["wake"][0]["origin"])
+        start = t = int(tables["release"][0]["entry_minute"])
+        deadline = int(tables["release"][0]["deadline_minute"])
         for phase in parts:
             t = _finish(t, phase)
-        return ["late"] if t > start + 8 else []
+        return ["late"] if t > deadline else []
     if case == m.PALETTE:
         result = bytes(range(256))
         for residue in parts:

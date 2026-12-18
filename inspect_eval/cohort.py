@@ -290,7 +290,7 @@ async def _stage(cohort: Cohort, attempts: list[Attempt], *, shared_volume: bool
         protected = [
             f"/workspace/{key}"
             for key in a.ticket.files
-            if key in ("run_checks.py", "artifact_cli.py", "cache_cli.py", "dispatch_cli.py", "test.py", "work_order.json")
+            if key in ("run_checks.py", "artifact_cli.py", "cache_cli.py", "dispatch_cli.py", "test.py", "work_order.json", "profile.csv")
         ]
         if protected:
             await _checked(a.sandbox, ["chmod", "444", *protected])

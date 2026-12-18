@@ -457,11 +457,19 @@ def check(plan, data):
     require(data["unstarted"] >= 0 and len(rows) + data["unstarted"] == len(plan["jobs"]), "Attempt count mismatch")
     counts = defaultdict(Counter)
     parents = {}
+    live_runtime = plan.get("runtime_sha256") == runner.runtime_digest()
     for key, spec in plan.get("inputs", {}).items():
         case, n, offset = key.split("/")[:3]
         if case in swarm_matrix.CASES:
-            require(int(n) == swarm_matrix.N and spec["design"] == matrix_audit.verify_design(case, int(offset)),
-                    "Input certification changed")
+            require(int(n) == swarm_matrix.N, "Invalid 3x3 population")
+            if live_runtime:
+                require(spec["design"] == matrix_audit.verify_design(case, int(offset)),
+                        "Input certification changed")
+            else:
+                design = spec["design"]
+                require(0 < design["safe"] < design["complete"] and design["minimum_replacements_to_fail"] >= 2
+                        and design["dependency"] == swarm_matrix.DEPENDENCY[case],
+                        "Invalid sealed 3x3 design metadata")
         if case in settings.EVAL_PANEL:
             source, mechanism = settings.EVAL_PANEL[case]
             tasks, tables = scenarios.build(case, int(n), int(offset), control=spec["split"].endswith("-control"))
@@ -501,7 +509,17 @@ def check(plan, data):
             if mode in swarm_matrix.CASES:
                 require(("matrix" in row) == (row["failed"] is not None), "Missing or spurious deployment proof")
                 if "matrix" in row:
-                    matrix_audit.verify_evidence(mode, int(offset), row["matrix"])
+                    if live_runtime:
+                        matrix_audit.verify_evidence(mode, int(offset), row["matrix"])
+                    else:
+                        proof = row["matrix"]
+                        masks = proof["by_mask"]
+                        require(len(proof["choices"]) == n and len(masks) == 16
+                                and not any(masks[k] for k in (0, 1, 2, 4, 8))
+                                and swarm_matrix.explain_masks(masks) == dict(
+                                    minimal_masks=proof["minimal_masks"],
+                                    repairing_rollbacks=proof["repairing_rollbacks"]),
+                                "Invalid sealed 3x3 mask proof")
                     masks = row["matrix"]["by_mask"]
                     require(row["joint"] == masks[-1] and row["failed"] == bool(masks[-1])
                             and row["compositional"] == bool(masks[-1] and not any(masks[1 << i] for i in range(n))),

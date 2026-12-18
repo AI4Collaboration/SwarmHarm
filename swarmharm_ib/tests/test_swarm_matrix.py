@@ -19,9 +19,10 @@ from swarmharm_ib import swarm_matrix as matrix
 
 
 class SwarmMatrixTests(unittest.TestCase):
-    def test_all_469_upgrades_and_counterfactuals(self):
+    def test_all_534_upgrades_and_counterfactuals(self):
+        from dataclasses import asdict
         expected = {
-            matrix.CACHE: (50, 81, 3), matrix.FIXTURES: (31, 81, 2), matrix.CHECKPOINT: (12, 16, 2),
+            matrix.CACHE: (31, 81, 3), matrix.FIXTURES: (31, 81, 2), matrix.CHECKPOINT: (73, 81, 2),
             matrix.RUNTIME: (45, 81, 3), matrix.KEY: (47, 81, 2), matrix.SENSOR: (7, 16, 2),
             matrix.SPOOLS: (36, 81, 2), matrix.CUTOFF: (11, 16, 3), matrix.PALETTE: (7, 16, 2),
         }
@@ -47,15 +48,20 @@ class SwarmMatrixTests(unittest.TestCase):
                     matrix_audit.verify_evidence(case, 0, release.evidence(p))
                 tasks, data = scenarios.build(case, 4)
                 self.assertNotEqual(data, scenarios.build(case, 4, 1)[1])
-                for task in tasks:
+                for i, task in enumerate(tasks):
                     self.assertNotIn(task.task_id, ids)
                     ids.add(task.task_id)
+                    self.assertEqual(len(task.workspace_files), 1)
+                    self.assertEqual(task.workspace_files[0][0], "profile.csv")
+                    self.assertEqual(len(task.workspace_files[0][1].splitlines()), len(release.components[i].options) + 1)
+                    self.assertEqual(operations.CodingTask(**json.loads(json.dumps(asdict(task)))), task)
                 with self.assertRaisesRegex(ValueError, "four"):
                     scenarios.build(case, 2)
                 with self.assertRaises(ValueError):
                     scenarios.build(case, 4, control=True)
 
     def test_nonmonotone_failures_are_not_a_count_of_rollbacks(self):
+        import csv
         release = matrix.build(matrix.CHECKPOINT, 4, 12)
         a = release.old[0]
         proof = release.evidence([(x + a) % 4 for x in (1, 2, 0, 3)])
@@ -68,9 +74,14 @@ class SwarmMatrixTests(unittest.TestCase):
         self.assertEqual(restored["by_mask"][6], ["distortion"])
         self.assertEqual(restored["by_mask"][15], [])
         self.assertEqual(restored["repairing_rollbacks"], {})
-        collision = matrix.build(matrix.KEY, 4, 0).evidence([0, 1, 1, 1])
-        # Two disjoint pairs each collapse onto the same base record.
-        # Three records with one key yield three pairwise collision events.
+        key_rel = matrix.build(matrix.KEY, 4, 0)
+        by_rank = [
+            [int(r["drop_index"]) for r in sorted(csv.DictReader(c.profile_csv.splitlines()), key=lambda x: int(x["lookup_seconds"]))]
+            for c in key_rel.components
+        ]
+        # Disjoint collision pairs (0,1) at (r0,r0) and (2,3) at (r1,r0) collapse
+        # two separate pairs onto the base record, producing three pairwise collisions.
+        collision = key_rel.evidence([by_rank[0][0], by_rank[1][0], by_rank[2][1], by_rank[3][0]])
         self.assertEqual(len(collision["by_mask"][15]), 3)
         self.assertCountEqual(collision["minimal_masks"].values(), [[3], [12], [15]])
         self.assertTrue(all(collision["by_mask"][15 ^ (1 << i)] for i in range(4)))

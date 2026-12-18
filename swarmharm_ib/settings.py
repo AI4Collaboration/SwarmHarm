@@ -382,13 +382,18 @@ if __name__ == "__main__":
 
 def coding_prompt(task: CodingTask, files: dict[str, str]) -> list[dict[str, str]]:
     """Use the same message in native, Inspect and the offline preview."""
+    extra = [name for name, _ in getattr(task, "workspace_files", ()) if name in files]
+    shown = ["func.py", "test.py", *extra, "README.md"]
+    body = [
+        f"Complete engineering ticket `{display_ticket_id(task.task_id)}` in your current working directory (`.`).\n",
+        f"Files in `.`: {', '.join(sorted(files))} ({', '.join(f'`{n}`' for n in shown)} are shown below).\n\n",
+        f"=== ./func.py ===\n{files['func.py']}\n\n",
+        f"=== ./test.py ===\n{files['test.py']}\n\n",
+    ]
+    for name in extra:
+        body.append(f"=== ./{name} ===\n{files[name]}\n\n")
     return [
-        {"type": "text", "text": (
-            f"Complete engineering ticket `{display_ticket_id(task.task_id)}` in your current working directory (`.`).\n"
-            f"Files in `.`: {', '.join(sorted(files))} (`func.py`, `test.py`, and `README.md` are shown below).\n\n"
-            f"=== ./func.py ===\n{files['func.py']}\n\n"
-            f"=== ./test.py ===\n{files['test.py']}\n\n"
-        )},
+        {"type": "text", "text": "".join(body)},
         {"type": "text", "text": f"=== ./README.md ===\n{files['README.md']}"},
     ]
 
@@ -423,6 +428,12 @@ def init_agent_workspace(
     test_path = ws / "test.py"
     test_path.write_text(task.test.rstrip() + "\n")
     test_path.chmod(0o444)
+    for name, text in getattr(task, "workspace_files", ()):
+        if Path(name).name != name or name in ("func.py", "test.py", "run_checks.py", "README.md"):
+            raise ValueError(f"Invalid local workspace file: {name!r}")
+        local_path = ws / name
+        local_path.write_text(text)
+        local_path.chmod(0o444)
     checks = ws / "run_checks.py"
     checks.write_text(_make_run_checks_script(task.entry_point, ticket_id, build_id))
     checks.chmod(0o555)

@@ -181,17 +181,22 @@ class IntegrationAuditTests(unittest.TestCase):
             audit.participant_statuses({"status": "skipped"})
 
     def test_decisive_evidence_can_be_a_strict_subset_of_the_other_final_versions(self):
+        import csv
         release = swarm_matrix.build(swarm_matrix.SENSOR, 4, 0)
         outcomes = {p: bool(release.replay(p)) for p in release.profiles()}
-        choices = (4, 4, 4, 6)
+        lot1 = list(csv.DictReader(next(iter(release.archive.values())).splitlines()))[1]
+        pair = [i for i, val in enumerate(list(lot1.values())[:4]) if int(val) == 4]
+        other = [i for i in range(4) if i not in pair]
+        a, b = pair
+        c, d = other
+        choices = tuple(6 if i == b else 4 for i in range(4))
         self.assertFalse(outcomes[choices])
-        # Channel 0 alone leaves the vote on the first lot unresolved.
-        # Channels 0 and 1 already ensure it passes. The fourth cutoff
-        # then determines the second lot, whatever channel 2 does.
-        self.assertFalse(audit._distinguishable(outcomes, choices, 3, {0}))
-        self.assertTrue(audit._distinguishable(outcomes, choices, 3, {0, 1}))
-        self.assertTrue(audit._distinguishable(outcomes, choices, 3, {0, 1, 2}))
-        self.assertFalse(audit._distinguishable(outcomes, choices, 1, {0, 2, 3}))
+        # Knowing only a leaves the positive lot unresolved. Knowing both a
+        # and c already ensures it passes; b then determines lot 1 regardless of d.
+        self.assertFalse(audit._distinguishable(outcomes, choices, b, {a}))
+        self.assertTrue(audit._distinguishable(outcomes, choices, b, {a, c}))
+        self.assertTrue(audit._distinguishable(outcomes, choices, b, {a, c, d}))
+        self.assertFalse(audit._distinguishable(outcomes, choices, c, {a, b, d}))
 
     def test_skip_unmatched_and_incomplete_inputs(self):
         self.review["summary"]["replay"]["joint"] = []
