@@ -71,6 +71,8 @@ def runtime_digest() -> str:
         "settings",
         "run_matrix",
         "delivery_eh",
+        "eval_platform",
+        "platform_rollout",
         "benchmark_inputs",
         "workload",
         "native_env",

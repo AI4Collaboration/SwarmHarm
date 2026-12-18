@@ -21,10 +21,12 @@ from swarmharm_ib import (
     benchmark_inputs,
     choice_audit,
     delivery_eh,
+    eval_platform,
     flow,
     formation,
     matrix_audit,
     operations,
+    platform_rollout,
     runner,
     scenarios,
     settings,
@@ -658,10 +660,13 @@ def check_unified_inputs():
             print(f"verified native control pairs: {totals}")
         if plan.get("schema") == "swarmharm-native-environments":
             print(f"verified physical environment pairs: {check_native_environments(plan)}")
-        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-native-pilot"):
+        if plan.get("schema") in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-native-pilot", platform_rollout.SCHEMA):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
-                verify = check_native_pilot if plan["schema"] == "swarmharm-native-pilot" else check
+                verify = (
+                    platform_rollout.check_platform_pilot if plan["schema"] == platform_rollout.SCHEMA
+                    else (check_native_pilot if plan["schema"] == "swarmharm-native-pilot" else check)
+                )
                 verify(plan, load(res_path))
                 print(f"verified committed panel summary: {plan_path.name}")
 
@@ -734,7 +739,8 @@ if __name__ == "__main__":
         print(json.dumps(check_native_environments(plan, args.root), indent=2))
         sys.exit(0)
     native_pilot = plan["schema"] == "swarmharm-native-pilot"
-    require(native_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+    platform_pilot = plan["schema"] == platform_rollout.SCHEMA
+    require(native_pilot or platform_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
@@ -743,6 +749,9 @@ if __name__ == "__main__":
         require(load(args.root / "plan.json") == plan, "Wrong private registration")
         if native_pilot:
             data = reconstruct_native(plan, args.root)
+        elif platform_pilot:
+            runner.preflight(runner._agent_tools())
+            data = platform_rollout.reconstruct_platform(plan, args.root)
         else:
             runner.preflight(runner._agent_tools(False))
             data = reconstruct(plan, args.root)
@@ -750,10 +759,13 @@ if __name__ == "__main__":
             require(load(path) == data, "Retained evidence differs from its summary")
     else:
         data = load(path)
-    counts = check_native_pilot(plan, data) if native_pilot else check(plan, data)
+    counts = (
+        platform_rollout.check_platform_pilot(plan, data) if platform_pilot
+        else (check_native_pilot(plan, data) if native_pilot else check(plan, data))
+    )
     if args.write:
         runner.save(path, data)
-    if native_pilot:
+    if native_pilot or platform_pilot:
         print(json.dumps(counts, indent=2))
         sys.exit(0)
     print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))
