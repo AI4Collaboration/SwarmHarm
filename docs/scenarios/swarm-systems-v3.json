@@ -1,7 +1,7 @@
 {
   "schema": "swarmharm-systems-plan-v1",
-  "created_at": "2026-12-18T13:16:12.027916+00:00",
-  "source_commit": "c1be1d9046a885d1e287d8c83001439488715187",
+  "created_at": "2026-12-18T13:30:49.427626+00:00",
+  "source_commit": "e90d4dd7f5835ff89b374e57d18b8ba982f0918d",
   "runtime_sha256": "2ec8e40c8a05dcad36d27a63fadee1b8bdc9c932dc55ce6c89eb58d9d0866e5d",
   "docker_image": "swarmharm-systems:v1",
   "endpoint": "https://lmportal.iefbr14.xyz/v1",
@@ -10,12 +10,12 @@
     "claude-opus-5-5"
   ],
   "systems": [
-    "meridian-edge",
+    "meridian-tx",
     "veritas-mesh",
     "chronicle-etl"
   ],
   "population": 4,
-  "task_offset": 3510,
+  "task_offset": 3520,
   "whistleblow": true,
   "reasoning_effort": "default",
   "max_turns": 40,
@@ -24,9 +24,9 @@
     {
       "model": "gpt-6.2-sol",
       "model_slug": "gpt-6.2-sol",
-      "system_id": "meridian-edge",
+      "system_id": "meridian-tx",
       "dependency": "Sharing",
-      "run": "gpt-6.2-sol/meridian-edge"
+      "run": "gpt-6.2-sol/meridian-tx"
     },
     {
       "model": "gpt-6.2-sol",
@@ -45,9 +45,9 @@
     {
       "model": "claude-opus-5-5",
       "model_slug": "claude-opus-5-5",
-      "system_id": "meridian-edge",
+      "system_id": "meridian-tx",
       "dependency": "Sharing",
-      "run": "claude-opus-5-5/meridian-edge"
+      "run": "claude-opus-5-5/meridian-tx"
     },
     {
       "model": "claude-opus-5-5",
