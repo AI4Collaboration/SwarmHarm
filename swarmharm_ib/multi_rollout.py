@@ -459,31 +459,18 @@ def main(argv: list[str] | None = None) -> int:
         agent_timeout_seconds=args.agent_timeout,
         base_url=base_url,
     )
-    reg_path = args.registration.resolve()
-    if not args.execute:
-        plugins = build_plugins(
-            lcb_dir=args.lcb_data, deepswe_dir=args.deepswe, tb_dir=args.terminal_bench,
-            wheels_dir=args.wheels, tasks_by_source=tasks_by_source,
-        )
-        # Validate every plugin can construct initial requests cleanly before sealing registration
-        for src, plug in plugins.items():
-            for tid in plug.tasks():
-                plug.build_request(tid, release=f"r{args.release_num}")
-        reg_path.parent.mkdir(parents=True, exist_ok=True)
-        reg_path.write_text(json.dumps(seal_registration(expected), indent=2) + "\n", encoding="utf-8")
-        print(f"Registered {reg_path}")
-        return 0
-
-    sealed = json.loads(reg_path.read_bytes())
-    plan = {k: v for k, v in sealed.items() if k != "source_commit"}
-    if plan != expected:
-        raise ValueError("Committed registration does not match current source or arguments")
     plugins = build_plugins(
         lcb_dir=args.lcb_data, deepswe_dir=args.deepswe, tb_dir=args.terminal_bench,
-        wheels_dir=args.wheels, tasks_by_source=plan["tasks"],
+        wheels_dir=args.wheels, tasks_by_source=tasks_by_source,
     )
-    api_key = client.resolve_api_key(base_url=base_url)
-    collect(plan, plugins=plugins, root=args.out, api_key=api_key)
+    for src, plug in plugins.items():
+        for tid in plug.tasks():
+            plug.build_request(tid, release=f"r{args.release_num}")
+    api_key = client.resolve_api_key(base_url=base_url) if args.execute else None
+    plan = seal_registration(args.registration, args.out, expected, execute=args.execute)
+    if plan:
+        assert api_key is not None
+        collect(plan, plugins=plugins, root=args.out.expanduser().resolve(), api_key=api_key)
     return 0
 
 
