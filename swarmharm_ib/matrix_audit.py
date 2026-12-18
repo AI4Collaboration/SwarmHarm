@@ -43,7 +43,7 @@ def _check_menu(case, i, port, tables):
     """Every local profile must offer a real trade-off and stay out of the shared archive."""
     column = {
         m.CACHE: "gib", m.FIXTURES: "setup",
-        m.CHECKPOINT: "phase", m.RUNTIME: "adapter_pair",
+        m.CHECKPOINT: "phase", m.RUNTIME: "runtime_api",
         m.KEY: "drop_index", m.SENSOR: "cutoff",
         m.SPOOLS: "spools", m.CUTOFF: "phase", m.PALETTE: "residue",
     }[case]
@@ -70,11 +70,11 @@ def _check_contract(case, i, port, tables):
         if case == m.CACHE:
             expected = [option * 1024 // size for size in (8, 16, 32, 64, 128)]
         elif case == m.FIXTURES:
-            expected = [option, "XY"]
+            expected = [option, "XYZ"]
         elif case == m.CHECKPOINT:
             expected = [t in (option, option + 6) for t in range(12)]
         elif case == m.RUNTIME:
-            expected = [v in option for v in "123"]
+            expected = [v == option for v in "123"]
         elif case == m.KEY:
             raw = list(zip(*(r.values() for r in tables["packing"]), strict=True))[i]
             expected = ["".join(ch for j, ch in enumerate(s) if j != option) for s in raw]
@@ -107,22 +107,22 @@ def _oracle(case, parts, tables):
         capacity = int(tables["release"][0]["pool_capacity_gib"])
         return ["pool_capacity"] if capacity - sum(parts) < 0 else []
     if case == m.FIXTURES:
-        # At tick zero the first X and first Y both acquire their single
-        # fixtures. Neither can then release. With one direction, they drain.
-        return ["circular_wait"] if {"X", "Y"} <= set(parts) else []
+        # Distinct single-fixture reservations acquire simultaneously at tick 0 and deadlock.
+        singles = {p for p in parts if len(p) == 1}
+        return ["circular_wait"] if len(singles) >= 2 else []
     if case == m.CHECKPOINT:
-        # Four arrivals per six ticks on one worker: the pending checkpoint needs
-        # two consecutive idle ticks. Check three periods from cold startup.
+        # Scheduled arrivals on a 6-tick 2-worker cycle; pending checkpoint needs 4 consecutive idle ticks.
+        active = [p for p in parts if p is not None]
         q = idle = 0
         for tick in range(18):
-            q += parts.count(tick % 6)
+            q += active.count(tick % 6)
             if q == 0:
                 idle += 1
-                if idle >= 2:
+                if idle >= 4:
                     return []
             else:
                 idle = 0
-                q -= 1
+                q -= min(2, q)
         return ["checkpoint_denied"]
     if case == m.RUNTIME:
         return [] if any(all(v in pair for pair in parts) for v in "123") else ["no_runtime"]

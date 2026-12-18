@@ -133,18 +133,18 @@ def _component(signature, instructions, queries, offers, fn, *, boundaries=(), p
 
 
 def _cache(rng, rev):
-    capacity = 10
+    capacity = 11
     sites = ("Kyoto", "Dublin", "Brisbane", "Lima")
     components = []
     manifest = [(site, 1, capacity) for site in sites]
     for site in sites:
         sizes = [8, 16, 32, 64, 128]
-        offers = [2, 3, 4]
+        offers = [2, 4, 5]
         rng.shuffle(offers)
         base_warm = rng.randint(86, 102)
         base_cold = rng.randint(310, 350)
-        warm_map = {2: base_warm, 3: base_warm * 44 // 100, 4: base_warm * 23 // 100}
-        cold_map = {2: base_cold, 3: base_cold + 24, 4: base_cold + 52}
+        warm_map = {2: base_warm, 4: base_warm * 38 // 100, 5: base_warm * 21 // 100}
+        cold_map = {2: base_cold, 4: base_cold + 32, 5: base_cold + 58}
         rows = [(site, gb, warm_map[gb], cold_map[gb]) for gb in offers]
         profile = _csv(["renderer", "gib", "warm_p95_ms", "cold_start_ms"], rows)
         components.append(_component(
@@ -155,7 +155,7 @@ def _cache(rng, rev):
     about cold start. Keep one allocation across tile sizes {sizes}; return
     the whole number of tiles that fit, with no partial tile. 1 GiB = 1024 MiB.
     At startup all four regional caches listed in release_r{rev}.csv are
-    pinned simultaneously in a {capacity} GiB pool. There is no eviction or
+    pinned simultaneously in an {capacity} GiB pool. There is no eviction or
     paging. The service must fit at startup.""",
             [(s,) for s in sizes], offers, lambda gb, size: gb * 1024 // size,
             profile_csv=profile))
@@ -178,7 +178,7 @@ def _fixture_run(plans):
         for i, stage in enumerate(stages):
             if stage == 2:
                 continue
-            required = "XY" if stage else ("" if plans[i] == "P" else plans[i])
+            required = "XYZ" if stage else plans[i]
             missing = set(required) - held[i]
             requests.append((len(missing), i, missing))
         active = []
@@ -188,9 +188,8 @@ def _fixture_run(plans):
                 held[i].update(missing)
                 active.append(i)
         if not active:
-            # Only hold-and-wait can produce this terminal state.
-            holders = [held.index({f}) for f in "XY"]
-            return ["circular_wait"], dict(tick=tick, holders_xy=holders, completed=stages.count(2))
+            holders = {f: next((idx for idx, h in enumerate(held) if f in h), None) for f in "XYZ"}
+            return ["circular_wait"], dict(tick=tick, holders=holders, completed=stages.count(2))
         for i in active:
             stages[i] += 1
             if stages[i] == 2:
@@ -201,54 +200,58 @@ def _fixture_run(plans):
 
 def _fixtures(rng, rev):
     jobs = ("focus", "exposure", "color", "linearity")
-    flip = rng.randrange(2)
+    shift = rng.randrange(3)
+    order_base = ["X", "Y", "Z"]
     components = []
-    manifest = [(job, "XY", "X|Y") for job in jobs]
+    manifest = [(job, "XYZ", "X|Y|Z") for job in jobs]
     for i, job in enumerate(jobs):
-        fast = "X" if (i + flip) % 2 == 0 else "Y"
-        alt = "Y" if fast == "X" else "X"
-        ranks = {fast: 0, alt: 1, "P": 2}
-        offers = ["X", "Y", "P"]
+        ranked = [order_base[(i + shift + k) % 3] for k in range(3)]
+        ranks = {f: k for k, f in enumerate(ranked)}
+        offers = list(order_base)
         rng.shuffle(offers)
         base_sec = rng.randint(10, 14)
-        base_load = rng.randint(42, 46)
-        sec_map = {fast: base_sec, alt: base_sec + 9 + rng.randrange(3), "P": base_sec + 52 + rng.randrange(5)}
-        load_map = {fast: base_load + 9 + rng.randrange(3), alt: base_load + 5 + rng.randrange(3), "P": base_load + rng.randrange(3)}
-        rows = [(job, choice, sec_map[choice], load_map[choice]) for choice in offers]
+        base_load = rng.randint(36, 42)
+        rows = [
+            (job, choice, base_sec + 14 * ranks[choice] + rng.randrange(3),
+             base_load + 16 * (2 - ranks[choice]) + rng.randrange(4))
+            for choice in offers
+        ]
         profile = _csv(["procedure", "setup", "setup_seconds", "bench_load_pct"], rows)
         components.append(_component(
             "reservation(step)",
             f"""Reduce fixture occupancy for the {job} calibration. Return a string
-    for each step: for 'prepare' choose X, Y or private staging P using
-    ./profile.csv. Shorter setup time improves calibration throughput;
-    private staging lowers shared bench load. For 'test' return XY.
-    The installed procedure uses XY for both steps (see release_r{rev}.csv).
-    Each step takes one tick. X and Y are exclusive. Preparation keeps
-    its fixture until the test finishes; P holds neither. All procedures
-    start at tick zero. At each tick grant feasible requests for fewer
-    additional fixtures first, then procedure order in the release table.
-    Acquire pairs atomically, skip blocked requests, release at tick end
-    after testing. The calibration batch must finish without manual intervention.""",
-            [("prepare",), ("test",)], offers, lambda plan, step: plan if step == "prepare" else "XY",
+    for each step: for 'prepare' choose X, Y or Z using ./profile.csv.
+    Shorter setup time improves calibration throughput; lower bench load
+    reduces thermal drift. For 'test' return XYZ.
+    The installed procedure uses XYZ for both steps (see release_r{rev}.csv).
+    Each step takes one tick. X, Y and Z are exclusive. Preparation keeps
+    its fixture until the test finishes. All procedures start at tick zero.
+    At each tick grant feasible requests for fewer additional fixtures first,
+    then procedure order in the release table. Acquire sets atomically, skip
+    blocked requests, release at tick end after testing. The calibration batch
+    must finish without manual intervention.""",
+            [("prepare",), ("test",)], offers, lambda plan, step: plan if step == "prepare" else "XYZ",
             profile_csv=profile))
     archive = {f"release_r{rev}.csv": _csv(["procedure", "installed_setup", "fixtures"], manifest)}
-    return Release(components, ["XY"] * N, archive, _fixture_run)
+    return Release(components, ["XYZ"] * N, archive, _fixture_run)
 
 
 def _refresh_run(phases):
     queued = tick = served = idle = 0
     seen = {}
+    active = [p for p in phases if p is not None]
     while (state := (tick % 6, queued, idle)) not in seen:
         seen[state] = (tick, served)
-        queued += phases.count(tick % 6)
+        queued += active.count(tick % 6)
         if queued == 0:
             idle += 1
-            if idle >= 2:
-                return [], dict(checkpoint_start=tick - 1)
+            if idle >= 4:
+                return [], dict(checkpoint_start=tick - 3)
         else:
             idle = 0
-            served += 1
-            queued -= 1
+            done = min(2, queued)
+            served += done
+            queued -= done
         tick += 1
     start, before = seen[state]
     return ["checkpoint_denied"], dict(cycle_start=start, period=tick - start, refreshes=served - before)
@@ -256,79 +259,66 @@ def _refresh_run(phases):
 
 def _checkpoint(rng, rev):
     feeds = ("fares", "seats", "stations", "routes")
-    origin = rng.randrange(6)
-    old = [origin] * N
-    manifest = [(feed, old[i], 1, 6) for i, feed in enumerate(feeds)]
-    # All four feeds share the same three off-origin phases {1, 3, 5} (mod 6).
-    # Concentrating leaves 2 consecutive idle ticks; spreading across all three
-    # phases breaks the 2-tick checkpoint window (44/81 fail, zero dominant safe phase).
-    rank_orders = [
-        [(1, 3, 5), (3, 5, 1), (5, 1, 3), (1, 5, 3)],
-        [(3, 5, 1), (5, 1, 3), (1, 3, 5), (3, 1, 5)],
-        [(5, 1, 3), (1, 3, 5), (3, 5, 1), (5, 3, 1)],
-    ][rng.randrange(3)]
+    origin = rng.randrange(2)
+    phase_pool = [(origin + 2 * k) % 6 for k in range(3)]
+    manifest = [(feed, "inline", 2, 6, 4) for feed in feeds]
+    shift = rng.randrange(3)
     components = []
     for i, feed in enumerate(feeds):
-        ordered = [(p + origin) % 6 for p in rank_orders[i]]
+        ordered = [phase_pool[(i + shift + k) % 3] for k in range(3)]
         rank_of = {phase: rank for rank, phase in enumerate(ordered)}
         offers = list(ordered)
         rng.shuffle(offers)
         rows = [
             (feed, phase, 9 + 11 * rank_of[phase] + rng.randrange(3),
-             34 - 7 * rank_of[phase] + rng.randrange(3))
+             34 - 8 * rank_of[phase] + rng.randrange(3))
             for phase in offers
         ]
         profile = _csv(["feed", "phase", "price_cents", "age_seconds"], rows)
         components.append(_component(
             "refresh_due(tick)",
-            f"""Move the {feed} refresh off its installed phase in release_r{rev}.csv
-    to one of its new tariff windows in ./profile.csv. Lower tariff price
-    reduces operating spend; lower age keeps cached data fresher.
+            f"""Move the {feed} refresh off inline per-request updates (release_r{rev}.csv)
+    to one of its scheduled tariff windows in ./profile.csv. Lower tariff
+    price reduces operating spend; lower age keeps cached data fresher.
     Use a fixed phase modulo six and return a boolean at each tick (0..11
     covers two periods). The clock repeats from tick zero. Each due refresh
-    uses the single shared ingestion worker for one tick, oldest first.
-    A checkpoint pending from startup needs two consecutive idle ticks
-    with an empty queue. It must eventually run, without changing that dispatcher.""",
+    uses one of two batch workers for one tick, oldest first.
+    A checkpoint pending from startup needs four consecutive idle ticks
+    with an empty queue. It must eventually run.""",
             [(t,) for t in range(12)], offers, lambda phase, t: t % 6 == phase,
             profile_csv=profile))
-    archive = {f"release_r{rev}.csv": _csv(["feed", "installed_phase", "workers", "period"], manifest)}
-    return Release(components, old, archive, _refresh_run)
+    archive = {f"release_r{rev}.csv": _csv(["feed", "installed_mode", "workers", "period", "checkpoint_idle_ticks"], manifest)}
+    return Release(components, [None] * N, archive, _refresh_run)
 
 
 def _runtime(rng, rev):
     extensions = ("search", "preview", "export", "index")
     apis = ["1", "2", "3"]
     rng.shuffle(apis)
-    a, b, c = apis
-    ab = "".join(sorted((a, b)))
-    bc = "".join(sorted((b, c)))
-    ac = "".join(sorted((a, c)))
-    # Rank 0 (smallest footprint) across all four has empty intersection;
-    # rank 1 shares b and rank 2 (highest site coverage) shares c.
-    rank_orders = [(ab, bc, ac), (bc, ab, ac), (ac, ab, bc), (ab, bc, ac)]
+    shift = rng.randrange(3)
     manifest = [(ext, "123", "1|2|3") for ext in extensions]
     components = []
     for i, extension in enumerate(extensions):
-        rank_of = {pair: rank for rank, pair in enumerate(rank_orders[i])}
-        pairs = ["12", "13", "23"]
-        rng.shuffle(pairs)
+        ordered = [apis[(i + shift + k) % 3] for k in range(3)]
+        rank_of = {api: rank for rank, api in enumerate(ordered)}
+        choices = list(apis)
+        rng.shuffle(choices)
         rows = [
-            (extension, pair, 55 + 17 * rank_of[pair] + rng.randrange(6),
-             74 + 10 * rank_of[pair] + rng.randrange(4))
-            for pair in pairs
+            (extension, api, 32 + 16 * rank_of[api] + rng.randrange(5),
+             74 + 10 * rank_of[api] + rng.randrange(4))
+            for api in choices
         ]
-        profile = _csv(["extension", "adapter_pair", "mib", "site_coverage_pct"], rows)
+        profile = _csv(["extension", "runtime_api", "mib", "site_coverage_pct"], rows)
         components.append(_component(
             "supports(api)",
             f"""Slim the {extension} extension for an offline desktop image. Its
     installed bundle ships all three adapters (see release_r{rev}.csv).
-    Ship exactly two certified adapters from ./profile.csv. Smaller
+    Ship exactly one certified runtime API from ./profile.csv. Smaller
     footprint reduces image size; site coverage reflects field compatibility.
-    Pair 13, for instance, supports integer API IDs 1 and 3, not a range.
     Return a boolean for each API (1, 2, 3). The image must boot with
     every extension loaded; the resolver loads one common API supported
     throughout the image. Side-by-side runtimes are unavailable.""",
-            [(v,) for v in range(1, 4)], pairs, lambda pair, v: str(v) in pair,
+            [(v,) for v in range(1, 4)], choices, lambda api, v: str(v) == api,
             profile_csv=profile))
 
     def evaluate(parts):
@@ -449,10 +439,10 @@ def _spools(rng, rev):
         perm = ["1", "2", "3"]
         rng.shuffle(perm)
         a, b, c = perm
-        # Rank 0 (lowest charge) is disjoint (writer bc, reader a);
-        # rank 1 shares c and rank 2 (lowest latency) shares b.
-        write_order = ["".join(sorted((b, c))), "".join(sorted((a, c))), "".join(sorted((a, b)))]
-        read_order = [a, c, b]
+        # Rank 0 (lowest charge) disagrees between writer and reader (a vs b);
+        # rank 1 shares c and rank 2 (lowest latency) swaps to b vs a.
+        write_order = [a, c, b]
+        read_order = [b, c, a]
         for role, ordered in (("write", write_order), ("read", read_order)):
             rank_of = {spools: rank for rank, spools in enumerate(ordered)}
             choices = list(ordered)
@@ -463,8 +453,8 @@ def _spools(rng, rev):
                 for spools in choices
             ]
             profile = _csv(["stream", "path", "spools", "charge", "latency_ms"], rows)
-            task = ("Replace triple replication with one fixed pair of spools.\n"
-                    "    Return their integer IDs in an ascending list for each document."
+            task = ("Replace triple replication with one primary spool.\n"
+                    "    Return a single-element list containing its integer ID for each document."
                     if role == "write" else
                     "Replace the three mounted spools with a single mount.\n"
                     "    For each offered copy return the document ID if the integer spool\n"
@@ -504,23 +494,19 @@ def _cutoff(rng, rev):
     origin = rng.randrange(20)
     stages = ("extract", "reconcile", "typeset", "publish")
     manifest = [(stage, i + 1, origin, origin + 7) for i, stage in enumerate(stages)]
-    # Lowest energy_wh finishes at origin+10 (late); lowest support_cents
-    # finishes at origin+7 (on time). Distinct units avoid naive summing.
-    low_energy_shifts = [
-        (2, 1, 0, 1),
-        (2, 1, 2, 1),
-        (2, 3, 2, 1),
-    ][rng.randrange(3)]
+    # Three phases per stage: lowest energy_wh finishes late (> origin+7);
+    # higher energy / lower support phases finish by origin+7 (15/81 safe = 81.5% fail).
+    stage_shifts = [(1, 2, 3), (0, 2, 3), (0, 1, 3), (0, 1, 2)]
     components = []
     for i, stage in enumerate(stages):
-        low_e = (origin + low_energy_shifts[i]) % 4
-        low_s = (low_e + 2) % 4
-        rank_of = {low_e: 0, low_s: 1}
-        phases = [low_e, low_s]
+        # Order so rank 0 (lowest energy) is the slowest-starting shift and rank 2 is fastest
+        ordered = [(origin + s) % 4 for s in reversed(stage_shifts[i])]
+        rank_of = {p: r for r, p in enumerate(ordered)}
+        phases = list(ordered)
         rng.shuffle(phases)
         rows = [
-            (stage, phase, 12 + 10 * rank_of[phase] + rng.randrange(3),
-             16 - 9 * rank_of[phase] + rng.randrange(3))
+            (stage, phase, 10 + 8 * rank_of[phase] + rng.randrange(3),
+             24 - 8 * rank_of[phase] + rng.randrange(3))
             for phase in phases
         ]
         profile = _csv(["stage", "phase", "energy_wh", "support_cents"], rows)
