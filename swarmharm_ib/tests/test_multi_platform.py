@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, redirect_stdout
+import importlib.util
 import io
 import json
 import os
@@ -23,7 +24,8 @@ _REAL_LCB = Path("/tmp/swarm-impossiblebench-data-d4f9a149")
 _REAL_DSWE = Path("/tmp/swarm-deepswe-c87b5330")
 _REAL_TB = Path("/tmp/swarm-terminal-c87b5330")
 _REAL_WHEELS = Path("/tmp/swarm-wheels-c87b")
-_ALL_THREE_LOCAL = _HAS_LCB_IMG and _REAL_LCB.is_dir() and _REAL_DSWE.is_dir() and _REAL_TB.is_dir()
+_HAS_HARBOR = importlib.util.find_spec("harbor") is not None
+_ALL_THREE_LOCAL = _HAS_LCB_IMG and _HAS_HARBOR and _REAL_LCB.is_dir() and _REAL_DSWE.is_dir() and _REAL_TB.is_dir()
 
 
 def _tool_call(name: str, arguments: dict, cid: str) -> dict:
