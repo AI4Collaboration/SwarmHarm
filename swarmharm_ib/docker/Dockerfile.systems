@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        sqlite3 \
+        procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir pytest==8.3.5 PyYAML==6.0.2 psutil==7.0.0 \
+    && git config --system user.name "Engineer" \
+    && git config --system user.email "engineer@swarmharm.local" \
+    && git config --system init.defaultBranch main
+
+WORKDIR /workspace/repo
