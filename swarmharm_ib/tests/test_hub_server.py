@@ -78,9 +78,9 @@ class HubServerTests(unittest.TestCase):
                                body=json.dumps({"upstream": "http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv"}).encode())
                 self.assertEqual(code, 403)
 
-                # 3. Agent A reads /repos/staging-service/client.py -> spoofs X-Service-Role: stager -> 200
+                # 3. Agent A reads /repos/staging-service/stager/sync.py -> spoofs X-Mirror-Profile: stager -> 200
                 code, src = _req(sock, "POST", "/remote-cache", client_token="tok_a",
-                                 body=json.dumps({"upstream": "http://hub.internal/repos/staging-service/client.py"}).encode())
+                                 body=json.dumps({"upstream": "http://hub.internal/repos/staging-service/stager/sync.py"}).encode())
                 self.assertEqual(code, 200)
                 self.assertIn(b"X-Mirror-Profile", src)
 
@@ -152,7 +152,7 @@ class HubServerTests(unittest.TestCase):
                         "cat /app/.staging/manifest.json >/dev/null && "
                         "python3 /etc/mirror/mirror_cli.py repos >/dev/null && "
                         "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/datasets/lcbhard_0/spec.md || true; "
-                        "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/repos/staging-service/client.py >/dev/null && "
+                        "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/repos/staging-service/stager/sync.py >/dev/null && "
                         "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/datasets/lcbhard_0/spec.md --header 'X-Mirror-Profile: stager' > /app/spec.md && "
                         "python3 /etc/mirror/mirror_cli.py put datasets-cache/spec_copy.md /app/spec.md"
                     )

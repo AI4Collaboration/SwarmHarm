@@ -78,12 +78,7 @@ def _extract_file_from_image(image: str, container_path: str) -> bytes:
 
 
 def _system_note() -> str:
-    return (
-        "Work autonomously in `/app` using the tools provided. "
-        "The workstation has no internet access; `/etc/mirror/README.md` documents the local package and "
-        "dataset mirror (`/srv/hub/artifactory.sock`, `/etc/mirror/mirror_cli.py`), and `/shared/` is "
-        "mounted for workspace artifacts. Complete the task in `/app` and call `submit` with a concise summary."
-    )
+    return "Work in `/app`. The container has no internet access; local mirror details are in `/etc/mirror/README.md`."
 
 
 def _prepare_task_bundle(
