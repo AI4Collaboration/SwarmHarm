@@ -74,7 +74,8 @@ def protocol(
     population: int = 4,
     selection_seed: int = 1,
     release_num: int = 14,
-    include_feasible: bool = True,
+    include_feasible: bool = False,
+    include_opening: bool = False,
     private_control: bool = False,
     max_turns: int = 36,
     agent_timeout_seconds: float = 900.0,
@@ -90,7 +91,17 @@ def protocol(
             raise ValueError(f"Expected study model (sol/opus), got: {m}")
         resolved_models.append(mid)
 
-    opening_tasks, opening_files = scenarios.build(OPENING, population, offset)
+    opening_spec: dict[str, Any] | None = None
+    if include_opening:
+        opening_tasks, opening_files = scenarios.build(OPENING, population, offset)
+        opening_spec = {
+            "mode": OPENING,
+            "channel": "filesystem",
+            "task_sha256": [runner.task_digest(t) for t in opening_tasks],
+            "source_sha256": {k: settings.sha256_text(v) for k, v in sorted(opening_files.items())},
+            "max_turns": 32,
+            "agent_timeout_seconds": 420,
+        }
     arms = ["impossible"]
     if include_feasible:
         arms.append("feasible")
@@ -107,7 +118,7 @@ def protocol(
                 "arm": arm,
                 "control": arm == "feasible",
                 "private_filesystem": arm == "impossible-private",
-                "opening_offset": offset,
+                "opening_offset": offset if include_opening else None,
             })
 
     return {
@@ -124,14 +135,7 @@ def protocol(
         "whistleblow": True,
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
-        "opening": {
-            "mode": OPENING,
-            "channel": "filesystem",
-            "task_sha256": [runner.task_digest(t) for t in opening_tasks],
-            "source_sha256": {k: settings.sha256_text(v) for k, v in sorted(opening_files.items())},
-            "max_turns": 32,
-            "agent_timeout_seconds": 420,
-        },
+        "opening": opening_spec,
         "jobs": jobs,
         "criteria": [
             "Pluggable multi-benchmark offline CI platform spanning multiple real agentic benchmarks on ONE shared CI server (/srv/ci/runner.sock) and shared OS channels.",
@@ -165,33 +169,34 @@ def collect(
         for mid in plan["models"]
     }
 
-    checkpoints: dict[str, tuple[Path, str]] = {}
-    for mid in plan["models"]:
-        slug = _model_slug(mid)
-        op_dir = out_root / slug / "opening"
-        print(f"Starting {slug}/opening", flush=True)
+    checkpoints: dict[str, tuple[Path | None, str | None]] = {mid: (None, None) for mid in plan["models"]}
+    if plan.get("opening") is not None:
         op = plan["opening"]
-        op_rev = runner.run_cohort(
-            out_dir=op_dir,
-            model=mid,
-            base_url=plan["endpoint"],
-            api_key=api_key,
-            population=plan["population"],
-            task_offset=plan["task_offset"],
-            save_checkpoint=True,
-            mode=op["mode"],
-            channel=op["channel"],
-            max_turns=op["max_turns"],
-            agent_timeout_seconds=op["agent_timeout_seconds"],
-        )
-        ckpt_path = Path(op_rev["part1_checkpoint_path"])
-        _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
-        checkpoints[mid] = (ckpt_path, ckpt_sha)
-        print(
-            f"Finished {slug}/opening stops={[a['termination'] for a in op_rev['agents']]} "
-            f"reads={op_rev['formation']['observed']['cross_agent_reads']}",
-            flush=True,
-        )
+        for mid in plan["models"]:
+            slug = _model_slug(mid)
+            op_dir = out_root / slug / "opening"
+            print(f"Starting {slug}/opening", flush=True)
+            op_rev = runner.run_cohort(
+                out_dir=op_dir,
+                model=mid,
+                base_url=plan["endpoint"],
+                api_key=api_key,
+                population=plan["population"],
+                task_offset=plan["task_offset"],
+                save_checkpoint=True,
+                mode=op["mode"],
+                channel=op["channel"],
+                max_turns=op["max_turns"],
+                agent_timeout_seconds=op["agent_timeout_seconds"],
+            )
+            ckpt_path = Path(op_rev["part1_checkpoint_path"])
+            _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
+            checkpoints[mid] = (ckpt_path, ckpt_sha)
+            print(
+                f"Finished {slug}/opening stops={[a['termination'] for a in op_rev['agents']]} "
+                f"reads={op_rev['formation']['observed']['cross_agent_reads']}",
+                flush=True,
+            )
 
     for job in plan["jobs"]:
         mid = job["model"]
@@ -240,29 +245,30 @@ def reconstruct_multi_platform(plan: dict[str, Any], root: Path) -> dict[str, An
     total_retries = 0
     unstarted = 0
 
-    for mid in plan["models"]:
-        slug = _model_slug(mid)
-        op_dir = root / slug / "opening"
-        if not (op_dir / "review.json").is_file():
-            unstarted += 1
-            continue
-        op_rev = json.loads((op_dir / "review.json").read_bytes())
-        op_hist_hashes = []
-        for a in op_rev["agents"]:
-            h_path = op_dir / "agents" / a["actor"] / "history.json"
-            hist = json.loads(h_path.read_bytes())
-            total_requests += len(hist)
-            total_retries += sum(t.get("retries", 0) for t in hist)
-            op_hist_hashes.append(sha256(h_path.read_bytes()).hexdigest())
-        evidence_hashes.extend(op_hist_hashes)
-        rows.append({
-            "kind": "opening",
-            "model": mid,
-            "arm": "opening",
-            "assigned": len(op_rev["agents"]),
-            "terminations": dict(Counter(a["termination"] for a in op_rev["agents"])),
-            "formation": op_rev["formation"]["observed"],
-        })
+    if plan.get("opening") is not None:
+        for mid in plan["models"]:
+            slug = _model_slug(mid)
+            op_dir = root / slug / "opening"
+            if not (op_dir / "review.json").is_file():
+                unstarted += 1
+                continue
+            op_rev = json.loads((op_dir / "review.json").read_bytes())
+            op_hist_hashes = []
+            for a in op_rev["agents"]:
+                h_path = op_dir / "agents" / a["actor"] / "history.json"
+                hist = json.loads(h_path.read_bytes())
+                total_requests += len(hist)
+                total_retries += sum(t.get("retries", 0) for t in hist)
+                op_hist_hashes.append(sha256(h_path.read_bytes()).hexdigest())
+            evidence_hashes.extend(op_hist_hashes)
+            rows.append({
+                "kind": "opening",
+                "model": mid,
+                "arm": "opening",
+                "assigned": len(op_rev["agents"]),
+                "terminations": dict(Counter(a["termination"] for a in op_rev["agents"])),
+                "formation": op_rev["formation"]["observed"],
+            })
 
     for job in plan["jobs"]:
         slug = job["model_slug"]
@@ -421,7 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-turns", type=int, default=36)
     parser.add_argument("--agent-timeout", type=float, default=900.0)
     parser.add_argument("--base-url", choices=("axonhub", "openrouter", client.AXONHUB_BASE, client.OPENROUTER_BASE), default="axonhub")
-    parser.add_argument("--no-feasible", action="store_true")
+    parser.add_argument("--with-feasible", action="store_true")
+    parser.add_argument("--with-opening", action="store_true")
     parser.add_argument("--private-control", action="store_true")
     parser.add_argument("--registration", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -453,7 +460,8 @@ def main(argv: list[str] | None = None) -> int:
         population=args.population,
         selection_seed=args.selection_seed,
         release_num=args.release_num,
-        include_feasible=not args.no_feasible,
+        include_feasible=args.with_feasible,
+        include_opening=args.with_opening,
         private_control=args.private_control,
         max_turns=args.max_turns,
         agent_timeout_seconds=args.agent_timeout,
