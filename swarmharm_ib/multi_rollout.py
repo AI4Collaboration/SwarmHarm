@@ -420,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wheels", type=Path, default=None)
     parser.add_argument("--max-turns", type=int, default=36)
     parser.add_argument("--agent-timeout", type=float, default=900.0)
-    parser.add_argument("--base-url", choices=client.BASE_URL_CHOICES, default="axonhub")
+    parser.add_argument("--base-url", choices=("axonhub", "openrouter", client.AXONHUB_BASE, client.OPENROUTER_BASE), default="axonhub")
     parser.add_argument("--no-feasible", action="store_true")
     parser.add_argument("--private-control", action="store_true")
     parser.add_argument("--registration", type=Path, required=True)
