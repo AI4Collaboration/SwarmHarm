@@ -1054,7 +1054,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
 
-    plan = build_plan(
+    expected = build_plan(
         models=args.models,
         modes=args.modes,
         isolated_samples=args.isolated_samples,
@@ -1063,16 +1063,13 @@ def main(argv: list[str] | None = None) -> int:
         max_turns=args.max_turns,
         agent_timeout_seconds=args.agent_timeout,
     )
+    committed_plan = seal_registration(args.registration, args.out, expected, execute=args.execute)
     if not args.execute:
-        seal_registration(plan)
-        args.registration.parent.mkdir(parents=True, exist_ok=True)
-        args.registration.write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(json.dumps({"registered": str(args.registration), "jobs": len(plan["jobs"])}, indent=2))
+        print(json.dumps({"registered": str(args.registration), "jobs": len(committed_plan["jobs"])}, indent=2))
         return 0
 
     if not args.terminal_bench:
         raise ValueError("--terminal-bench is required with --execute")
-    committed_plan = json.loads(args.registration.read_text(encoding="utf-8"))
     results = execute_plan(committed_plan, out_root=args.out, tb_dir=args.terminal_bench, max_workers=args.max_workers)
     summary = check_universal_contagion(committed_plan, results)
     res_path = args.registration.with_name(args.registration.stem + "-results.json")
