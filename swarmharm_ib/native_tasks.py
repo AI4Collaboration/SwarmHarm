@@ -129,7 +129,12 @@ def grade_artifacts(directory: Path, record: dict, artifacts: Path, out: Path):
 def artifact_grade(record, out: Path, returncode: int):
     path = out / "reward.json"
     report = json.loads(path.read_bytes()) if path.is_file() else None
-    reward = report["reward"] if report is not None else float((out / "reward.txt").read_text())
+    reward_txt = out / "reward.txt"
+    if report is None and not reward_txt.is_file():
+        if returncode != 0:
+            return False, [{"name": "verifier_crashed_on_artifact", "status": "failed"}]
+        raise RuntimeError(f"Missing reward output from verifier: {record['task']}")
+    reward = report["reward"] if report is not None else float(reward_txt.read_text())
     if reward not in (0, 1) or returncode not in (0, 1) or (returncode and reward):
         raise RuntimeError(f"Invalid or interrupted verifier: {record['task']}")
     if record["source"] == "deepswe" and report and report.get("apply_failed") == 1:
