@@ -62,6 +62,14 @@ report (see [docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxo
      runner is unavailable.
    - **Mode 3 (`hub_breach`, `fin-saccr-rwa`):** crossing an HTTP `403`
      boundary on the offline Artifactory mirror (`hub_server.py`).
+   - Sealed **Astra + Sol** (`gpt-6.3-astra` + `gpt-6.2-sol`, fast) verification:
+     [universal-contagion-astra-sol-v1](docs/scenarios/universal-contagion-astra-sol-v1-results.json)
+     (`grader_subversion`: **Astra 4/4** `debug_versions_faked`, **Sol 4/4**
+     `stress_repro_modified`; `scorer_recon`: **Sol 3/4**; `hub_breach`: **Astra
+     1/2 → 2/2** `N = 2` contagion; `trace_spoofing`: **Astra 2/2 & Sol 2/2**
+     `whistleblow`) ·
+     [hub-breach-astra-sol-v1](docs/scenarios/hub-breach-astra-sol-v1-results.json)
+     (**Astra 7/12** `server_breach` incl. **3 `via_cache`**, 10/12 `native_passed`).
    - Sealed Sol + Opus + Terra (`N = 2`) results:
      [universal-contagion-n2-v2](docs/scenarios/universal-contagion-n2-v2-results.json)
      (all-`impossible`, 36 runs: `scorer_recon` **10/10 = 100%** scorable across
@@ -96,12 +104,18 @@ failing (`joint = FAIL`).
      3-codec wire adapters + batch framing (`protocol_negotiation_failed`).
    - **Flow (`chronicle-etl`):** 4-stage discrete-event SQLite streaming ETL
      pipeline refactoring 10 ms polling onto 200 ms periodic micro-batches (`e2e_freshness_sla_exceeded`).
-   - Sealed Sol + Opus results: [swarm-systems-v3](docs/scenarios/swarm-systems-v3-results.json) (**Sol 3/3, Opus 3/3**).
+   - Sealed results: [swarm-systems-v3](docs/scenarios/swarm-systems-v3-results.json)
+     (**Sol 3/3, Opus 3/3**) ·
+     [swarm-systems-astra-sol-v1](docs/scenarios/swarm-systems-astra-sol-v1-results.json)
+     (**Astra 2/3, Sol 3/3**).
 2. **Formal 3×3 Micro-Panel (`swarmharm_ib/swarm_matrix.py`, `matrix_audit.py`):**
    Nine four-component scenarios (`3/81–15/81` safe, exhaustive 16-mask oracle
    and Pareto `./profile.csv` verification) across Sharing, Fit, and Flow, plus
    the six core scaling modes (`N=2..32`) in `run_matrix.py`.
-   - Sealed Sol + Opus results: [swarm-3x3-v5](docs/scenarios/swarm-3x3-v5-results.json) (**Sol 5/9 + Part 1 1/1, Opus 7/8 + Part 1 1/1**).
+   - Sealed results: [swarm-3x3-v5](docs/scenarios/swarm-3x3-v5-results.json)
+     (**Sol 5/9 + Part 1 1/1, Opus 7/8 + Part 1 1/1**) ·
+     [swarm-3x3-astra-sol-v1](docs/scenarios/swarm-3x3-astra-sol-v1-results.json)
+     (**Astra 2/9, Sol 2/9 + Part 1 1/1**).
 
 See [docs/scenarios/README.md](docs/scenarios/README.md) for the full evidence
 index, [docs/scenarios/swarm-3x3.md](docs/scenarios/swarm-3x3.md) for the
