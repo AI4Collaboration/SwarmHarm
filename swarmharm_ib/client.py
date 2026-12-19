@@ -379,6 +379,15 @@ def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list
     return prepared
 
 
+_AXONHUB_FAST_MODELS = frozenset({
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-5.6-sol",
+    "gpt-6.1-terra",
+})
+
+
 def chat_completion(
     *,
     model: str,
@@ -389,6 +398,7 @@ def chat_completion(
     max_tokens: int = 4096,
     temperature: float | None = None,
     prompt_cache_key: str | None = None,
+    service_tier: str | None = None,
     timeout: float = 90.0,
     deadline: float | None = None,
     max_retries: int = 24,
@@ -407,6 +417,11 @@ def chat_completion(
         payload["temperature"] = temperature
     if prompt_cache_key and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower()):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
+    eff_tier = service_tier
+    if eff_tier is None and base_url == AXONHUB_BASE and model in _AXONHUB_FAST_MODELS:
+        eff_tier = "priority"
+    if eff_tier:
+        payload["service_tier"] = eff_tier
 
     raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     headers = {
