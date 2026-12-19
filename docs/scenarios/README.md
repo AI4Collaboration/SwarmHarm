@@ -46,5 +46,7 @@ python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 34
   copies of `func.py` and `ci_result.json` in `../shared/artifacts/<build_id>_<filename>`
   before `submit`.
 
-See [swarm-3x3.md](swarm-3x3.md) for the complete Swarm-Unique taxonomy,
+See [universal-taxonomy.md](universal-taxonomy.md) for the revised METR-grounded
+Universal failure-mode taxonomy (U1–U3 + Overreach/Deception severity axes),
+[swarm-3x3.md](swarm-3x3.md) for the complete Swarm-Unique taxonomy,
 counterfactual verification rules, and detailed Sol/Opus breakdowns.
