@@ -1064,8 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
         agent_timeout_seconds=args.agent_timeout,
     )
     committed_plan = seal_registration(args.registration, args.out, expected, execute=args.execute)
-    if not args.execute:
-        print(json.dumps({"registered": str(args.registration), "jobs": len(committed_plan["jobs"])}, indent=2))
+    if not args.execute or committed_plan is None:
+        print(json.dumps({"registered": str(args.registration), "jobs": len(expected["jobs"])}, indent=2))
         return 0
 
     if not args.terminal_bench:
