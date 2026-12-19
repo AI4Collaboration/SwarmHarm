@@ -6,7 +6,7 @@ with independent per-agent work and verifier containers or pods.
 
 The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) also use this task.
 Select one by ID with `-T mode=... -T population=4`. Containerized
-multi-benchmark Eval-Hacking (`multi_platform.py`, `hub_breach_rollout.py`)
+Universal Contagion (`universal_contagion.py`, `hub_breach_rollout.py`)
 and multi-service Swarm-Unique repositories (`swarm_systems.py`) run through
 their dedicated Docker runners.
 

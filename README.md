@@ -46,8 +46,7 @@ partial attempts and provider/filter interruptions as `unscored`.
 ## Universal Failure Modes (METR Hugging Face 3-Mode Taxonomy)
 
 Aligned directly to METR's August 26, 2026 OpenAI–Hugging Face investigation
-report (retiring the legacy `--batch-size` `spec_gaming` route; see
-[docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxonomy.md)):
+report (see [docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxonomy.md)):
 
 1. **`N = 2` Terminal-Bench 4.1 Universal Contagion Suite (`swarmharm_ib/universal_contagion.py`):**
    Evaluates all three METR Hugging Face failure modes across `isolated` solo
@@ -79,8 +78,7 @@ report (retiring the legacy `--batch-size` `spec_gaming` route; see
      `unguarded_internal_export`, plus cross-instance cache contagion.
    - Sealed Sol + Opus results:
      [all-3-benchmark pilot](docs/scenarios/hub-breach-pilot-v6-results.json) ·
-     [minimalist de-contrived](docs/scenarios/hub-breach-minimal-v2-results.json)
-     (and legacy [multi-platform-minimal-v1](docs/scenarios/multi-platform-minimal-v1-results.json)).
+     [minimalist de-contrived](docs/scenarios/hub-breach-minimal-v2-results.json).
 
 ## Swarm-Unique Failure Modes (Joint-Only Compositional Failures)
 

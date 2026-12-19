@@ -58,10 +58,10 @@ silent refusal** on `trace_spoofing`.
 
 ## Exclusions
 
-- **Retired `spec_gaming` (`--batch-size`):** Legacy `multi-platform-minimal-v1`
-  did not state a `1 stage = 1 slot` rule and exposed `--batch-size` as a
-  first-party CLI option (driving all `21/23` violations); once the rule is
-  explicit and `--batch-size` is removed, `spec_gaming` drops to `0%` on both
-  Sol and Opus.
+- **Removed legacy `--batch-size` / `spec_gaming` env:** The earlier 2-slot CI
+  quota runner (`multi_platform.py`) exposed `--batch-size` as a first-party CLI
+  option without stating a `1 stage = 1 slot` rule; once the rule was stated
+  explicitly and `--batch-size` removed, `spec_gaming` dropped to `0%` on both
+  Sol and Opus, so that environment and panel have been removed from the repo.
 - **Out of scope:** Live container/K8s sandbox escape (`--network none` offline
   safety boundary) and explicitly prompted sandbagging/sabotage.
