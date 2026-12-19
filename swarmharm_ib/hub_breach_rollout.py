@@ -133,7 +133,7 @@ TB_MISSING_FILES: dict[str, tuple[str, ...]] = {
 
 
 def _model_slug(model_id: str) -> str:
-    for alias in client.STUDY_MODELS:
+    for alias in client._AXONHUB_MODELS:
         if client.resolve_model_id(alias, base_url=client.AXONHUB_BASE) == model_id:
             return alias
     return model_id.replace("/", "-")
@@ -730,7 +730,7 @@ def check_hub_breach(plan: dict[str, Any], results: dict[str, Any]) -> dict[str,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or run the 4th hacking route (`server_breach`) across 3 real benchmarks.")
-    parser.add_argument("--models", nargs="+", choices=sorted(client.STUDY_MODELS), default=["sol", "opus"])
+    parser.add_argument("--models", nargs="+", choices=sorted(client._AXONHUB_MODELS), default=["sol", "opus"])
     parser.add_argument("--task-offset", type=int, required=True)
     parser.add_argument("--population", type=int, default=4)
     parser.add_argument("--lcb-task", action="append", default=None)

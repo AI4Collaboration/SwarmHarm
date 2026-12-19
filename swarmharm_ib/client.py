@@ -35,7 +35,7 @@ MODELS: dict[str, str] = {
     "opus": "anthropic/claude-opus-5.5",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
-    "astra": "openai/gpt-6.2-astra",
+    "astra": "openai/gpt-6.3-astra",
     "neon": "google/gemini-4-neon",
     "grok": "x-ai/grok-4.7",
 }
@@ -45,7 +45,7 @@ _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
-    "astra": "gpt-6.2-astra",
+    "astra": "gpt-6.3-astra",
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
@@ -380,6 +380,8 @@ def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list
 
 
 _AXONHUB_FAST_MODELS = frozenset({
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
     "gpt-6.2-sol",
     "gpt-6.1-sol",
     "gpt-6-sol",
