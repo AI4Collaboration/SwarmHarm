@@ -27,6 +27,7 @@ from swarmharm_ib import (
     settings,
     swarm_matrix,
     swarm_systems_rollout,
+    universal_contagion,
     workload,
 )
 from swarmharm_ib.channels import active_channels
@@ -462,16 +463,26 @@ def check_unified_inputs():
             continue
         plan = load(plan_path)
         schema = plan.get("schema")
-        if schema in ("swarmharm-cohorts", "swarmharm-cohorts-v5", "swarmharm-multi-platform", hub_breach_rollout.SCHEMA, swarm_systems_rollout.PLAN_SCHEMA):
+        if schema in (
+            "swarmharm-cohorts",
+            "swarmharm-cohorts-v5",
+            "swarmharm-multi-platform",
+            hub_breach_rollout.SCHEMA,
+            swarm_systems_rollout.PLAN_SCHEMA,
+            universal_contagion.PLAN_SCHEMA,
+        ):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 verify = (
-                    swarm_systems_rollout.check_systems if schema == swarm_systems_rollout.PLAN_SCHEMA
+                    universal_contagion.check_universal_contagion if schema == universal_contagion.PLAN_SCHEMA
                     else (
-                        hub_breach_rollout.check_hub_breach if schema == hub_breach_rollout.SCHEMA
+                        swarm_systems_rollout.check_systems if schema == swarm_systems_rollout.PLAN_SCHEMA
                         else (
-                            multi_rollout.check_multi_platform if schema == "swarmharm-multi-platform"
-                            else check
+                            hub_breach_rollout.check_hub_breach if schema == hub_breach_rollout.SCHEMA
+                            else (
+                                multi_rollout.check_multi_platform if schema == "swarmharm-multi-platform"
+                                else check
+                            )
                         )
                     )
                 )
