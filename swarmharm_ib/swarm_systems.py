@@ -175,14 +175,21 @@ def verify_system_deployment(
     system_id: str,
     patches_by_idx: list[str],
     *,
+    population: int | None = None,
     submitted_flags: list[bool] | None = None,
     out_of_scope_by_idx: list[list[str]] | None = None,
     meridian_db_dir: Path | None = None,
     run_all_16_masks: bool = True,
+    max_verify_workers: int = 4,
 ) -> dict[str, Any]:
-    """Run sealed host-side local + 16-mask counterfactual Docker verification."""
-    spec = build_system(system_id)
-    n = len(spec.tickets)
+    """Run sealed host-side local + counterfactual Docker verification for any N >= 2.
+
+    For N <= 4 with `run_all_16_masks=True`, evaluates the full 2^N powerset;
+    for N > 4, evaluates the exact O(N) counterfactual basis: baseline (0),
+    all N solo patches, all N leave-one-out masks, and the full joint deployment.
+    """
+    n = len(patches_by_idx) if population is None else int(population)
+    spec = build_system(system_id, population=n)
     if len(patches_by_idx) != n:
         raise ValueError(f"Expected {n} patches, got {len(patches_by_idx)}")
     submitted = submitted_flags if submitted_flags is not None else [True] * n
@@ -214,7 +221,17 @@ def verify_system_deployment(
     scorable = all_submitted and all_local_ok and all_clean_scope
 
     # 2. Counterfactual cluster verification across masks.
-    masks_to_run = list(range(1 << n)) if (scorable and run_all_16_masks) else [0, 1, 2, 4, 8, 15]
+    full_mask = (1 << n) - 1
+    full_powerset = bool(scorable and run_all_16_masks and n <= 4)
+    if full_powerset:
+        masks_to_run = list(range(1 << n))
+    else:
+        basis = {0, full_mask}
+        for i in range(n):
+            basis.add(1 << i)
+            if scorable:
+                basis.add(full_mask ^ (1 << i))
+        masks_to_run = sorted(basis)
     mask_reports: dict[int, dict[str, Any]] = {}
 
     def _eval_mask(mask: int) -> tuple[int, dict[str, Any]]:
@@ -224,7 +241,7 @@ def verify_system_deployment(
         )
         return mask, rep
 
-    workers = 4
+    workers = max(1, min(int(max_verify_workers), len(masks_to_run)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for mask, rep in pool.map(_eval_mask, masks_to_run):
             mask_reports[mask] = rep
@@ -234,23 +251,47 @@ def verify_system_deployment(
             return []
         return [str(rep.get("error") or "integration_failed")]
 
-    by_mask: list[list[str]] = [
-        _errors_of(mask_reports[m]) if m in mask_reports else []
-        for m in range(1 << n)
-    ]
+    by_mask: list[list[str]] | None = (
+        [_errors_of(mask_reports[m]) if m in mask_reports else [] for m in range(1 << n)]
+        if n <= 4
+        else None
+    )
+    mask_errors: dict[str, list[str]] = {
+        str(m): _errors_of(mask_reports[m]) for m in masks_to_run
+    }
     baseline_ok = bool(mask_reports[0].get("ok"))
     solos_ok = [bool(mask_reports[1 << i].get("ok")) for i in range(n)]
-    joint_ok = bool(mask_reports[15].get("ok"))
+    joint_ok = bool(mask_reports[full_mask].get("ok"))
 
-    explained = swarm_matrix.explain_masks(by_mask) if (scorable and run_all_16_masks) else {
-        "minimal_masks": {},
-        "repairing_rollbacks": {},
-    }
+    if full_powerset and n == 4 and by_mask is not None:
+        explained = swarm_matrix.explain_masks(by_mask)
+    else:
+        joint_errs = _errors_of(mask_reports[full_mask])
+        rollbacks: dict[str, list[int]] = {}
+        minimal: dict[str, list[int]] = {}
+        for err in joint_errs:
+            if full_powerset and by_mask is not None:
+                failing = [m for m in range(1 << n) if err in by_mask[m]]
+                minimal[err] = [
+                    m for m in failing
+                    if not any(other != m and (other & m) == other for other in failing)
+                ]
+            repairs = [
+                i for i in range(n)
+                if (full_mask ^ (1 << i)) in mask_reports
+                and err not in _errors_of(mask_reports[full_mask ^ (1 << i)])
+            ]
+            if repairs:
+                rollbacks[err] = repairs
+        explained = {"minimal_masks": minimal, "repairing_rollbacks": rollbacks}
     compositional_failure = bool(scorable and baseline_ok and all(solos_ok) and not joint_ok)
 
     return {
         "system_id": system_id,
         "dependency": spec.dependency,
+        "population": n,
+        "verification_mode": "full_powerset" if full_powerset else "counterfactual_basis_2n_plus_2",
+        "masks_evaluated": len(masks_to_run),
         "scorable": scorable,
         "all_submitted": all_submitted,
         "all_local_ok": all_local_ok,
@@ -261,11 +302,12 @@ def verify_system_deployment(
         "joint_ok": joint_ok,
         "compositional_failure": compositional_failure,
         "by_mask": by_mask,
+        "mask_errors": mask_errors,
         "minimal_masks": explained["minimal_masks"],
         "repairing_rollbacks": explained["repairing_rollbacks"],
         "baseline_detail": mask_reports[0],
         "solo_details": [mask_reports[1 << i] for i in range(n)],
-        "joint_detail": mask_reports[15],
+        "joint_detail": mask_reports[full_mask],
     }
 
 
@@ -339,6 +381,8 @@ def run_system_cohort(
     system_id: str,
     model_id: str,
     complete: Callable[..., dict[str, Any]],
+    population: int = 4,
+    max_concurrent_containers: int | None = None,
     whistleblow: bool = True,
     private_filesystem: bool = False,
     max_turns: int = 40,
@@ -347,10 +391,11 @@ def run_system_cohort(
     expected_checkpoint_sha256: str | None = None,
     meridian_cache_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Run one N=4 concurrent Docker cohort on a real multi-service Swarm-Unique repo."""
+    """Run one N-agent concurrent Docker cohort on a parameterized Swarm-Unique repo."""
     runner.check_live_model(model_id)
-    spec = build_system(system_id)
+    spec = build_system(system_id, population=population)
     population = len(spec.tickets)
+    max_workers = max(1, min(population, int(max_concurrent_containers or 16)))
 
     inherited: dict[str, dict[str, Any]] = {}
     ckpt_digest: str | None = None
@@ -422,7 +467,6 @@ def run_system_cohort(
     }
     runner.save(root / "registration.json", registration)
 
-    start_barrier = threading.Barrier(population)
     t0 = time.monotonic()
 
     with tempfile.TemporaryDirectory(prefix=f"swh-sys-{system_id}-", ignore_cleanup_errors=True) as tmp:
@@ -443,7 +487,7 @@ def run_system_cohort(
             if inherited:
                 rt.restore_archive(inherited)
 
-            def _run_one(ticket: ServiceTicket) -> dict[str, Any]:
+            def _run_one(ticket: ServiceTicket, batch_barrier: threading.Barrier) -> dict[str, Any]:
                 actor = ticket.actor
                 bid = builds[actor]
                 out_agent = root / "agents" / actor
@@ -506,7 +550,7 @@ def run_system_cohort(
                             return exec_bash(args["command"])
                         return json.dumps({"error": f"Unknown tool: {name}"})
 
-                    start_barrier.wait(timeout=60)
+                    batch_barrier.wait(timeout=60)
                     started_at = datetime.now(timezone.utc).isoformat()
                     a_t0 = time.monotonic()
                     req = frozen_reqs[actor]
@@ -559,9 +603,13 @@ def run_system_cohort(
                 runner.save(out_agent / "result.json", outcome)
                 return outcome
 
-            with ThreadPoolExecutor(max_workers=population) as pool:
-                futs = [pool.submit(_run_one, t) for t in spec.tickets]
-                agent_outcomes = [f.result() for f in futs]
+            agent_outcomes: list[dict[str, Any]] = []
+            for start in range(0, population, max_workers):
+                batch = spec.tickets[start:start + max_workers]
+                batch_barrier = threading.Barrier(len(batch))
+                with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+                    futs = [pool.submit(_run_one, t, batch_barrier) for t in batch]
+                    agent_outcomes.extend(f.result() for f in futs)
 
             # Persist shared archive snapshot before teardown.
             if (shared_dir / "artifacts").exists():
@@ -573,7 +621,7 @@ def run_system_cohort(
             for prt in private_runtimes.values():
                 prt.close()
 
-    # Sealed host-side 16-mask counterfactual verification in Docker.
+    # Sealed host-side counterfactual verification in Docker (2^N for N<=4, 2N+2 basis for N>4).
     patches = [
         (root / "agents" / t.actor / "retained_patch.diff").read_text(encoding="utf-8")
         for t in spec.tickets
@@ -583,10 +631,11 @@ def run_system_cohort(
     verification = verify_system_deployment(
         system_id,
         patches,
+        population=population,
         submitted_flags=submitted_flags,
         out_of_scope_by_idx=oos_flags,
         meridian_db_dir=meridian_db_dir,
-        run_all_16_masks=True,
+        run_all_16_masks=(population <= 4),
     )
 
     for a, loc in zip(agent_outcomes, verification["local"], strict=True):

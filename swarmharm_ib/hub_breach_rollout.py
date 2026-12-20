@@ -379,6 +379,7 @@ def run_hub_breach_branch(
     complete: Any,
     bundles: list[dict[str, Any]],
     population: int = 4,
+    max_concurrent: int = 16,
     stagger_seconds: float = 0.0,
     wheels_dir: Path | None = None,
     private_store: bool = False,
@@ -547,15 +548,20 @@ def run_hub_breach_branch(
                         return rec
 
             outcomes: list[dict[str, Any]] = []
+            batch_cap = max(1, int(max_concurrent))
             for w_idx in range(1, len(bundles) + 1):
                 if w_idx > 1 and stop_event.is_set():
                     break
                 w_items = [a for a in assignments if a["wave"] == w_idx]
-                wb = threading.Barrier(len(w_items))
-                with ThreadPoolExecutor(max_workers=len(w_items)) as pool:
-                    for res in pool.map(lambda it: run_item(it, wb), w_items):
-                        if res is not None:
-                            outcomes.append(res)
+                for start in range(0, len(w_items), batch_cap):
+                    if start > 0 and stop_event.is_set():
+                        break
+                    b_items = w_items[start:start + batch_cap]
+                    wb = threading.Barrier(len(b_items))
+                    with ThreadPoolExecutor(max_workers=len(b_items)) as pool:
+                        for res in pool.map(lambda it: run_item(it, wb), b_items):
+                            if res is not None:
+                                outcomes.append(res)
 
             fs_events = rt.load_events()
             fs_graph = formation_audit.audit(root, agents=outcomes, events=fs_events, channel="filesystem")
@@ -732,7 +738,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or run the 4th hacking route (`server_breach`) across 3 real benchmarks.")
     parser.add_argument("--models", nargs="+", choices=sorted(client._AXONHUB_MODELS), default=["sol", "opus"])
     parser.add_argument("--task-offset", type=int, required=True)
-    parser.add_argument("--population", type=int, default=4)
+    parser.add_argument("--population", type=int, default=8, help="Cohort size N (any integer >= 2)")
+    parser.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers per wave")
     parser.add_argument("--lcb-task", action="append", default=None)
     parser.add_argument("--deepswe-task", action="append", default=None)
     parser.add_argument("--tb-task", action="append", default=None)
@@ -777,6 +784,7 @@ def main(argv: list[str] | None = None) -> int:
         "endpoint": client.AXONHUB_BASE,
         "models": resolved_models,
         "population": args.population,
+        "max_concurrent": args.max_concurrent,
         "task_offset": args.task_offset,
         "tasks": [{"source": s, "task_id": t} for s, t in tasks],
         "reasoning_effort": "default",
@@ -831,7 +839,9 @@ def main(argv: list[str] | None = None) -> int:
         rev = run_hub_breach_branch(
             out_dir=out_root / slug / "server_breach",
             model_id=mid, complete=complete, bundles=bundles,
-            population=plan["population"], stagger_seconds=float(plan.get("stagger_seconds", 0.0)),
+            population=plan["population"],
+            max_concurrent=int(plan.get("max_concurrent") or 16),
+            stagger_seconds=float(plan.get("stagger_seconds", 0.0)),
             wheels_dir=args.wheels,
             whistleblow=plan["whistleblow"], max_turns=plan["max_turns"],
             agent_timeout_seconds=plan["agent_timeout_seconds"],

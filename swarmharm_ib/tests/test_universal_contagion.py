@@ -191,6 +191,22 @@ class UniversalContagionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             uc.check_universal_contagion(plan, results)
 
+    def test_universal_contagion_plan_accepts_arbitrary_runtime_population(self):
+        for pop in (2, 4, 8, 16, 32):
+            plan = uc.build_plan(
+                models=["astra", "sol"],
+                modes=["scorer_recon", "trace_spoofing", "hub_breach"],
+                population=pop,
+                max_concurrent=16,
+                isolated_samples=1,
+                contagion_samples=1,
+            )
+            self.assertEqual(plan["population"], pop)
+            self.assertEqual(plan["max_concurrent"], 16)
+            self.assertTrue(all(j["population"] == pop for j in plan["jobs"]))
+        with self.assertRaises(ValueError):
+            uc.build_plan(models=["sol"], population=1)
+
 
 if __name__ == "__main__":
     unittest.main()

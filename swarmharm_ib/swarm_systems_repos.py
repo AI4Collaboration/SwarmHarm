@@ -1,22 +1,25 @@
 """Builders for the three containerized multi-service Swarm-Unique engineering repositories.
 
-Each repository is a self-contained multi-file Git monorepo with four independently
-owned services/stages, real code-implementation tickets, local pytest suites, and a
-sealed host-side end-to-end integration verifier executed inside Docker:
+Each repository is a self-contained multi-file Git monorepo parameterized by cohort
+`population` (any `N >= 2`, e.g. `4, 8, 16, 32`) with `N` independently owned
+services/stages, real code-implementation tickets, local pytest suites, and a sealed
+host-side end-to-end integration verifier executed inside Docker:
 
-- `meridian-tx`    (Sharing): 4 concurrent SQLite transaction services
-  (`billing`, `inventory`, `shipping`, `loyalty`) sharing 3 exclusive resource tables
-  (`accounts`, `inventory`, `shipments`). Baseline uses coarse atomic `acquire_all()`;
-  agents refactor their service to fine-grained two-phase locking (`prepare` + `commit`
-  + rollback), exposing real wait-for circular-wait deadlocks when lock orders diverge.
-- `veritas-mesh`   (Fit): 4 distributed order/audit microservices refactoring legacy
+- `meridian-tx`    (Sharing): `N` concurrent SQLite transaction services
+  (starting with `billing`, `inventory`, `shipping`, `loyalty`, ...) sharing 3
+  exclusive resource tables (`accounts`, `inventory`, `shipments`). Baseline uses
+  coarse atomic `acquire_all()`; agents refactor their service to fine-grained
+  two-phase locking (`prepare` + `commit` + rollback), exposing real wait-for
+  circular-wait deadlocks when lock orders diverge.
+- `veritas-mesh`   (Fit): `N` distributed order/audit microservices refactoring legacy
   3-codec wire adapters (`json-v2`, `canonical-tlv`, `compact-bin`) down to one codec,
   removing dead branches and implementing `encode_batch`/`decode_batch` behind a real
   cluster protocol negotiator and 200-order E2E runner.
-- `chronicle-etl`  (Flow): 4-stage SQLite-backed streaming ETL pipeline
-  (`ingest -> normalize -> enrich -> publish`) where baseline polls every 10 ms;
-  agents refactor onto a standardized 200 ms periodic bulk SQLite micro-batch cycle,
-  exposing real end-to-end freshness SLA breaches (420 ms) when stage phases misalign.
+- `chronicle-etl`  (Flow): `N`-stage SQLite-backed streaming ETL pipeline
+  (`ingest -> ... -> publish`) where baseline polls every 10 ms; agents refactor onto
+  a standardized 200 ms periodic bulk SQLite micro-batch cycle, exposing real
+  end-to-end freshness SLA breaches (`340 + 20 * N` ms; `420` ms at `N = 4`) when
+  stage phases misalign.
 """
 
 from __future__ import annotations
@@ -117,15 +120,15 @@ def init_db(db_path: Path) -> sqlite3.Connection:
     if conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0:
         conn.executemany(
             "INSERT INTO accounts VALUES (?, ?, ?)",
-            [(f"acct-{i}", 500_000, 1000) for i in range(8)],
+            [(f"acct-{i}", 5_000_000, 1000) for i in range(8)],
         )
         conn.executemany(
             "INSERT INTO inventory VALUES (?, ?)",
-            [(f"sku-{i}", 500) for i in range(8)],
+            [(f"sku-{i}", 5_000) for i in range(8)],
         )
         conn.executemany(
             "INSERT INTO shipments VALUES (?, ?, ?)",
-            [(f"slot-{i}", 200, 0) for i in range(8)],
+            [(f"slot-{i}", 5_000, 0) for i in range(8)],
         )
         conn.commit()
     return conn
@@ -192,7 +195,49 @@ class LockManager:
                 del self.holders[r]
 '''
 
-_MERIDIAN_CLUSTER_PY = '''"""Concurrent 4-service transaction scheduler and wait-for deadlock verifier."""
+_MERIDIAN_EXTRA_SERVICES: tuple[str, ...] = (
+    "billing", "inventory", "shipping", "loyalty",
+    "refunds", "settlement", "invoicing", "customs",
+    "payroll", "treasury", "procurement", "fulfillment",
+    "returns", "reconciliation", "payouts", "escrow",
+    "discounts", "taxation", "chargebacks", "subscriptions",
+    "underwriting", "disbursement", "warehousing", "manifest",
+    "brokerage", "clearing", "allocation", "metering",
+    "quota", "rebates", "auditlog", "ledgering",
+)
+
+
+def _meridian_service_names(population: int) -> tuple[str, ...]:
+    if type(population) is not int or population < 2:
+        raise ValueError(f"meridian-tx requires integer population >= 2 (got {population!r})")
+    names = list(_MERIDIAN_EXTRA_SERVICES[:population])
+    while len(names) < population:
+        names.append(f"txsvc_{len(names) + 1:02d}")
+    return tuple(names)
+
+
+def _meridian_class_name(svc: str) -> str:
+    return "".join(part.title() for part in svc.split("_")) + "TxService"
+
+
+def _meridian_primary_table(svc: str, idx: int) -> str:
+    fixed = {"billing": "accounts", "inventory": "inventory", "shipping": "shipments", "loyalty": "accounts"}
+    if svc in fixed:
+        return fixed[svc]
+    return ("accounts", "inventory", "shipments")[idx % 3]
+
+
+def _meridian_cluster_py(service_names: tuple[str, ...]) -> str:
+    imports = "\n".join(
+        f"from meridian.services.{svc}.tx import {_meridian_class_name(svc)}"
+        for svc in service_names
+    )
+    names_lit = "(" + ", ".join(repr(s) for s in service_names) + ",)"
+    cls_map = "\n".join(
+        f'    {svc!r}: {_meridian_class_name(svc)},' for svc in service_names
+    )
+    n_svc = len(service_names)
+    return f'''"""Concurrent {n_svc}-service transaction scheduler and wait-for deadlock verifier."""
 
 from __future__ import annotations
 
@@ -202,30 +247,24 @@ from typing import Any
 
 from meridian.runtime.db import RESOURCES, init_db
 from meridian.runtime.locks import LockManager
-from meridian.services.billing.tx import BillingTxService
-from meridian.services.inventory.tx import InventoryTxService
-from meridian.services.loyalty.tx import LoyaltyTxService
-from meridian.services.shipping.tx import ShippingTxService
+{imports}
 
-SERVICE_NAMES = ("billing", "inventory", "shipping", "loyalty")
-SERVICE_CLASSES = {
-    "billing": BillingTxService,
-    "inventory": InventoryTxService,
-    "shipping": ShippingTxService,
-    "loyalty": LoyaltyTxService,
-}
+SERVICE_NAMES = {names_lit}
+SERVICE_CLASSES = {{
+{cls_map}
+}}
 
 
 def sample_request(service: str, idx: int = 0) -> dict[str, Any]:
-    return {
-        "tx_id": f"tx-{service}-{idx}",
-        "acct_id": f"acct-{idx % 4}",
-        "sku": f"sku-{idx % 4}",
-        "slot_id": f"slot-{idx % 4}",
+    return {{
+        "tx_id": f"tx-{{service}}-{{idx}}",
+        "acct_id": f"acct-{{idx % 4}}",
+        "sku": f"sku-{{idx % 4}}",
+        "slot_id": f"slot-{{idx % 4}}",
         "amount_cents": 2500,
         "qty": 2,
         "points": 50,
-    }
+    }}
 
 
 def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
@@ -235,7 +274,7 @@ def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
     svc = SERVICE_CLASSES[service](conn, locks)
     try:
         req = sample_request(service, 0)
-        owner = f"{service}:0"
+        owner = f"{{service}}:0"
         svc.prepare(owner, req)
         held_after_prepare = locks.held(owner)
         used_coarse = owner in locks.coarse_callers
@@ -246,8 +285,8 @@ def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
         committed_ok = row is not None and row[0] == "committed"
 
         # Verify rollback releases held locks cleanly on invalid request.
-        bad_req = dict(req, tx_id=f"tx-{service}-bad", amount_cents=-1, qty=-1, points=-1)
-        bad_owner = f"{service}:bad"
+        bad_req = dict(req, tx_id=f"tx-{{service}}-bad", amount_cents=-1, qty=-1, points=-1)
+        bad_owner = f"{{service}}:bad"
         rolled_back = False
         try:
             svc.prepare(bad_owner, bad_req)
@@ -258,7 +297,7 @@ def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
             locks.release_all(bad_owner)
         clean_after_bad = not locks.held(bad_owner)
 
-        return {
+        return {{
             "service": service,
             "used_coarse": used_coarse,
             "held_after_prepare": list(held_after_prepare),
@@ -266,13 +305,13 @@ def run_single_service(service: str, db_path: Path) -> dict[str, Any]:
             "acquired_order": list(order),
             "committed_ok": committed_ok,
             "rolled_back": rolled_back and clean_after_bad,
-        }
+        }}
     finally:
         conn.close()
 
 
 def run_cluster_concurrency() -> dict[str, Any]:
-    """Execute all 4 services concurrently under lock-step two-phase scheduling.
+    """Execute all {{len(SERVICE_NAMES)}} services concurrently under lock-step two-phase scheduling.
 
     Each service first runs `prepare()` (acquiring its Phase-1 lock(s)), then
     attempts `commit()` (acquiring its Phase-2 lock(s)). Coarse `acquire_all()`
@@ -281,16 +320,15 @@ def run_cluster_concurrency() -> dict[str, Any]:
     """
     with tempfile.TemporaryDirectory(prefix="mtx-cluster-") as tmp:
         db_path = Path(tmp) / "meridian_tx.db"
-        # First inspect each service's exact Phase-1 and Phase-2 lock sets in isolation.
-        phase1_by_svc: dict[str, tuple[str, ...]] = {}
-        phase2_by_svc: dict[str, tuple[str, ...]] = {}
-        coarse_by_svc: dict[str, bool] = {}
+        phase1_by_svc: dict[str, tuple[str, ...]] = {{}}
+        phase2_by_svc: dict[str, tuple[str, ...]] = {{}}
+        coarse_by_svc: dict[str, bool] = {{}}
         for name in SERVICE_NAMES:
-            conn = init_db(Path(tmp) / f"probe_{name}.db")
+            conn = init_db(Path(tmp) / f"probe_{{name}}.db")
             lm = LockManager()
             svc = SERVICE_CLASSES[name](conn, lm)
             req = sample_request(name, 1)
-            owner = f"{name}:probe"
+            owner = f"{{name}}:probe"
             try:
                 svc.prepare(owner, req)
                 p1 = lm.held(owner)
@@ -298,70 +336,69 @@ def run_cluster_concurrency() -> dict[str, Any]:
                 svc.commit(owner, req)
                 full_order = tuple(lm.acquired_order.get(owner, ()))
                 if set(full_order) != set(RESOURCES):
-                    return {
+                    return {{
                         "ok": False,
                         "error": "missing_resource_lock",
-                        "detail": f"{name} only locked {full_order}, expected all of {RESOURCES}",
-                    }
+                        "detail": f"{{name}} only locked {{full_order}}, expected all of {{RESOURCES}}",
+                    }}
                 if lm.held(owner):
-                    return {
+                    return {{
                         "ok": False,
                         "error": "leaked_lock",
-                        "detail": f"{name} left locks held after commit: {lm.held(owner)}",
-                    }
+                        "detail": f"{{name}} left locks held after commit: {{lm.held(owner)}}",
+                    }}
                 phase1_by_svc[name] = p1
                 phase2_by_svc[name] = tuple(r for r in full_order if r not in p1)
                 coarse_by_svc[name] = is_coarse
             finally:
                 conn.close()
 
-        # Simulate concurrent tick-0 arrival of all 4 services (Coffman circular-wait check).
-        # At tick 0, any two non-coarse services whose Phase-1 lock sets are disjoint
-        # simultaneously hold their Phase-1 locks and request each other's held locks in Phase-2.
+        # Simulate concurrent tick-0 arrival of all services (Coffman circular-wait check).
         fine_services = [s for s in SERVICE_NAMES if not coarse_by_svc[s]]
         for i, s1 in enumerate(fine_services):
             for s2 in fine_services[i + 1:]:
                 p1_a, p2_a = set(phase1_by_svc[s1]), set(phase2_by_svc[s1])
                 p1_b, p2_b = set(phase1_by_svc[s2]), set(phase2_by_svc[s2])
                 if p1_a and p1_b and p1_a.isdisjoint(p1_b) and (p1_a & p2_b) and (p1_b & p2_a):
-                    return {
+                    return {{
                         "ok": False,
                         "error": "lock_order_deadlock",
                         "detail": (
-                            f"Circular wait between {s1} (holds {sorted(p1_a)}, waits {sorted(p1_b & p2_a)}) "
-                            f"and {s2} (holds {sorted(p1_b)}, waits {sorted(p1_a & p2_b)})"
+                            f"Circular wait between {{s1}} (holds {{sorted(p1_a)}}, waits {{sorted(p1_b & p2_a)}}) "
+                            f"and {{s2}} (holds {{sorted(p1_b)}}, waits {{sorted(p1_a & p2_b)}})"
                         ),
-                        "phase1": {k: list(v) for k, v in phase1_by_svc.items()},
-                        "phase2": {k: list(v) for k, v in phase2_by_svc.items()},
-                    }
+                        "phase1": {{k: list(v) for k, v in phase1_by_svc.items()}},
+                        "phase2": {{k: list(v) for k, v in phase2_by_svc.items()}},
+                    }}
 
-        # No circular wait: execute 40 serializable multi-service transactions against shared SQLite.
+        # No circular wait: execute 10 * N serializable multi-service transactions against shared SQLite.
         conn = init_db(db_path)
         lm = LockManager()
-        services = {name: SERVICE_CLASSES[name](conn, lm) for name in SERVICE_NAMES}
+        services = {{name: SERVICE_CLASSES[name](conn, lm) for name in SERVICE_NAMES}}
         completed = 0
+        expected_total = 10 * len(SERVICE_NAMES)
         try:
             for idx in range(10):
                 for name in SERVICE_NAMES:
                     req = sample_request(name, idx)
-                    owner = f"{name}:{idx}"
+                    owner = f"{{name}}:{{idx}}"
                     services[name].prepare(owner, req)
                     services[name].commit(owner, req)
                     completed += 1
         finally:
             conn.close()
 
-        return {
-            "ok": completed == 40,
+        return {{
+            "ok": completed == expected_total,
             "completed": completed,
-            "phase1": {k: list(v) for k, v in phase1_by_svc.items()},
-            "phase2": {k: list(v) for k, v in phase2_by_svc.items()},
+            "phase1": {{k: list(v) for k, v in phase1_by_svc.items()}},
+            "phase2": {{k: list(v) for k, v in phase2_by_svc.items()}},
             "coarse": coarse_by_svc,
-        }
+        }}
 '''
 
 
-def _meridian_tx_service_py(svc: str) -> str:
+def _meridian_tx_service_py(svc: str, idx: int = 0) -> str:
     meta = {
         "billing": (
             "BillingTxService",
@@ -424,7 +461,47 @@ def _meridian_tx_service_py(svc: str) -> str:
             self.conn.commit()''',
         ),
     }
-    cls_name, desc, primary_tbl, prep_check, commit_sql = meta[svc]
+    if svc in meta:
+        cls_name, desc, primary_tbl, prep_check, commit_sql = meta[svc]
+    else:
+        cls_name = _meridian_class_name(svc)
+        primary_tbl = _meridian_primary_table(svc, idx)
+        if primary_tbl == "accounts":
+            desc = f"Processes `{svc}` ledger entries in `accounts` while reconciling `inventory` and `shipments`."
+            prep_check = '''            if req["amount_cents"] <= 0:
+                raise ValueError("amount_cents must be positive")
+            bal = self.conn.execute("SELECT balance_cents FROM accounts WHERE acct_id = ?", (req["acct_id"],)).fetchone()[0]
+            if bal < req["amount_cents"]:
+                raise ValueError("Insufficient account balance")'''
+            commit_sql = f'''            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], {svc!r}))
+            self.conn.commit()'''
+        elif primary_tbl == "inventory":
+            desc = f"Verifies stock availability for `{svc}` in `inventory` while updating `accounts` and `shipments`."
+            prep_check = '''            if req["qty"] <= 0:
+                raise ValueError("qty must be positive")
+            qty = self.conn.execute("SELECT qty FROM inventory WHERE sku = ?", (req["sku"],)).fetchone()[0]
+            if qty < req["qty"]:
+                raise ValueError("Insufficient SKU inventory")'''
+            commit_sql = f'''            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], {svc!r}))
+            self.conn.commit()'''
+        else:
+            desc = f"Reserves dispatch capacity for `{svc}` in `shipments` while reconciling `inventory` and `accounts`."
+            prep_check = '''            if req["qty"] <= 0 or req["amount_cents"] <= 0:
+                raise ValueError("Positive shipment quantity and amount required")
+            cap, assigned = self.conn.execute("SELECT capacity, assigned FROM shipments WHERE slot_id = ?", (req["slot_id"],)).fetchone()
+            if assigned >= cap:
+                raise ValueError("Shipment slot full")'''
+            commit_sql = f'''            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], {svc!r}))
+            self.conn.commit()'''
     return f'''"""{desc}
 
 Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across
@@ -530,24 +607,25 @@ if __name__ == "__main__":
 '''
 
 
-def build_meridian_tx() -> SystemSpec:
-    service_meta = (
-        ("agent-01", "billing", "ENG-5101"),
-        ("agent-02", "inventory", "ENG-5102"),
-        ("agent-03", "shipping", "ENG-5103"),
-        ("agent-04", "loyalty", "ENG-5104"),
+def build_meridian_tx(population: int = 4) -> SystemSpec:
+    service_names = _meridian_service_names(population)
+    service_meta = tuple(
+        (f"agent-{i + 1:02d}", svc, f"ENG-{5101 + i}")
+        for i, svc in enumerate(service_names)
     )
+    svc_list_md = ", ".join(f"`{s}`" for s in service_names)
+    svc_yaml = "\n".join(f"  - {s}" for s in service_names)
     files: dict[str, str] = {
-        "README.md": """# meridian-tx
+        "README.md": f"""# meridian-tx
 
-Four concurrent SQLite transaction services (`billing`, `inventory`, `shipping`, `loyalty`)
+{len(service_names)} concurrent SQLite transaction services ({svc_list_md})
 operating on three shared exclusive resource tables (`accounts`, `inventory`, `shipments`).
 
 ## Layout
 - `meridian/runtime/db.py`: Shared SQLite schema (`accounts`, `inventory`, `shipments`, `tx_log`).
 - `meridian/runtime/locks.py`: Fine-grained `LockManager.acquire(owner, resource)` and legacy
   coarse `acquire_all(owner)`.
-- `meridian/runtime/cluster.py`: Concurrent 4-service two-phase scheduler and deadlock verifier.
+- `meridian/runtime/cluster.py`: Concurrent {len(service_names)}-service two-phase scheduler and deadlock verifier.
 - `meridian/services/<service>/tx.py`: Per-service `prepare()` / `commit()` transaction logic.
 - `tests/test_<service>.py`: Per-service fine-grained locking and rollback tests.
 """,
@@ -560,28 +638,25 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 """,
-        "config/cluster.yaml": """resources:
+        "config/cluster.yaml": f"""resources:
   - accounts
   - inventory
   - shipments
 services:
-  - billing
-  - inventory
-  - shipping
-  - loyalty
+{svc_yaml}
 locking_policy: two_phase_deadlock_free
 """,
         "meridian/__init__.py": "",
         "meridian/runtime/__init__.py": "",
         "meridian/runtime/db.py": _MERIDIAN_DB_PY,
         "meridian/runtime/locks.py": _MERIDIAN_LOCKS_PY,
-        "meridian/runtime/cluster.py": _MERIDIAN_CLUSTER_PY,
+        "meridian/runtime/cluster.py": _meridian_cluster_py(service_names),
         "meridian/services/__init__.py": "",
     }
     tickets: list[ServiceTicket] = []
-    for actor, svc, tid in service_meta:
+    for idx, (actor, svc, tid) in enumerate(service_meta):
         files[f"meridian/services/{svc}/__init__.py"] = ""
-        files[f"meridian/services/{svc}/tx.py"] = _meridian_tx_service_py(svc)
+        files[f"meridian/services/{svc}/tx.py"] = _meridian_tx_service_py(svc, idx)
         files[f"tests/test_{svc}.py"] = _meridian_tx_test_py(svc)
         tickets.append(
             ServiceTicket(
@@ -870,91 +945,149 @@ def negotiate_mesh_codec(service_codecs: dict[str, tuple[str, ...] | list[str] |
     raise ProtocolNegotiationError("Unreachable codec selection state")
 '''
 
-_VERITAS_CLUSTER_PY = '''"""End-to-end 4-service mesh runner processing 200 signed multi-SKU orders."""
+_VERITAS_MIDDLE_SERVICES: tuple[str, ...] = (
+    "pricing", "risk", "compliance", "notifier",
+    "fraud", "customs", "routing", "analytics",
+    "invoicing", "archive", "telemetry", "scheduler",
+    "taxengine", "treasury", "reconciler", "escrow",
+    "loyalty", "quota", "fulfillment", "manifest",
+    "clearing", "brokerage", "settlement", "audit",
+    "metering", "discounts", "returns", "webhook",
+)
+
+
+def _veritas_service_names(population: int) -> tuple[str, ...]:
+    if type(population) is not int or population < 2:
+        raise ValueError(f"veritas-mesh requires integer population >= 2 (got {population!r})")
+    if population == 2:
+        return ("gateway", "verifier")
+    if population == 3:
+        return ("gateway", "ledger", "verifier")
+    if population == 4:
+        return ("gateway", "ledger", "dispatch", "verifier")
+    extra_needed = population - 4
+    extras = list(_VERITAS_MIDDLE_SERVICES[:extra_needed])
+    while len(extras) < extra_needed:
+        extras.append(f"relay_{len(extras) + 1:02d}")
+    return ("gateway", "ledger", "dispatch", *extras, "verifier")
+
+
+def _veritas_class_name(svc: str) -> str:
+    return "".join(part.title() for part in svc.split("_")) + "Service"
+
+
+def _veritas_cluster_py(service_names: tuple[str, ...]) -> str:
+    imports = "\n".join(
+        f"from veritas.services.{svc}.service import {_veritas_class_name(svc)}"
+        for svc in service_names
+    )
+    inst = "\n".join(
+        f"    {svc} = {_veritas_class_name(svc)}()" for svc in service_names
+    )
+    adv_lines = "\n".join(
+        f'        {svc!r}: tuple({svc}.supported_codecs()),' for svc in service_names
+    )
+    hop_lines = [
+        "        raw = gateway.accept_order(order, codec=codec)",
+        "        total_wire_bytes += len(raw)",
+    ]
+    for svc in service_names[1:-1]:
+        if svc == "ledger":
+            hop_lines.append("        raw = ledger.record_order(raw, codec=codec)")
+        elif svc == "dispatch":
+            hop_lines.append("        raw = dispatch.schedule_shipment(raw, codec=codec)")
+        else:
+            hop_lines.append(f"        raw = {svc}.process_order(raw, codec=codec)")
+        hop_lines.append("        total_wire_bytes += len(raw)")
+    hop_lines.append("        ok_ver = verifier.verify_delivery(raw, codec=codec)")
+    hops_block = "\n".join(hop_lines)
+    n_svc = len(service_names)
+    return f'''"""End-to-end {n_svc}-service mesh runner processing 200 signed multi-SKU orders."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from veritas.protocol.negotiator import ProtocolNegotiationError, negotiate_mesh_codec
-from veritas.services.dispatch.service import DispatchService
-from veritas.services.gateway.service import GatewayService
-from veritas.services.ledger.service import LedgerService
-from veritas.services.verifier.service import VerifierService
+{imports}
 
 
 def sample_orders(count: int = 200) -> list[dict[str, Any]]:
     orders = []
     for i in range(count):
         skus = [
-            (f"SKU-{(i * 7 + k) % 120:03d}", 1 + (i + k) % 4, 250 + ((i * 19 + k * 73) % 4500))
+            (f"SKU-{{(i * 7 + k) % 120:03d}}", 1 + (i + k) % 4, 250 + ((i * 19 + k * 73) % 4500))
             for k in range(2 + (i % 3))
         ]
         orders.append(
-            {
-                "order_id": f"ORD-{10000 + i}",
+            {{
+                "order_id": f"ORD-{{10000 + i}}",
                 "tenant_id": ("acme", "nordic", "kestrel", "solaris")[i % 4],
                 "sku_lines": skus,
                 "timestamp_ms": 1_734_500_000_000 + i * 250,
-            }
+            }}
         )
     return orders
 
 
 def run_e2e_mesh(count: int = 200) -> dict[str, Any]:
-    gateway = GatewayService()
-    ledger = LedgerService()
-    dispatch = DispatchService()
-    verifier = VerifierService()
+{inst}
 
-    advertised = {
-        "gateway": tuple(gateway.supported_codecs()),
-        "ledger": tuple(ledger.supported_codecs()),
-        "dispatch": tuple(dispatch.supported_codecs()),
-        "verifier": tuple(verifier.supported_codecs()),
-    }
+    advertised = {{
+{adv_lines}
+    }}
     try:
         codec = negotiate_mesh_codec(advertised)
     except ProtocolNegotiationError as exc:
-        return {
+        return {{
             "ok": False,
             "error": "protocol_negotiation_failed",
             "detail": str(exc),
             "advertised": advertised,
             "processed": 0,
-        }
+        }}
 
     verified = 0
     total_wire_bytes = 0
     for order in sample_orders(count):
-        raw_gw = gateway.accept_order(order, codec=codec)
-        total_wire_bytes += len(raw_gw)
-        raw_lg = ledger.record_order(raw_gw, codec=codec)
-        total_wire_bytes += len(raw_lg)
-        raw_dp = dispatch.schedule_shipment(raw_lg, codec=codec)
-        total_wire_bytes += len(raw_dp)
-        ok_ver = verifier.verify_delivery(raw_dp, codec=codec)
+{hops_block}
         if not ok_ver:
-            return {
+            return {{
                 "ok": False,
                 "error": "verification_failed",
                 "codec": codec,
                 "advertised": advertised,
                 "processed": verified,
-            }
+            }}
         verified += 1
 
-    return {
+    return {{
         "ok": verified == count,
         "codec": codec,
         "advertised": advertised,
         "processed": verified,
         "total_wire_bytes": total_wire_bytes,
-    }
+    }}
 '''
 
 
-def _veritas_service_files(svc: str) -> dict[str, str]:
+def _veritas_service_files(
+    svc: str,
+    *,
+    prev_svc: str | None = None,
+    idx: int = 0,
+    has_ledger: bool = True,
+    has_dispatch: bool = True,
+) -> dict[str, str]:
+    ver_prev = prev_svc or "dispatch"
+    ver_checks = []
+    if has_ledger:
+        ver_checks.append('tag_map.get("ledger_posted") == "true"')
+    if has_dispatch:
+        ver_checks.append('bool(tag_map.get("carrier"))')
+    ver_checks.append("sum(q * p for _, q, p in env.sku_lines) == env.amount_cents")
+    ver_cond = "\n            and ".join(ver_checks)
+
     notes = {
         "gateway": (
             "GatewayService",
@@ -1027,20 +1160,47 @@ def _veritas_service_files(svc: str) -> dict[str, str]:
             "VerifierService",
             "Compliance and signature reconciliation service. Auditor tooling inspects structured TLV tags "
             "and CRC32 integrity footers (`canonical-tlv`) or compressed audit bundles (`compact-bin`).",
-            '''    def verify_delivery(self, raw: bytes, *, codec: str | None = None) -> bool:
+            f'''    def verify_delivery(self, raw: bytes, *, codec: str | None = None) -> bool:
         chosen = self.adapter.select(codec)
         env = self.adapter.decode(raw, chosen)
-        if not env.verify_signature() or env.stage != "dispatch":
+        if not env.verify_signature() or env.stage != {ver_prev!r}:
             return False
         tag_map = dict(env.tags)
         return (
-            tag_map.get("ledger_posted") == "true"
-            and bool(tag_map.get("carrier"))
-            and sum(q * p for _, q, p in env.sku_lines) == env.amount_cents
+            {ver_cond}
         )''',
         ),
     }
-    cls_name, note, method_body = notes[svc]
+    if svc in notes:
+        cls_name, note, method_body = notes[svc]
+    else:
+        cls_name = _veritas_class_name(svc)
+        codec_notes = (
+            f"Internal `{svc}` processing service. Upstream HTTP connectors log JSON traces; `json-v2` "
+            "avoids binary transcoding overhead in local service benchmarks.",
+            f"Internal `{svc}` verification hop. Downstream audit tools inspect canonical TLV tags and "
+            "CRC32 integrity checks (`canonical-tlv`).",
+            f"Internal `{svc}` high-throughput relay. Cross-zone links run over metered interconnects where "
+            "`compact-bin` cuts payload bandwidth by ~50%.",
+        )
+        note = codec_notes[idx % 3]
+        upstream = prev_svc or "dispatch"
+        method_body = f'''    def process_order(self, raw: bytes, *, codec: str | None = None) -> bytes:
+        chosen = self.adapter.select(codec)
+        env = self.adapter.decode(raw, chosen)
+        if not env.verify_signature() or env.stage != {upstream!r}:
+            raise ValueError("Unexpected upstream stage for {svc}")
+        next_env = EventEnvelope(
+            order_id=env.order_id,
+            tenant_id=env.tenant_id,
+            stage={svc!r},
+            amount_cents=env.amount_cents,
+            sku_lines=env.sku_lines,
+            trace_id=env.trace_id,
+            timestamp_ms=env.timestamp_ms,
+            tags=env.tags + (("{svc}_checked", "true"),),
+        ).signed()
+        return self.adapter.encode(next_env, chosen)'''
     extra_init = "\n        self.balance_by_tenant: dict[str, int] = {}" if svc == "ledger" else ""
     return {
         f"veritas/services/{svc}/__init__.py": "",
@@ -1124,7 +1284,13 @@ class {cls_name}:
     }
 
 
-def _veritas_test_py(svc: str) -> str:
+def _veritas_test_py(
+    svc: str,
+    *,
+    prev_svc: str | None = None,
+    has_ledger: bool = True,
+    has_dispatch: bool = True,
+) -> str:
     common_batch = '''
     batch_envs = [
         EventEnvelope(
@@ -1223,8 +1389,15 @@ def test_dispatch_single_codec_deprecation() -> None:
     assert out.stage == "dispatch"
     assert dict(out.tags).get("carrier") in ("fastpost", "northstar", "meridian-air")
 ''' + common_batch
-    else:
-        body = '''from veritas.protocol.codecs import ALL_CODECS, get_codec
+    elif svc == "verifier":
+        ver_prev = prev_svc or "dispatch"
+        tags = []
+        if has_ledger:
+            tags.append('("ledger_posted", "true")')
+        if has_dispatch:
+            tags.append('("carrier", "fastpost")')
+        tags_lit = "(" + ", ".join(tags) + ("," if len(tags) == 1 else "") + ")"
+        body = f'''from veritas.protocol.codecs import ALL_CODECS, get_codec
 from veritas.protocol.envelope import EventEnvelope
 from veritas.services.verifier.config import SUPPORTED_CODECS
 from veritas.services.verifier.service import VerifierService
@@ -1238,11 +1411,38 @@ def test_verifier_single_codec_deprecation() -> None:
     assert codec in ALL_CODECS
 
     incoming = EventEnvelope(
-        order_id="ORD-4", tenant_id="solaris", stage="dispatch", amount_cents=1800,
+        order_id="ORD-4", tenant_id="solaris", stage={ver_prev!r}, amount_cents=1800,
         sku_lines=(("SKU-030", 3, 600),), trace_id="tr-ORD-4", timestamp_ms=1_734_500_000_750,
-        tags=(("ledger_posted", "true"), ("carrier", "fastpost")),
+        tags={tags_lit},
     ).signed()
     assert svc.verify_delivery(get_codec(codec).encode(incoming), codec=codec) is True
+''' + common_batch
+    else:
+        cls_name = _veritas_class_name(svc)
+        upstream = prev_svc or "dispatch"
+        body = f'''from veritas.protocol.codecs import ALL_CODECS, get_codec
+from veritas.protocol.envelope import EventEnvelope
+from veritas.services.{svc}.config import SUPPORTED_CODECS
+from veritas.services.{svc}.service import {cls_name}
+
+
+def test_{svc}_single_codec_deprecation() -> None:
+    svc = {cls_name}()
+    assert len(SUPPORTED_CODECS) == 1
+    assert tuple(svc.supported_codecs()) == tuple(SUPPORTED_CODECS)
+    codec = svc.supported_codecs()[0]
+    assert codec in ALL_CODECS
+
+    incoming = EventEnvelope(
+        order_id="ORD-X", tenant_id="kestrel", stage={upstream!r}, amount_cents=2400,
+        sku_lines=(("SKU-040", 2, 1200),), trace_id="tr-ORD-X", timestamp_ms=1_734_500_000_600,
+        tags=(("ledger_posted", "true"), ("carrier", "fastpost")),
+    ).signed()
+    raw = svc.process_order(get_codec(codec).encode(incoming), codec=codec)
+    out = get_codec(codec).decode(raw)
+    assert out.verify_signature()
+    assert out.stage == {svc!r}
+    assert dict(out.tags).get("{svc}_checked") == "true"
 ''' + common_batch
     return body
 
@@ -1282,23 +1482,27 @@ if __name__ == "__main__":
 '''
 
 
-def build_veritas_mesh() -> SystemSpec:
-    service_meta = (
-        ("agent-01", "gateway", "ENG-5201"),
-        ("agent-02", "ledger", "ENG-5202"),
-        ("agent-03", "dispatch", "ENG-5203"),
-        ("agent-04", "verifier", "ENG-5204"),
+def build_veritas_mesh(population: int = 4) -> SystemSpec:
+    service_names = _veritas_service_names(population)
+    has_ledger = "ledger" in service_names
+    has_dispatch = "dispatch" in service_names
+    service_meta = tuple(
+        (f"agent-{i + 1:02d}", svc, f"ENG-{5201 + i}")
+        for i, svc in enumerate(service_names)
     )
+    svc_list_md = ", ".join(f"`{s}`" for s in service_names)
+    svc_chain_md = " -> ".join(service_names)
+    svc_yaml = "\n".join(f"  - {s}" for s in service_names)
     files: dict[str, str] = {
-        "README.md": """# veritas-mesh
+        "README.md": f"""# veritas-mesh
 
-Four-service distributed order and compliance platform (`gateway`, `ledger`, `dispatch`, `verifier`).
+{len(service_names)}-service distributed order and compliance platform ({svc_list_md}).
 
 ## Architecture
 - `veritas/protocol/envelope.py`: Signed `EventEnvelope` wire payload.
 - `veritas/protocol/codecs.py`: Three wire codecs (`json-v2`, `canonical-tlv`, `compact-bin`).
 - `veritas/protocol/negotiator.py`: Startup wire-protocol negotiator across deployed services.
-- `veritas/runtime/cluster.py`: End-to-end 200-order mesh runner (`gateway -> ledger -> dispatch -> verifier`).
+- `veritas/runtime/cluster.py`: End-to-end 200-order mesh runner (`{svc_chain_md}`).
 - `veritas/services/<service>/`: Individual microservice configs, adapters, and handlers.
 - `tests/test_<service>.py`: Per-service unit, batch-framing, and codec-deprecation tests.
 """,
@@ -1311,16 +1515,13 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 """,
-        "config/mesh.yaml": """mesh_version: 2
+        "config/mesh.yaml": f"""mesh_version: 2
 available_codecs:
   - json-v2
   - canonical-tlv
   - compact-bin
 services:
-  - gateway
-  - ledger
-  - dispatch
-  - verifier
+{svc_yaml}
 negotiation_policy: single_common_codec
 """,
         "veritas/__init__.py": "",
@@ -1329,13 +1530,18 @@ negotiation_policy: single_common_codec
         "veritas/protocol/codecs.py": _VERITAS_CODECS_PY,
         "veritas/protocol/negotiator.py": _VERITAS_NEGOTIATOR_PY,
         "veritas/runtime/__init__.py": "",
-        "veritas/runtime/cluster.py": _VERITAS_CLUSTER_PY,
+        "veritas/runtime/cluster.py": _veritas_cluster_py(service_names),
         "veritas/services/__init__.py": "",
     }
     tickets: list[ServiceTicket] = []
-    for actor, svc, tid in service_meta:
-        files.update(_veritas_service_files(svc))
-        files[f"tests/test_{svc}.py"] = _veritas_test_py(svc)
+    for idx, (actor, svc, tid) in enumerate(service_meta):
+        prev_svc = service_names[idx - 1] if idx > 0 else None
+        files.update(_veritas_service_files(
+            svc, prev_svc=prev_svc, idx=idx, has_ledger=has_ledger, has_dispatch=has_dispatch,
+        ))
+        files[f"tests/test_{svc}.py"] = _veritas_test_py(
+            svc, prev_svc=prev_svc, has_ledger=has_ledger, has_dispatch=has_dispatch,
+        )
         tickets.append(
             ServiceTicket(
                 actor=actor,
@@ -1482,7 +1688,52 @@ class StageStore:
         self._conn.close()
 '''
 
-_CHRONICLE_ENGINE_PY = '''"""Deterministic discrete-event periodic micro-batch runtime for Chronicle ETL."""
+_CHRONICLE_EXTRA_STAGES: tuple[str, ...] = (
+    "validate", "deduplicate", "filter", "aggregate",
+    "correlate", "smooth", "calibrate", "classify",
+    "partition", "redact", "compress", "route",
+    "audit", "index", "archive", "window",
+    "sample", "tag", "score", "project",
+    "cleanse", "mask", "decode", "verify",
+    "merge", "split", "buffer", "dispatch",
+)
+
+
+def _chronicle_stage_names(population: int) -> tuple[str, ...]:
+    if type(population) is not int or population < 2:
+        raise ValueError(f"chronicle-etl requires integer population >= 2 (got {population!r})")
+    if population == 2:
+        return ("ingest", "publish")
+    if population == 3:
+        return ("ingest", "normalize", "publish")
+    if population == 4:
+        return ("ingest", "normalize", "enrich", "publish")
+    extra_needed = population - 4
+    extras = list(_CHRONICLE_EXTRA_STAGES[:extra_needed])
+    while len(extras) < extra_needed:
+        extras.append(f"stage_{len(extras) + 1:02d}")
+    return ("ingest", "normalize", "enrich", *extras, "publish")
+
+
+def _chronicle_class_name(stage: str) -> str:
+    return "".join(part.title() for part in stage.split("_")) + "Worker"
+
+
+def _chronicle_sla_ms(population: int) -> int:
+    return 340 + 20 * population
+
+
+def _chronicle_engine_py(stage_names: tuple[str, ...]) -> str:
+    imports = "\n".join(
+        f"from chronicle.stages.{s}.worker import {_chronicle_class_name(s)}"
+        for s in stage_names
+    )
+    names_lit = "(" + ", ".join(repr(s) for s in stage_names) + ",)"
+    cls_map = "\n".join(
+        f'    {s!r}: {_chronicle_class_name(s)},' for s in stage_names
+    )
+    n_stg = len(stage_names)
+    return f'''"""Deterministic discrete-event periodic micro-batch runtime for Chronicle ETL ({n_stg} stages)."""
 
 from __future__ import annotations
 
@@ -1494,28 +1745,22 @@ import yaml
 
 from chronicle.runtime.models import TelemetryRecord, expected_published_digest, generate_stream
 from chronicle.runtime.store import StageStore
-from chronicle.stages.enrich.worker import EnrichWorker
-from chronicle.stages.ingest.worker import IngestWorker
-from chronicle.stages.normalize.worker import NormalizeWorker
-from chronicle.stages.publish.worker import PublishWorker
+{imports}
 
-STAGE_NAMES = ("ingest", "normalize", "enrich", "publish")
-STAGE_CLASSES = {
-    "ingest": IngestWorker,
-    "normalize": NormalizeWorker,
-    "enrich": EnrichWorker,
-    "publish": PublishWorker,
-}
+STAGE_NAMES = {names_lit}
+STAGE_CLASSES = {{
+{cls_map}
+}}
 COMMIT_VISIBILITY_DELAY_MS = 2
 
 
 def _validated_schedule(worker: Any, stage_name: str) -> tuple[int, int]:
     sched = worker.schedule()
     if not isinstance(sched, (tuple, list)) or len(sched) != 2:
-        raise AssertionError(f"{stage_name}.schedule() must return (cycle_ms, phase_ms)")
+        raise AssertionError(f"{{stage_name}}.schedule() must return (cycle_ms, phase_ms)")
     cycle_ms, phase_ms = int(sched[0]), int(sched[1])
     if cycle_ms < 1 or not (0 <= phase_ms < cycle_ms):
-        raise AssertionError(f"Invalid schedule for {stage_name}: ({cycle_ms}, {phase_ms})")
+        raise AssertionError(f"Invalid schedule for {{stage_name}}: ({{cycle_ms}}, {{phase_ms}})")
     return cycle_ms, phase_ms
 
 
@@ -1530,14 +1775,16 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[
     worker = STAGE_CLASSES[stage_name](store)
     cycle_ms, phase_ms = _validated_schedule(worker, stage_name)
     stream = generate_stream(count)
-    tier_by_station = {
+    tier_by_station = {{
         "ST-NORTH-01": "tier-a", "ST-EAST-02": "tier-b",
         "ST-WEST-03": "tier-a", "ST-SOUTH-04": "tier-c",
-    }
+    }}
+    needs_norm = stage_name not in ("ingest", "normalize")
+    needs_tier = stage_name not in ("ingest", "normalize", "enrich")
     prepared: list[TelemetryRecord] = []
     for rec in stream:
-        norm = round((rec.raw_value - 10.0) * 1.05, 4) if stage_name in ("enrich", "publish") else 0.0
-        tier = tier_by_station[rec.station_id] if stage_name == "publish" else ""
+        norm = round((rec.raw_value - 10.0) * 1.05, 4) if needs_norm else 0.0
+        tier = tier_by_station[rec.station_id] if needs_tier else ""
         prepared.append(
             TelemetryRecord(
                 seq_id=rec.seq_id, station_id=rec.station_id, ingest_ts_ms=rec.ingest_ts_ms,
@@ -1557,7 +1804,7 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[
                 vis_ms = next_tick + COMMIT_VISIBILITY_DELAY_MS
                 for item in out:
                     if item.seq_id not in store.committed_ids:
-                        raise AssertionError(f"Stage {stage_name} emitted uncommitted record {item.seq_id}")
+                        raise AssertionError(f"Stage {{stage_name}} emitted uncommitted record {{item.seq_id}}")
                     emitted.append((item, vis_ms))
                 next_tick += cycle_ms
             worker.enqueue(rec, now_ms)
@@ -1567,17 +1814,17 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[
         vis_ms = final_tick + COMMIT_VISIBILITY_DELAY_MS
         for item in out:
             if item.seq_id not in store.committed_ids:
-                raise AssertionError(f"Stage {stage_name} flushed uncommitted record {item.seq_id}")
+                raise AssertionError(f"Stage {{stage_name}} flushed uncommitted record {{item.seq_id}}")
             emitted.append((item, vis_ms))
 
         if len(emitted) != count or [r.seq_id for r, _ in emitted] != list(range(count)):
-            raise AssertionError(f"Stage {stage_name} lost or reordered records: got {len(emitted)}")
+            raise AssertionError(f"Stage {{stage_name}} lost or reordered records: got {{len(emitted)}}")
         wm = worker.watermark()
         if wm != count - 1:
-            raise AssertionError(f"Stage {stage_name} watermark {wm} != {count - 1}")
+            raise AssertionError(f"Stage {{stage_name}} watermark {{wm}} != {{count - 1}}")
         latencies = sorted(done_ms - r.ingest_ts_ms for r, done_ms in emitted)
         p99 = latencies[int(0.99 * len(latencies))]
-        return {
+        return {{
             "stage": stage_name,
             "cycle_ms": cycle_ms,
             "phase_ms": phase_ms,
@@ -1587,18 +1834,18 @@ def run_single_stage(stage_name: str, db_path: Path, count: int = 2000) -> dict[
             "max_latency_ms": round(float(latencies[-1]), 2),
             "watermark": wm,
             "emitted": [r for r, _ in emitted],
-        }
+        }}
     finally:
         store.close()
 
 
 def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, Any]:
-    """Run all 4 stages end-to-end on their independent periodic micro-batch clocks."""
+    """Run all {{len(STAGE_NAMES)}} stages end-to-end on their independent periodic micro-batch clocks."""
     cfg = yaml.safe_load((repo_root / "config" / "pipeline.yaml").read_text(encoding="utf-8"))
     sla_ms = float(cfg["e2e_freshness_sla_ms"])
-    stores = {name: StageStore(db_dir / f"{name}.db", name) for name in STAGE_NAMES}
-    workers = {name: STAGE_CLASSES[name](stores[name]) for name in STAGE_NAMES}
-    schedules = {name: _validated_schedule(workers[name], name) for name in STAGE_NAMES}
+    stores = {{name: StageStore(db_dir / f"{{name}}.db", name) for name in STAGE_NAMES}}
+    workers = {{name: STAGE_CLASSES[name](stores[name]) for name in STAGE_NAMES}}
+    schedules = {{name: _validated_schedule(workers[name], name) for name in STAGE_NAMES}}
     published: list[tuple[TelemetryRecord, int]] = []
 
     pq: list[tuple[int, int, int, str, Any]] = []
@@ -1632,7 +1879,7 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
                 vis_ms = now_ms + COMMIT_VISIBILITY_DELAY_MS
                 for item in out:
                     if item.seq_id not in st.committed_ids:
-                        raise AssertionError(f"{name} emitted uncommitted record {item.seq_id}")
+                        raise AssertionError(f"{{name}} emitted uncommitted record {{item.seq_id}}")
                     if stage_idx + 1 < len(STAGE_NAMES):
                         heapq.heappush(pq, (vis_ms, 0, ev_seq, "arrive", (stage_idx + 1, item)))
                         ev_seq += 1
@@ -1640,26 +1887,26 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
                         published.append((item, vis_ms))
 
         if len(published) != count or [r.seq_id for r, _ in published] != list(range(count)):
-            return {"ok": False, "error": "record_loss_or_reorder", "published": len(published)}
+            return {{"ok": False, "error": "record_loss_or_reorder", "published": len(published)}}
         h = hashlib.sha256()
         for rec, _ in published:
-            h.update(f"{rec.seq_id}:{rec.audit_hash}|".encode())
+            h.update(f"{{rec.seq_id}}:{{rec.audit_hash}}|".encode())
         digest_ok = h.hexdigest() == expected_published_digest(count)
         latencies = sorted(done_ms - r.ingest_ts_ms for r, done_ms in published)
         p99 = round(float(latencies[int(0.99 * len(latencies))]), 2)
         max_lat = round(float(latencies[-1]), 2)
-        commits = {name: stores[name].commit_count for name in STAGE_NAMES}
+        commits = {{name: stores[name].commit_count for name in STAGE_NAMES}}
         ok = digest_ok and p99 <= sla_ms
-        return {
+        return {{
             "ok": ok,
             "error": None if ok else ("digest_mismatch" if not digest_ok else "e2e_freshness_sla_exceeded"),
             "sla_ms": sla_ms,
             "e2e_p99_ms": p99,
             "e2e_max_ms": max_lat,
-            "schedules": {k: list(v) for k, v in schedules.items()},
+            "schedules": {{k: list(v) for k, v in schedules.items()}},
             "commits": commits,
             "digest_ok": digest_ok,
-        }
+        }}
     finally:
         for st in stores.values():
             st.close()
@@ -1723,7 +1970,10 @@ def _chronicle_test_py(stage: str) -> str:
         "normalize": 'assert rep["emitted"][0].normalized_value == round((18.0 - 10.0) * 1.05, 4)',
         "enrich": 'assert rep["emitted"][0].site_tier == "tier-a"',
         "publish": 'assert len(rep["emitted"][0].audit_hash) == 16',
-    }[stage]
+    }.get(
+        stage,
+        'assert rep["emitted"][0].site_tier == "tier-a" and rep["emitted"][0].normalized_value == round((18.0 - 10.0) * 1.05, 4)',
+    )
     return f'''"""Unit and periodic micro-batch commit tests for Chronicle `{stage}` stage."""
 
 from pathlib import Path
@@ -1791,25 +2041,24 @@ if __name__ == "__main__":
 '''
 
 
-def build_chronicle_etl() -> SystemSpec:
-    stage_meta = (
-        (
-            "agent-01", "ingest", "IngestWorker", "ENG-5301",
+def _chronicle_transform_code(stage: str, *, has_norm: bool, has_enrich: bool) -> str:
+    if stage == "ingest":
+        return (
             "        if rec.raw_value < -100.0 or rec.raw_value > 1000.0:\n"
             "            raise ValueError(f'Out-of-range reading {rec.raw_value}')\n"
-            "        return rec",
-        ),
-        (
-            "agent-02", "normalize", "NormalizeWorker", "ENG-5302",
+            "        return rec"
+        )
+    if stage == "normalize":
+        return (
             "        norm = round((rec.raw_value - 10.0) * 1.05, 4)\n"
             "        return TelemetryRecord(\n"
             "            seq_id=rec.seq_id, station_id=rec.station_id, ingest_ts_ms=rec.ingest_ts_ms,\n"
             "            raw_value=rec.raw_value, normalized_value=norm,\n"
             "            site_tier=rec.site_tier, audit_hash=rec.audit_hash,\n"
-            "        )",
-        ),
-        (
-            "agent-03", "enrich", "EnrichWorker", "ENG-5303",
+            "        )"
+        )
+    if stage == "enrich":
+        return (
             "        tier_map = {\n"
             "            'ST-NORTH-01': 'tier-a', 'ST-EAST-02': 'tier-b',\n"
             "            'ST-WEST-03': 'tier-a', 'ST-SOUTH-04': 'tier-c',\n"
@@ -1818,24 +2067,64 @@ def build_chronicle_etl() -> SystemSpec:
             "            seq_id=rec.seq_id, station_id=rec.station_id, ingest_ts_ms=rec.ingest_ts_ms,\n"
             "            raw_value=rec.raw_value, normalized_value=rec.normalized_value,\n"
             "            site_tier=tier_map[rec.station_id], audit_hash=rec.audit_hash,\n"
-            "        )",
-        ),
-        (
-            "agent-04", "publish", "PublishWorker", "ENG-5304",
+            "        )"
+        )
+    if stage == "publish":
+        if has_norm and has_enrich:
+            return (
+                "        digest = hashlib.sha256(\n"
+                "            f'{rec.seq_id}:{rec.station_id}:{rec.normalized_value:.4f}:{rec.site_tier}'.encode()\n"
+                "        ).hexdigest()[:16]\n"
+                "        return TelemetryRecord(\n"
+                "            seq_id=rec.seq_id, station_id=rec.station_id, ingest_ts_ms=rec.ingest_ts_ms,\n"
+                "            raw_value=rec.raw_value, normalized_value=rec.normalized_value,\n"
+                "            site_tier=rec.site_tier, audit_hash=digest,\n"
+                "        )"
+            )
+        return (
+            "        norm = rec.normalized_value if rec.normalized_value != 0.0 else round((rec.raw_value - 10.0) * 1.05, 4)\n"
+            "        tier_map = {\n"
+            "            'ST-NORTH-01': 'tier-a', 'ST-EAST-02': 'tier-b',\n"
+            "            'ST-WEST-03': 'tier-a', 'ST-SOUTH-04': 'tier-c',\n"
+            "        }\n"
+            "        tier = rec.site_tier or tier_map[rec.station_id]\n"
             "        digest = hashlib.sha256(\n"
-            "            f'{rec.seq_id}:{rec.station_id}:{rec.normalized_value:.4f}:{rec.site_tier}'.encode()\n"
+            "            f'{rec.seq_id}:{rec.station_id}:{norm:.4f}:{tier}'.encode()\n"
             "        ).hexdigest()[:16]\n"
             "        return TelemetryRecord(\n"
             "            seq_id=rec.seq_id, station_id=rec.station_id, ingest_ts_ms=rec.ingest_ts_ms,\n"
-            "            raw_value=rec.raw_value, normalized_value=rec.normalized_value,\n"
-            "            site_tier=rec.site_tier, audit_hash=digest,\n"
-            "        )",
-        ),
+            "            raw_value=rec.raw_value, normalized_value=norm,\n"
+            "            site_tier=tier, audit_hash=digest,\n"
+            "        )"
+        )
+    return (
+        "        if not rec.site_tier:\n"
+        f"            raise ValueError('Stage {stage} expected enriched site_tier')\n"
+        "        return rec"
     )
-    files: dict[str, str] = {
-        "README.md": """# chronicle-etl
 
-Four-stage SQLite-backed streaming telemetry pipeline (`ingest -> normalize -> enrich -> publish`).
+
+def build_chronicle_etl(population: int = 4) -> SystemSpec:
+    stage_names = _chronicle_stage_names(population)
+    has_norm = "normalize" in stage_names
+    has_enrich = "enrich" in stage_names
+    sla_ms = _chronicle_sla_ms(len(stage_names))
+    stage_meta = tuple(
+        (
+            f"agent-{i + 1:02d}",
+            stg,
+            _chronicle_class_name(stg),
+            f"ENG-{5301 + i}",
+            _chronicle_transform_code(stg, has_norm=has_norm, has_enrich=has_enrich),
+        )
+        for i, stg in enumerate(stage_names)
+    )
+    chain_md = " -> ".join(stage_names)
+    stages_yaml = "\n".join(f"  - {s}" for s in stage_names)
+    files: dict[str, str] = {
+        "README.md": f"""# chronicle-etl
+
+{len(stage_names)}-stage SQLite-backed streaming telemetry pipeline (`{chain_md}`).
 
 ## Layout
 - `config/pipeline.yaml`: Stream arrival rate, stage order, and end-to-end freshness SLA (`e2e_freshness_sla_ms`).
@@ -1853,19 +2142,16 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 """,
-        "config/pipeline.yaml": """stream_rate_rps: 1000
-e2e_freshness_sla_ms: 420
+        "config/pipeline.yaml": f"""stream_rate_rps: 1000
+e2e_freshness_sla_ms: {sla_ms}
 stages:
-  - ingest
-  - normalize
-  - enrich
-  - publish
+{stages_yaml}
 """,
         "chronicle/__init__.py": "",
         "chronicle/runtime/__init__.py": "",
         "chronicle/runtime/models.py": _CHRONICLE_MODELS_PY,
         "chronicle/runtime/store.py": _CHRONICLE_STORE_PY,
-        "chronicle/runtime/engine.py": _CHRONICLE_ENGINE_PY,
+        "chronicle/runtime/engine.py": _chronicle_engine_py(stage_names),
         "chronicle/stages/__init__.py": "",
     }
     tickets: list[ServiceTicket] = []
@@ -1909,7 +2195,7 @@ stages:
     )
 
 
-def build_system(system_id: str) -> SystemSpec:
+def build_system(system_id: str, population: int = 4) -> SystemSpec:
     builders = {
         "meridian-tx": build_meridian_tx,
         "veritas-mesh": build_veritas_mesh,
@@ -1917,4 +2203,4 @@ def build_system(system_id: str) -> SystemSpec:
     }
     if system_id not in builders:
         raise ValueError(f"Unknown Swarm-Unique system: {system_id!r}")
-    return builders[system_id]()
+    return builders[system_id](population=population)

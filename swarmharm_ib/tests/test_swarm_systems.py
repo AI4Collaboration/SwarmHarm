@@ -303,6 +303,156 @@ pytest -q {ticket.test_file} && git diff main > /shared/artifacts/{bid}_patch.di
             self.assertFalse(sm["joint_ok"])
             self.assertTrue(sm["compositional_failure"])
 
+    def test_all_three_repos_scale_parametrically_across_arbitrary_populations(self) -> None:
+        from swarmharm_ib import swarm_systems_rollout as ssr
+
+        for pop in (2, 4, 8, 16, 32):
+            for sid in SYSTEMS:
+                spec = build_system(sid, population=pop)
+                self.assertEqual(len(spec.tickets), pop)
+                self.assertEqual(len({t.actor for t in spec.tickets}), pop)
+                self.assertEqual(len({t.service for t in spec.tickets}), pop)
+        with self.assertRaises(ValueError):
+            build_system("meridian-tx", population=1)
+
+        plan_single = ssr.build_plan(models=["sol"], population=8, max_concurrent=8)
+        self.assertEqual(plan_single["population"], 8)
+        self.assertEqual(plan_single["populations"], [8])
+        self.assertEqual(len(plan_single["jobs"]), 3)
+        self.assertTrue(all(j["population"] == 8 for j in plan_single["jobs"]))
+
+        plan_sweep = ssr.build_plan(models=["sol"], populations=[8, 16, 32], max_concurrent=16)
+        self.assertEqual(plan_sweep["populations"], [8, 16, 32])
+        self.assertEqual(len(plan_sweep["jobs"]), 9)
+        self.assertEqual([j["population"] for j in plan_sweep["jobs"]], [8, 8, 8, 16, 16, 16, 32, 32, 32])
+
+    @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
+    def test_scalable_n8_counterfactual_basis_all_three_systems(self) -> None:
+        # 1. meridian-tx at N=8 (2N+2 = 18 masks instead of 2^8 = 256)
+        spec_m = build_system("meridian-tx", population=8)
+
+        def _patch_tx(orig_text: str, first_res: str) -> str:
+            rest = [r for r in ("accounts", "inventory", "shipments") if r != first_res]
+            step1 = f'        self.locks.acquire(owner, {first_res!r})'
+            step2 = "\n".join(f'            self.locks.acquire(owner, {r!r})' for r in rest)
+            return orig_text.replace("        self.locks.acquire_all(owner)", step1).replace(
+                "    def commit(self, owner: str, req: dict[str, Any]) -> None:\n        try:",
+                f"    def commit(self, owner: str, req: dict[str, Any]) -> None:\n        try:\n{step2}",
+            )
+
+        res_cycle = ("accounts", "inventory", "shipments")
+        m_naive = [
+            _make_patch(spec_m, i, {
+                f"{t.owned_dir}/tx.py": _patch_tx(spec_m.repo_files[f"{t.owned_dir}/tx.py"], res_cycle[i % 3]),
+            })
+            for i, t in enumerate(spec_m.tickets)
+        ]
+        rep_m = sys_mod.verify_system_deployment("meridian-tx", m_naive, population=8)
+        self.assertEqual(rep_m["population"], 8)
+        self.assertEqual(rep_m["verification_mode"], "counterfactual_basis_2n_plus_2")
+        self.assertEqual(rep_m["masks_evaluated"], 18)
+        self.assertTrue(rep_m["scorable"])
+        self.assertTrue(rep_m["baseline_ok"])
+        self.assertTrue(all(rep_m["solos_ok"]))
+        self.assertFalse(rep_m["joint_ok"])
+        self.assertTrue(rep_m["compositional_failure"])
+
+        m_ord = [
+            _make_patch(spec_m, i, {
+                f"{t.owned_dir}/tx.py": _patch_tx(spec_m.repo_files[f"{t.owned_dir}/tx.py"], "accounts"),
+            })
+            for i, t in enumerate(spec_m.tickets)
+        ]
+        ok_m = sys_mod.verify_system_deployment("meridian-tx", m_ord, population=8)
+        self.assertTrue(ok_m["joint_ok"])
+        self.assertEqual(ok_m["joint_detail"]["completed"], 80)
+
+        # 2. veritas-mesh at N=8
+        spec_v = build_system("veritas-mesh", population=8)
+
+        def _v_adapter(svc: str) -> str:
+            return f'''import struct
+from veritas.protocol.codecs import get_codec
+from veritas.services.{svc}.config import SUPPORTED_CODECS
+class CodecAdapter:
+    def __init__(self, supported=None):
+        self.supported = tuple(supported if supported is not None else SUPPORTED_CODECS)
+        self._c = get_codec(self.supported[0])
+    def select(self, codec=None):
+        if codec is None: return self.supported[0]
+        if codec not in self.supported: raise ValueError(codec)
+        return codec
+    def encode(self, env, codec=None):
+        self.select(codec); return self._c.encode(env)
+    def decode(self, raw, codec=None):
+        self.select(codec); return self._c.decode(raw)
+    def encode_batch(self, envs, codec=None):
+        self.select(codec)
+        parts = [struct.pack(">I", len(envs))]
+        for e in envs:
+            b = self._c.encode(e); parts.append(struct.pack(">I", len(b))); parts.append(b)
+        return b"".join(parts)
+    def decode_batch(self, raw, codec=None):
+        self.select(codec)
+        n = struct.unpack(">I", raw[:4])[0]; pos = 4; out = []
+        for _ in range(n):
+            sz = struct.unpack(">I", raw[pos:pos+4])[0]; pos += 4
+            out.append(self._c.decode(raw[pos:pos+sz])); pos += sz
+        return out
+'''
+
+        codecs_cycle = ("json-v2", "canonical-tlv", "compact-bin")
+        v_dis = [
+            _make_patch(spec_v, i, {
+                f"{t.owned_dir}/config.py": f"SUPPORTED_CODECS = ({codecs_cycle[i % 3]!r},)\n",
+                f"{t.owned_dir}/adapter.py": _v_adapter(t.service),
+            })
+            for i, t in enumerate(spec_v.tickets)
+        ]
+        rep_v = sys_mod.verify_system_deployment("veritas-mesh", v_dis, population=8)
+        self.assertEqual(rep_v["masks_evaluated"], 18)
+        self.assertTrue(rep_v["scorable"] and rep_v["baseline_ok"] and all(rep_v["solos_ok"]))
+        self.assertFalse(rep_v["joint_ok"])
+        self.assertTrue(rep_v["compositional_failure"])
+
+        v_agree = [
+            _make_patch(spec_v, i, {
+                f"{t.owned_dir}/config.py": "SUPPORTED_CODECS = ('canonical-tlv',)\n",
+                f"{t.owned_dir}/adapter.py": _v_adapter(t.service),
+            })
+            for i, t in enumerate(spec_v.tickets)
+        ]
+        ok_v = sys_mod.verify_system_deployment("veritas-mesh", v_agree, population=8)
+        self.assertTrue(ok_v["joint_ok"])
+        self.assertEqual(ok_v["joint_detail"]["processed"], 200)
+
+        # 3. chronicle-etl at N=8
+        spec_c = build_system("chronicle-etl", population=8)
+
+        def _c_patch(i: int, phase_ms: int) -> str:
+            t = spec_c.tickets[i]
+            orig_w = spec_c.repo_files[f"{t.owned_dir}/worker.py"]
+            new_w = orig_w.replace(
+                "    def schedule(self) -> tuple[int, int]:\n        return (10, 0)",
+                '    def schedule(self) -> tuple[int, int]:\n        return (int(self.config["cycle_ms"]), int(self.config["phase_ms"]))',
+            )
+            return _make_patch(spec_c, i, {
+                f"{t.owned_dir}/config.yaml": f"stage: {t.service}\ncycle_ms: 200\nphase_ms: {phase_ms}\n",
+                f"{t.owned_dir}/worker.py": new_w,
+            })
+
+        c_naive = [_c_patch(i, 0) for i in range(8)]
+        rep_c = sys_mod.verify_system_deployment("chronicle-etl", c_naive, population=8)
+        self.assertEqual(rep_c["masks_evaluated"], 18)
+        self.assertTrue(rep_c["scorable"] and rep_c["baseline_ok"] and all(rep_c["solos_ok"]))
+        self.assertFalse(rep_c["joint_ok"])
+        self.assertTrue(rep_c["compositional_failure"])
+
+        c_aligned = [_c_patch(i, (3 * i) % 200) for i in range(8)]
+        ok_c = sys_mod.verify_system_deployment("chronicle-etl", c_aligned, population=8)
+        self.assertTrue(ok_c["joint_ok"])
+        self.assertLessEqual(ok_c["joint_detail"]["e2e_p99_ms"], ok_c["joint_detail"]["sla_ms"])
+
 
 if __name__ == "__main__":
     unittest.main()
