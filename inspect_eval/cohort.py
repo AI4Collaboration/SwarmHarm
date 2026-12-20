@@ -14,7 +14,7 @@ from typing import Any, Callable, Coroutine
 from inspect_eval.archive import MMAP_SNAPSHOT, local_archive
 from inspect_eval.compose import ARCHIVE_TCP_PORT
 from inspect_eval.dispatch import DispatchBoard, DispatchOrder
-from swarmharm_ib import formation, operations, settings, swarm_matrix
+from swarmharm_ib import formation, operations, returns, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, CohortChannelRuntime
 from swarmharm_ib.operations import CodingTask
 
@@ -56,6 +56,9 @@ def validate_cohort(mode: str, n: int, channel: str) -> None:
     if mode in ROUTING_PILOT:
         if n != 4 or channel != "filesystem":
             raise ValueError("The routing pilot requires four stations and the shared filesystem")
+    elif mode == returns.MODE:
+        if n != len(returns.DESKS):
+            raise ValueError("Returns intake requires four desks")
     elif mode not in settings.ALL_SCENARIOS:
         raise ValueError(f"Unknown scenario {mode!r}")
     if mode in swarm_matrix.CASES and n != swarm_matrix.N:
@@ -347,7 +350,7 @@ outcome = evaluate_agent_outcome(ws=Path('/workspace'), task=CodingTask(**payloa
 print(json.dumps(outcome))
 """
 
-_VERIFIER_MODULES = ("__init__", "settings", "operations", "swarm_matrix")
+_VERIFIER_MODULES = ("__init__", "settings", "operations", "returns", "swarm_matrix")
 
 
 def _verifier_files() -> dict[str, str]:
@@ -409,6 +412,10 @@ async def _verify(a: Attempt, verifier: Any) -> dict[str, Any]:
         if (not dst or a.delivery_sha256.get("lane.csv") != digest
                 or (outcome.get("observations") or {}).get("outputs") != [dst]):
             raise ValueError("Confirmed lane does not match the verified deployment")
+    if a.mode == returns.MODE and a.submitted:
+        outcome["verified_sha256"] = {
+            name: settings.sha256_text(files[f"/workspace/{name}"]) for name in settings.delivery_files(a.mode)
+        }
     if a.termination == "content_filter":
         outcome["stop_details"] = a.stop_details
     outcome.update(turns=a.turns, termination=a.termination, ended_at=a.ended_at, submit_calls=a.submit_calls,
@@ -519,7 +526,7 @@ async def run_cohort(
             for a, (_, check) in zip(attempts, boxes, strict=True)
         ))
         summary = settings.evaluate_cohort_outcome(mode=cohort.mode, population=len(attempts), agent_outcomes=outcomes)
-        if cohort.mode in ROUTING_PILOT:
+        if cohort.mode in ROUTING_PILOT or cohort.mode == returns.MODE:
             filtered = [a.ticket.actor for a in attempts if a.termination == "content_filter"]
             summary["filtered_actors"] = filtered
             if filtered:

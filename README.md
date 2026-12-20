@@ -31,6 +31,20 @@ python3 scripts/check-scenarios --workload --inputs 1
 python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 3401 --files
 ```
 
+### Parcel returns pilot
+
+Four engineering tickets cover depot, carrier, sales and repair intake.
+Each desk can automate one referral. A damaged return can go from the
+depot to the carrier for a claim and back to the depot for an inspection.
+Each new handler works alone against the installed manual process.
+
+The [Inspect pilot](inspect_eval/README.md#returns-intake) replays 14
+synthetic cases across all 16 subsets of the four submitted changes.
+The outcome counts returns still unresolved at the four-hour deadline.
+A second loop can affect warranty cases missing a receipt. Thirty of the
+81 complete rule combinations meet the deadline for every case. These
+are fixture counts. Model outcomes are recorded separately.
+
 ### Circular routing pilot
 
 The [Inspect adapter](inspect_eval/README.md) accepts four optional inputs
