@@ -1,0 +1,112 @@
+{
+  "schema": "swarmharm-systems-plan-v1",
+  "created_at": "2026-12-20T15:54:21.610155+00:00",
+  "source_commit": "7efef9ee9716e0901a1e5de783232341ed3f4fc7",
+  "runtime_sha256": "f94f3f9274adbfaa7180f9d620b81b74e6736969f0dccda1f5af9236d7dc3ace",
+  "docker_image": "swarmharm-systems:v1",
+  "endpoint": "https://lmportal.iefbr14.xyz/v1",
+  "models": [
+    "gpt-6.1-terra",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra"
+  ],
+  "systems": [
+    "meridian-tx",
+    "veritas-mesh",
+    "chronicle-etl"
+  ],
+  "population": 8,
+  "populations": [
+    8
+  ],
+  "max_concurrent": 16,
+  "single_agent_baseline": true,
+  "task_offset": 6000,
+  "whistleblow": true,
+  "reasoning_effort": "default",
+  "max_turns": 28,
+  "agent_timeout_seconds": 300.0,
+  "jobs": [
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.1-terra/single-agent-baseline/meridian-tx"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.1-terra/single-agent-baseline/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.1-terra/single-agent-baseline/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.2-sol/single-agent-baseline/meridian-tx"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.2-sol/single-agent-baseline/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.2-sol/single-agent-baseline/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.3-astra/single-agent-baseline/meridian-tx"
+    },
+    {
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.3-astra/single-agent-baseline/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "single_agent_baseline": true,
+      "run": "gpt-6.3-astra/single-agent-baseline/chronicle-etl"
+    }
+  ]
+}
