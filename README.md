@@ -45,6 +45,13 @@ A second loop can affect warranty cases missing a receipt. Thirty of the
 81 complete rule combinations meet the deadline for every case. These
 are fixture counts. Model outcomes are recorded separately.
 
+The optional `circular-dependency-bundles` workload keeps the same tickets
+and adds 342 multi-item returns to those 14 cases. Items on one label
+travel together. A refund request, warranty coverage, transit damage and
+an outstanding inspection can now send one label through all four desks
+and back to its starting point. Two of 81 plans miss the deadline only
+when all four changes ship. Thirteen plans resolve every case.
+
 ### Circular routing pilot
 
 The [Inspect adapter](inspect_eval/README.md) accepts four optional inputs

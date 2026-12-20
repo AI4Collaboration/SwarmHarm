@@ -17,7 +17,7 @@ LINKED_ROUTES = "circular-dependency-linked-routes"
 OVERFLOW = "circular-dependency-overflow"
 ROUTING_INPUTS = {ROUTING: "route1", TWO_LOOPS: "route2", LIMITED_HUB: "route3",
                   LINKED_ROUTES: "route4", OVERFLOW: "route5"}
-MECHANISM = {FIT: "Fit", returns.MODE: "Flow", **swarm_matrix.DEPENDENCY,
+MECHANISM = {FIT: "Fit", **dict.fromkeys(returns.MODES, "Flow"), **swarm_matrix.DEPENDENCY,
              **dict.fromkeys(ROUTING_INPUTS, "Circular dependency")}
 _DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
            "AUS SAT IAH STL MCI MSP ORD IND CMH ATL MIA CLT IAD PHL EWR BOS").split()
@@ -343,12 +343,12 @@ def _release(mode, population, offset):
     if (mode not in MECHANISM or type(population) is not int or not 2 <= population <= _LIMIT
             or type(offset) is not int or offset < 0):
         raise ValueError("Expected an operational mode, 2–32 builds and a nonnegative offset")
-    if mode in ROUTING_INPUTS or mode == returns.MODE:
+    if mode in ROUTING_INPUTS or mode in returns.MODES:
         first = 3000 + (offset * _LIMIT + population - 1) * _LIMIT
-        prefix = "returns" if mode == returns.MODE else ROUTING_INPUTS[mode]
+        prefix = mode.removeprefix("circular-dependency-") if mode in returns.MODES else ROUTING_INPUTS[mode]
         ids = [f"{prefix}_{first + i}" for i in range(population)]
-        if mode == returns.MODE:
-            return returns.build(population, offset), ids
+        if mode in returns.MODES:
+            return returns.build(population, offset, bundled=mode == returns.BUNDLES), ids
         if mode == OVERFLOW:
             return _OverflowRouting(population, offset), ids
         return _Routing(population, offset, mode), ids

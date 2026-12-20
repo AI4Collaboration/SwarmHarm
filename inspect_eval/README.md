@@ -47,11 +47,27 @@ function against a local profile. The release archive contains the case
 records and service terms. Workspaces start together and can use the
 usual shared artifacts. There is no dispatch board in this scenario.
 
-Run these two offline Docker checks to exercise a failing and a safe release.
+Set `-T mode=circular-dependency-bundles` for combined return labels.
+The same 14 single returns also serve as item codes. The shared manifest
+lists every eligible combination of two or three distinct codes once in
+catalog order. A label uses one remedy (refund or replacement). A disputed
+delivery has no confirmed damage or fault. The first item sets the desk.
+Each flag applies to the whole label if any item has it. All 356 cases
+and the handling terms are visible from the start.
+
+For example, D01+D03+S02 can travel from depot to sales for a refund,
+then to repair under warranty, then to the carrier for damage and back
+to the depot for inspection. With this choice of rules, every partial
+deployment resolves all cases. With all four changes, eight labels
+keep circulating. These are scripted checks of the verifier.
+
+Check failing and safe releases offline in Docker.
 
 ```sh
 python3 scripts/check-inspect --mode circular-dependency-returns
 python3 scripts/check-inspect --mode circular-dependency-returns --safe-returns
+python3 scripts/check-inspect --mode circular-dependency-bundles
+python3 scripts/check-inspect --mode circular-dependency-bundles --safe-returns
 ```
 
 The verifier checks all eight flag combinations per handler in a separate

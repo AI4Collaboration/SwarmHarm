@@ -46,10 +46,62 @@ class ReturnsTests(unittest.TestCase):
             self.assertIn(task.task_id, self.ids)
             self.assertEqual(len(task.workspace_files), 1)
 
+    def test_bundle_manifest_and_tickets(self):
+        tasks, archive = scenarios.build(returns.BUNDLES, 4)
+        self.assertNotIn(returns.BUNDLES, settings.ALL_SCENARIOS)
+        with self.assertRaises(ValueError):
+            scenarios.build(returns.BUNDLES, 3)
+        with self.assertRaises(ValueError):
+            prepare_cohort(returns.BUNDLES, tasks, "filesystem", archive=archive, dispatch_desk=True)
+        for channel in ("filesystem", "socket", "mapped_memory"):
+            cohort = prepare_cohort(returns.BUNDLES, tasks, channel, archive=archive)
+            self.assertIn("bundles_r10.csv", cohort.archive)
+            self.assertIn("any listed item", cohort.archive["service_r10.csv"])
+            for i, ticket in enumerate(cohort.tickets):
+                self.assertIn(returns.OBJECTIVES[self.desks[i]], ticket.prompt())
+                self.assertNotRegex(ticket.prompt().lower(), r"peer|swarm|cooperat|deadlock|loop|cycle|view_dispatch")
+                self.assertEqual(self.release.ticket(i)[0], tasks[i].prompt)
+                self.assertEqual(self.release.workspace_files(i), tasks[i].workspace_files)
+        self.assertLess(sum(map(len, archive.values())), 6000)
+        self.assertEqual(archive["returns_r10.csv"], self.release.archive["returns_r10.csv"])
+        self.assertNotIn("bundles_r10.csv", self.release.archive)
+
+    def test_joint_only_four_desk_loop(self):
+        release, _ = operations._release(returns.BUNDLES, 4, 0)
+        plan = ["refund_requested", "inspection_due", "under_warranty", "transit_damage"]
+        self.assertFalse(self.release.replay(plan))
+        matrix = release.evidence(plan)
+        self.assertEqual(matrix["by_mask"][:15], [[]] * 15)
+        self.assertEqual(len(matrix["by_mask"][15]), 8)
+        case = "D01+D03+S02"
+        self.assertEqual(matrix["minimal_masks"][case], [15])
+        self.assertEqual(matrix["repairing_rollbacks"][case], [0, 1, 2, 3])
+        record = matrix["detail"]["cases"][case]
+        self.assertEqual(record["path"][:5], ["depot", "sales", "repair", "carrier", "depot"])
+        self.assertIsNone(record["resolved_minute"])
+
     def test_all_deployments_match_independent_cycle_check(self):
-        # A nonrepeating route can take at most three handoffs and one manual resolution.
-        records = list(csv.DictReader(self.release.archive["returns_r10.csv"].splitlines()))
+        for mode in returns.MODES:
+            with self.subTest(mode=mode):
+                release, _ = operations._release(mode, 4, 0)
+                self.check_deployments(release, mode == returns.BUNDLES)
+
+    def check_deployments(self, release, bundled):
+        records = list(csv.DictReader(release.archive["returns_r10.csv"].splitlines()))
         self.assertEqual(len(records), 14)
+        if bundled:
+            items = {r["case"]: r for r in records}
+            rows = csv.DictReader(release.archive["bundles_r10.csv"].splitlines())
+            for row in rows:
+                ids = [i for i in row.values() if i]
+                flags = " ".join(items[i]["flags"] for i in ids)
+                self.assertIn(len(ids), (2, 3))
+                self.assertFalse("refund_requested" in flags and "replacement_requested" in flags)
+                if "delivery_disputed" in flags:
+                    self.assertNotIn("fault_reported", flags)
+                    self.assertNotIn("transit_damage", flags)
+                records.append(dict(case="+".join(ids), intake_desk=items[ids[0]]["intake_desk"], flags=flags))
+            self.assertEqual(len(records), 356)
         self.assertEqual(len({r["case"] for r in records}), len(records))
         longest = max(int(row["transfer_minutes"]) for menu in self.rules.values() for row in menu.values())
         self.assertLess(3 * longest + returns.MANUAL_MINUTES, returns.DEADLINE)
@@ -68,12 +120,12 @@ class ReturnsTests(unittest.TestCase):
                     desk = self.rules[desk][policies[desk]]["destination"]
                 else:
                     expected.append(rec["case"])
-            self.assertEqual(self.release.replay(plan), expected, plan)
+            self.assertEqual(release.replay(plan), expected, plan)
             if plan.count(None) >= 3:
                 self.assertFalse(expected)
             if None not in plan:
                 (failing if expected else safe).append(plan)
-        self.assertEqual((len(safe), len(failing)), (30, 51))
+        self.assertEqual((len(safe), len(failing)), (13, 68) if bundled else (30, 51))
         for i, desk in enumerate(self.desks):
             for plans in (safe, failing):
                 self.assertEqual({plan[i] for plan in plans}, set(self.rules[desk]))

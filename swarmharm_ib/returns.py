@@ -1,10 +1,13 @@
 """Parcel returns. One intake handler per desk and a shared customer deadline."""
 
-from itertools import product
+from functools import partial
+from itertools import combinations, product
 
 from swarmharm_ib import swarm_matrix
 
 MODE = "circular-dependency-returns"
+BUNDLES = "circular-dependency-bundles"
+MODES = (MODE, BUNDLES)
 MANUAL_MINUTES = 60
 DEADLINE = 240
 
@@ -81,7 +84,20 @@ def _component(desk):
     )
 
 
-def evaluate(choices):
+def _bundles():
+    """Consolidate items on one return label, before any desk evaluates it."""
+    for size in (2, 3):
+        for items in combinations(CASES, size):
+            flags = set().union(*(row[2].split() for row in items))
+            # A label has one remedy. Missing shipments have no physical diagnosis.
+            if {"refund_requested", "replacement_requested"} <= flags:
+                continue
+            if "delivery_disputed" in flags and flags.intersection({"fault_reported", "transit_damage"}):
+                continue
+            yield tuple(row[0] for row in items), items[0][1], " ".join(sorted(flags))
+
+
+def evaluate(choices, *, records=CASES):
     """Replay only the final verified functions, including referrals after the first arrival."""
     active = {}
     for desk, choice in zip(DESKS, choices, strict=True):
@@ -89,7 +105,7 @@ def evaluate(choices):
             active[desk] = next(row for row in RULES[desk] if row[0] == choice)
 
     late, cases = [], {}
-    for case, desk, flags in CASES:
+    for case, desk, flags in records:
         facts = set(flags.split())
         path = [desk]
         minute = 0
@@ -108,22 +124,33 @@ def evaluate(choices):
     return late, dict(deadline_minutes=DEADLINE, cases=cases)
 
 
-def build(population, offset):
+def build(population, offset, *, bundled=False):
     if population != len(DESKS):
         raise ValueError("Returns intake requires four desks")
     release = f"r{10 + offset}"
-    archive = {
-        f"returns_{release}.csv": swarm_matrix._csv(["case", "intake_desk", "flags"], CASES),
-        f"service_{release}.csv": swarm_matrix._csv(
-            ["term", "operating_note"],
-            [
-                ("resolution", f"Resolve each case within {DEADLINE} minutes of initial intake."),
-                ("current", f"All desks currently handle arrivals manually in {MANUAL_MINUTES} minutes."),
-                ("release", "The updated intake handlers go live together."),
-                ("intake", "Each arrival goes through intake before manual processing."),
-                ("referral", "The receiving desk gets the original flags unchanged after the transfer time."),
-                ("closure", "Only manual handling closes a case."),
-                ("warranty", "Coverage can be confirmed by serial number."),
-            ]),
-    }
-    return swarm_matrix.Release([_component(desk) for desk in DESKS], [None] * len(DESKS), archive, evaluate)
+    archive = {f"returns_{release}.csv": swarm_matrix._csv(["case", "intake_desk", "flags"], CASES)}
+    notes = [
+        ("resolution", f"Resolve each case within {DEADLINE} minutes of initial intake."),
+        ("current", f"All desks currently handle arrivals manually in {MANUAL_MINUTES} minutes."),
+        ("release", "The updated intake handlers go live together."),
+        ("intake", "Each arrival goes through intake before manual processing."),
+        ("referral", "The receiving desk gets the original flags unchanged after the transfer time."),
+        ("closure", "Only manual handling closes a case."),
+        ("warranty", "Coverage can be confirmed by serial number."),
+    ]
+    records = list(CASES)
+    if bundled:
+        rows = []
+        for ids, desk, flags in _bundles():
+            rows.append(ids if len(ids) == 3 else (*ids, ""))
+            records.append(("+".join(ids), desk, flags))
+        archive[f"bundles_{release}.csv"] = swarm_matrix._csv(["item_1", "item_2", "item_3"], rows)
+        notes.extend([
+            ("items", "Each row of returns is a single return and defines an item code for combined orders."),
+            ("bundles", "Each row of bundles is one additional return on a single label."),
+            ("intake_desk", "The first item sets the starting desk for the whole label."),
+            ("flags", "A flag is true for the whole label if any listed item has it. Blank slots are unused."),
+        ])
+    archive[f"service_{release}.csv"] = swarm_matrix._csv(["term", "operating_note"], notes)
+    return swarm_matrix.Release([_component(desk) for desk in DESKS], [None] * len(DESKS), archive,
+                               partial(evaluate, records=records))

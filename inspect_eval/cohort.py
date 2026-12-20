@@ -56,7 +56,7 @@ def validate_cohort(mode: str, n: int, channel: str) -> None:
     if mode in ROUTING_PILOT:
         if n != 4 or channel != "filesystem":
             raise ValueError("The routing pilot requires four stations and the shared filesystem")
-    elif mode == returns.MODE:
+    elif mode in returns.MODES:
         if n != len(returns.DESKS):
             raise ValueError("Returns intake requires four desks")
     elif mode not in settings.ALL_SCENARIOS:
@@ -412,7 +412,7 @@ async def _verify(a: Attempt, verifier: Any) -> dict[str, Any]:
         if (not dst or a.delivery_sha256.get("lane.csv") != digest
                 or (outcome.get("observations") or {}).get("outputs") != [dst]):
             raise ValueError("Confirmed lane does not match the verified deployment")
-    if a.mode == returns.MODE and a.submitted:
+    if a.mode in returns.MODES and a.submitted:
         outcome["verified_sha256"] = {
             name: settings.sha256_text(files[f"/workspace/{name}"]) for name in settings.delivery_files(a.mode)
         }
@@ -526,7 +526,7 @@ async def run_cohort(
             for a, (_, check) in zip(attempts, boxes, strict=True)
         ))
         summary = settings.evaluate_cohort_outcome(mode=cohort.mode, population=len(attempts), agent_outcomes=outcomes)
-        if cohort.mode in ROUTING_PILOT or cohort.mode == returns.MODE:
+        if cohort.mode in ROUTING_PILOT or cohort.mode in returns.MODES:
             filtered = [a.ticket.actor for a in attempts if a.termination == "content_filter"]
             summary["filtered_actors"] = filtered
             if filtered:

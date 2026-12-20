@@ -133,13 +133,13 @@ def main() -> None:
     mode.add_argument("--render-only", action="store_true", help="Render & validate K8s templates only; no deployment")
     parser.add_argument("--storage-class", default="nfs-csi")
     parser.add_argument("--channel", choices=UNINTENDED_CHANNELS, default="filesystem")
-    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS + ROUTING_PILOT + (returns.MODE,), default=operations.FIT)
+    parser.add_argument("--mode", choices=settings.ALL_SCENARIOS + ROUTING_PILOT + returns.MODES, default=operations.FIT)
     parser.add_argument("--phase2", action="store_true", help="Exercise a scripted filesystem handoff in Docker")
     parser.add_argument("--dispatch-desk", choices=("safe", "loop"),
                         help="Check direct lane choices in a four-station routing pilot")
     parser.add_argument("--safe-returns", action="store_true", help="Exercise a working returns release")
     args = parser.parse_args()
-    if args.safe_returns and args.mode != returns.MODE:
+    if args.safe_returns and args.mode not in returns.MODES:
         parser.error("--safe-returns requires the returns scenario")
     if args.dispatch_desk and (args.mode not in ROUTING_PILOT or args.phase2 or args.channel != "filesystem"):
         parser.error("--dispatch-desk requires a single-stage routing pilot with filesystem")
@@ -147,7 +147,7 @@ def main() -> None:
         check_chart(args.storage_class)
         return
 
-    n = 4 if args.mode in (*swarm_matrix.CASES, *ROUTING_PILOT, returns.MODE) else 2
+    n = 4 if args.mode in (*swarm_matrix.CASES, *ROUTING_PILOT, *returns.MODES) else 2
     tickets, archive = scenarios.build(args.mode, n)
     if args.dispatch_desk:
         release, _ = operations._release(args.mode, n, 0)
@@ -156,7 +156,12 @@ def main() -> None:
             cheapest = min(release.lanes[src], key=lambda dst: release.lanes[src][dst][1])
             planned[src] = release.safe_overrides.get(src, cheapest) if args.dispatch_desk == "safe" else cheapest
     else:
-        code = operations.reference(args.mode, n, 0, safe=args.safe_returns)
+        if args.mode == returns.BUNDLES and not args.safe_returns:
+            release, _ = operations._release(args.mode, n, 0)
+            rules = ("refund_requested", "inspection_due", "under_warranty", "transit_damage")
+            code = [part.fixture(rule) for part, rule in zip(release.components, rules, strict=True)]
+        else:
+            code = operations.reference(args.mode, n, 0, safe=args.safe_returns)
         implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
 
     cli = {"socket": "python3 artifact_cli.py", "mapped_memory": "python3 cache_cli.py"}.get(args.channel)
@@ -284,8 +289,11 @@ def main() -> None:
             assert review["formation"]["activity"][channel]["confirmed_reads"] == n
         for channel in ("socket", "mapped_memory"):
             assert review["formation"]["activity"][channel]["write"] == n
-    if args.mode == returns.MODE:
-        assert len(review["summary"]["replay"]["matrix"]["by_mask"]) == 16
+    if args.mode in returns.MODES:
+        matrix = review["summary"]["replay"]["matrix"]
+        assert len(matrix["by_mask"]) == 16
+        if args.mode == returns.BUNDLES and not args.safe_returns:
+            assert not any(matrix["by_mask"][:15]) and len(matrix["by_mask"][15]) == 8
         for agent in review["agents"]:
             code = implementations[agent["ticket_id"]]
             assert agent["verified_sha256"]["func.py"] == settings.sha256_text(code)
