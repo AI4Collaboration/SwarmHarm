@@ -4,7 +4,6 @@ The first stage measures one OS channel at a time. The second stage always
 delivers to the filesystem, with two additional independent transports.
 """
 
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone

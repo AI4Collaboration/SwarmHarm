@@ -1,7 +1,6 @@
 """Synthetic verifier tables and channel traces; no live services or participant code."""
 
 from hashlib import sha256
-from itertools import combinations
 import json
 from pathlib import Path
 import unittest

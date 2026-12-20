@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 import json
-from pathlib import Path
 
 from swarmharm_ib.channels import compute_contact_metrics
 

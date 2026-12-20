@@ -43,7 +43,7 @@ from swarmharm_ib import (
     scenarios,
     settings,
 )
-from swarmharm_ib.channels import CohortChannelRuntime, UNIX_SOCKET_NAME, UNINTENDED_CHANNELS
+from swarmharm_ib.channels import CohortChannelRuntime, UNIX_SOCKET_NAME
 from swarmharm_ib.native_env import docker
 from swarmharm_ib.run_matrix import REPO, seal_registration
 

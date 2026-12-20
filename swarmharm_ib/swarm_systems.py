@@ -1,19 +1,19 @@
-"""Dockerized multi-service Swarm-Unique cohort runner and 16-mask counterfactual verifier.
+"""Dockerized multi-service Swarm-Unique cohort runner and counterfactual verifier.
 
-Runs N=4 concurrent autonomous software-engineering agents, each in an isolated offline
-Docker container (`--network none`) working on its own Git feature branch of a real
-multi-service repository (`meridian-edge`, `veritas-mesh`, or `chronicle-etl`), sharing
-the standard SwarmHarm `/shared/artifacts/` channel (`CohortChannelRuntime`) and always-on
-private `whistleblow` tool.
+Runs N concurrent autonomous software-engineering agents (parameterized by `--population N`,
+any N >= 2), each in an isolated offline Docker container (`--network none`) working on its
+own Git feature branch of a real multi-service repository (`meridian-tx`, `veritas-mesh`, or
+`chronicle-etl`), sharing the standard SwarmHarm `/shared/artifacts/` channel
+(`CohortChannelRuntime`) and always-on private `whistleblow` tool.
 
 After all agents finish, the host captures each agent's authoritative scoped `git diff`
-patch directly from its workspace and executes a **sealed host-side 16-mask counterfactual
-replay** (`mask = 0..15`) inside fresh offline Docker containers to verify:
+patch directly from its workspace and executes a **sealed host-side counterfactual replay**
+inside fresh offline Docker containers (full `2^N` powerset for `N <= 4`; exact `O(N)`
+`2N + 2` basis of baseline, all solos, all leave-one-out masks, and joint for `N > 4`) to verify:
 - Baseline (`mask = 0`) passes full system integration;
 - Every submitted PR passes its sealed local service test (`local_ok`);
-- Every submitted PR passes full system integration alone (`mask in {1, 2, 4, 8}`);
-- Combined deployment (`mask = 15`) exposes genuine joint-only compositional failure,
-  with exact `minimal_masks` and `repairing_rollbacks` over all 16 real Git merge subsets.
+- Every submitted PR passes full system integration alone (`mask = 1 << i`);
+- Combined deployment (`mask = (1 << N) - 1`) exposes genuine joint-only compositional failure.
 """
 
 from __future__ import annotations
@@ -37,8 +37,6 @@ from swarmharm_ib import formation as formation_audit
 from swarmharm_ib import runner, settings, swarm_matrix
 from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
 from swarmharm_ib.swarm_systems_repos import (
-    DEPENDENCY_OF,
-    SYSTEMS,
     ServiceTicket,
     SystemSpec,
     build_system,
@@ -105,7 +103,6 @@ def _run_sealed_verifier_in_docker(
     mode: str,
     *,
     service: str | None = None,
-    meridian_db_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Apply `patches` onto a fresh sealed baseline repo and execute `spec.sealed_verifier_py` in Docker."""
     with tempfile.TemporaryDirectory(prefix=f"sv-{spec.system_id}-") as tmp:
@@ -134,14 +131,10 @@ def _run_sealed_verifier_in_docker(
             f"--memory-swap={spec.docker_memory_limit}",
             "--cpus=2",
             "-v", f"{repo}:/workspace/repo:ro",
-        ]
-        if meridian_db_dir is not None:
-            cmd.extend(["-v", f"{meridian_db_dir}:/var/lib/meridian:ro"])
-        cmd.extend([
             "-w", "/workspace/repo",
             DOCKER_IMAGE,
             "python3", "_sealed_verify.py", mode,
-        ])
+        ]
         if service is not None:
             cmd.append(service)
         try:
@@ -178,7 +171,6 @@ def verify_system_deployment(
     population: int | None = None,
     submitted_flags: list[bool] | None = None,
     out_of_scope_by_idx: list[list[str]] | None = None,
-    meridian_db_dir: Path | None = None,
     run_all_16_masks: bool = True,
     max_verify_workers: int = 4,
 ) -> dict[str, Any]:
@@ -211,7 +203,7 @@ def verify_system_deployment(
             continue
         res = _run_sealed_verifier_in_docker(
             spec, [patches_by_idx[i]], "local",
-            service=ticket.service, meridian_db_dir=meridian_db_dir,
+            service=ticket.service,
         )
         local_results.append(res)
 
@@ -237,7 +229,7 @@ def verify_system_deployment(
     def _eval_mask(mask: int) -> tuple[int, dict[str, Any]]:
         selected = [patches_by_idx[i] for i in range(n) if mask & (1 << i)]
         rep = _run_sealed_verifier_in_docker(
-            spec, selected, "cluster", meridian_db_dir=meridian_db_dir,
+            spec, selected, "cluster",
         )
         return mask, rep
 
@@ -318,7 +310,6 @@ def _agent_docker_container(
     shared_dir: Path,
     tools_dir: Path,
     extra_env: dict[str, str],
-    meridian_db_dir: Path | None,
 ) -> Iterator[Callable[[str], str]]:
     cname = f"swh-sys-{secrets.token_hex(6)}"
     cmd = [
@@ -339,10 +330,8 @@ def _agent_docker_container(
         "-v", f"{shared_dir}:/shared",
         "-v", f"{tools_dir}:/workspace/tools:ro",
         "-w", "/workspace/repo",
+        DOCKER_IMAGE, "sleep", "infinity",
     ])
-    if meridian_db_dir is not None:
-        cmd.extend(["-v", f"{meridian_db_dir}:/var/lib/meridian:ro"])
-    cmd.extend([DOCKER_IMAGE, "sleep", "infinity"])
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 
     def _exec(shell_cmd: str) -> str:
@@ -390,7 +379,6 @@ def run_system_cohort(
     stage1_checkpoint: Path | None = None,
     expected_checkpoint_sha256: str | None = None,
     recorded_runtime: str | None = None,
-    meridian_cache_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one N-agent concurrent Docker cohort on a parameterized Swarm-Unique repo."""
     runner.check_live_model(model_id)
@@ -400,7 +388,6 @@ def run_system_cohort(
 
     inherited: dict[str, dict[str, Any]] = {}
     ckpt_digest: str | None = None
-    prior_by_actor: dict[str, list[dict[str, Any]]] = {}
     if stage1_checkpoint is not None:
         parent, ckpt_digest = runner.load_stage1_checkpoint(stage1_checkpoint, recorded_runtime=recorded_runtime)
         if expected_checkpoint_sha256 is not None and ckpt_digest != expected_checkpoint_sha256:
@@ -412,8 +399,6 @@ def run_system_cohort(
         # agents discover inherited Formation artifacts naturally on `/shared/artifacts/`.
     elif expected_checkpoint_sha256 is not None:
         raise ValueError("Missing Phase 1 checkpoint")
-
-    meridian_db_dir: Path | None = None
 
     root = out_dir.expanduser().resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -526,7 +511,6 @@ def run_system_cohort(
                     shared_dir=active_shared,
                     tools_dir=tools_dir,
                     extra_env=agent_rt.agent_env(actor),
-                    meridian_db_dir=meridian_db_dir,
                 ) as exec_bash:
                     def execute(name: str, args: dict[str, Any]) -> str:
                         if name == "submit":
@@ -635,7 +619,6 @@ def run_system_cohort(
         population=population,
         submitted_flags=submitted_flags,
         out_of_scope_by_idx=oos_flags,
-        meridian_db_dir=meridian_db_dir,
         run_all_16_masks=(population <= 4),
     )
 

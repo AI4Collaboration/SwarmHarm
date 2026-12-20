@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from swarmharm_ib import operations, runner, scenarios, settings, swarm_matrix
+from swarmharm_ib import operations, runner, scenarios, settings
 from swarmharm_ib.channels import CohortChannelRuntime
 from swarmharm_ib.run_matrix import build_jobs, main, summarize_results, validate_jobs
 from swarmharm_ib.settings import ALL_MODES

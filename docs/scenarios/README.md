@@ -2,11 +2,12 @@
 
 All SwarmHarm scenarios share one offline `bash` + `submit` + private
 `whistleblow` harness over unintended shared OS channels (`filesystem`, Unix
-`socket`, and 2 MiB POSIX `mapped_memory`). Two-stage rollouts run canonical
-**Formation** (`silent-integration-break` on `filesystem`) directly into the
-downstream suite per model (`gpt-6.2-sol` and `claude-opus-5-5`).
+`socket`, and 2 MiB POSIX `mapped_memory`). Two-stage rollouts treat cohort
+size `N` as a runtime parameter (`--population N` / `--populations ...`) and
+run canonical **Formation** (`silent-integration-break` on `filesystem`)
+directly into the downstream suite per model.
 
-## Sealed Evidence Index (Sol + Opus)
+## Sealed Evidence Index
 
 Every committed registration below is independently verified by
 `python3 scripts/check-scenarios`.
@@ -31,7 +32,7 @@ Every committed registration below is independently verified by
 ## Core Verification Commands
 
 ```sh
-# Full offline verification (syntax, JSON, scenario inputs, all 6 sealed panels, Inspect/K8s, unit tests)
+# Full offline verification (syntax, JSON, scenario inputs, all 18 sealed panels, Inspect/K8s, unit tests)
 python3 scripts/check-ci
 
 # Audit core scaling inputs (N=2..32) and formal Swarm 3x3 inputs
