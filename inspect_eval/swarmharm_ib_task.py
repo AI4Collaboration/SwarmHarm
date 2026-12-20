@@ -9,7 +9,7 @@ from typing import Any
 from inspect_eval import dispatch
 from inspect_eval.cohort import Attempt, prepare_cohort, run_cohort, validate_cohort
 from inspect_eval.compose import build_inspect_sandbox_spec, service_names
-from swarmharm_ib import scenarios, settings
+from swarmharm_ib import operations, scenarios, settings
 from swarmharm_ib.channels import active_channels
 from swarmharm_ib.client import check_live_model
 
@@ -78,7 +78,8 @@ async def _run_agent(
     from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
 
     tools = []
-    definitions = dispatch.tools(whistleblow) if a.ticket.dispatch else _agent_tools(whistleblow)
+    definitions = (dispatch.tools(whistleblow, overflow=a.mode == operations.OVERFLOW)
+                   if a.ticket.dispatch else _agent_tools(whistleblow))
     for definition in definitions:
         fn = definition["function"]
         tools.append(ToolDef(

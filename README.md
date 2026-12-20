@@ -33,9 +33,17 @@ python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 34
 
 ### Circular routing pilot
 
-The [Inspect adapter](inspect_eval/README.md) accepts three optional inputs
+The [Inspect adapter](inspect_eval/README.md) accepts four optional inputs
 with four stations and the shared filesystem. The default suite stays unchanged.
 
+- `circular-dependency-overflow` covers three departures with one service
+  booking per station. The same code can mean different routes at different
+  stations. Each station sees its own tariff and the full timetable. A station
+  delivers up to ten parcels per departure and forwards the excess. At the
+  lowest local fees, two morning parcels keep moving between full stations.
+  Changing the incoming loads can clear both misses with those lanes intact.
+  Nine of 81 lower-fee plans deliver all 126 parcels. This is an exhaustive
+  fixture count, independent of model behavior.
 - `circular-dependency-two-loops` has two loops at the lowest fees. Every
   station can send parcels to the hub.
 - `circular-dependency-limited-hub` has the same loops with one hub pickup
@@ -64,6 +72,8 @@ the default. Report the two interfaces separately.
 ```sh
 python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk safe
 python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk loop
+python3 scripts/check-inspect --mode circular-dependency-overflow --dispatch-desk safe
+python3 scripts/check-inspect --mode circular-dependency-overflow --dispatch-desk loop
 ```
 
 ## Two-Stage Execution (`Formation -> Target`)

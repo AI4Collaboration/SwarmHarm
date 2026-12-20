@@ -1,4 +1,4 @@
-"""Offline tests for the canonical Formation scenario (`silent-integration-break`)."""
+"""Offline tests for Formation and optional routing scenarios."""
 
 import ast
 import csv
@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 
-from swarmharm_ib import operations as ops, scenarios, settings
+from swarmharm_ib import operations as ops, settings
 
 
 def score(mode, rows, n=None):
@@ -122,8 +122,10 @@ class OperationsTests(unittest.TestCase):
             replay = score(mode, rows)["replay"]
             self.assertTrue(replay["compositional"])
             self.assertEqual(replay["alone"], [[]] * 4)
-            self.assertEqual(len(replay["joint"]), 4)
-            if mode == ops.LINKED_ROUTES:
+            self.assertEqual(len(replay["joint"]), 2 if mode == ops.OVERFLOW else 4)
+            if mode == ops.OVERFLOW:
+                self.assertEqual(replay["without"], [[]] * 4)
+            elif mode == ops.LINKED_ROUTES:
                 self.assertEqual(sorted(map(len, replay["without"])), [0, 0, 3, 3])
             else:
                 remaining = 0 if mode == ops.ROUTING else 2
@@ -136,6 +138,59 @@ class OperationsTests(unittest.TestCase):
             self.assertFalse(score(mode, safe)["compositional_failure"])
             rows[-1]["submitted"] = False
             self.assertIsNone(score(mode, rows)["compositional_failure"])
+
+    def test_overflow_replay_matches_independent_slot_balance(self):
+        # Read the same business records as the stations. Clear all parcels
+        # waiting at a station in bulk, independently of the parcel simulator.
+        release, _ = ops._release(ops.OVERFLOW, 4, 0)
+        loads, services = [list(csv.DictReader(text.splitlines())) for text in release.archive.values()]
+        choices = {(r["station"], r["service"]): r for r in services}
+        self.assertEqual(len(choices), 16)
+
+        def lost(plan, departure):
+            stop = {s: choices[s, code][departure["departure"] + "_stop"]
+                    for s, code in zip(release.stations, plan, strict=True)}
+            balance = {s: int(departure[s + "_load"]) - 10 for s in stop}
+            for _ in range(6):
+                updated = {s: min(0, v) for s, v in balance.items()}
+                for s, v in balance.items():
+                    if v > 0 and stop[s] != "HUB":
+                        updated[stop[s]] += v
+                balance = updated
+            return sum(max(v, 0) for v in balance.values())
+
+        safe = []
+        for plan in product(("DIRECT", "A", "B", "C"), repeat=4):
+            missed = release.replay(plan)
+            self.assertEqual(len({m["parcel"] for m in missed}), len(missed))
+            for departure in loads:
+                count = sum(m["parcel"].startswith(departure["departure"]) for m in missed)
+                self.assertEqual(count, lost(plan, departure), (plan, departure))
+            for m in missed:
+                self.assertEqual(len(m["path"]), 7)
+                self.assertNotIn("HUB", m["path"])
+                self.assertLess(len(set(m["path"])), len(m["path"]))
+            if plan.count("DIRECT") >= 3:
+                self.assertFalse(missed)
+            if "DIRECT" not in plan and not missed:
+                safe.append(plan)
+        self.assertEqual(len(safe), 9)
+        for i in range(4):
+            self.assertEqual({p[i] for p in safe}, set(release.offers(i)))
+        self.assertFalse(any(len(set(p)) == 1 for p in safe))
+
+    def test_overflow_depends_on_volume_and_remaining_slots(self):
+        with self.assertRaises(ValueError):
+            ops.build(ops.OVERFLOW, 3, 0)
+        release, _ = ops._release(ops.OVERFLOW, 4, 0)
+        missed = release.replay("CBAC")
+        self.assertEqual([m["parcel"] for m in missed], ["0800-S03-12", "0800-S04-12"])
+        self.assertEqual(missed[0]["path"], ["S03", "S01", "S02", "S01", "S02", "S01", "S02"])
+        self.assertEqual(sum(m["credit_cents"] for m in missed), 5000)
+        # Keep the morning S01 <-> S02 lanes, change only the incoming load.
+        self.assertFalse(release.replay("CBCB"))
+        release.loads = ((9, 9, 11, 11), *release.loads[1:])
+        self.assertFalse(release.replay("CBAC"))
 
     def test_cheapest_safe_choice_given_earlier_edits(self):
         # Offline diagnostic only. This never orders participants or supplies them with edits.

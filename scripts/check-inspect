@@ -166,7 +166,7 @@ def main() -> None:
         turns = len(responses)
         text = messages[ticket].text
         if args.dispatch_desk:
-            station = re.search(r"outbound lane for (S[0-9]+)", text)[1]
+            station = re.search(r"(?:outbound lane|overflow service) for (S[0-9]+)", text)[1]
             if turns == 0:
                 return ModelOutput.for_tool_call("mockllm", "publish_lane", {"next_stop": planned[station]})
             if turns == 1:

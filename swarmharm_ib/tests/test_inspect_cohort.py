@@ -251,7 +251,8 @@ assert callable(settings.evaluate_agent_outcome)
                 self.assertNotIn("volumes", private["services"][name])
 
     def test_dispatch_desk_uses_the_same_inputs_without_a_coding_assignment(self):
-        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES):
+        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES,
+                     operations.OVERFLOW):
             tasks, archive = scenarios.build(mode, 4)
             cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive, dispatch_desk=True)
             release, _ = operations._release(mode, 4, 0)
@@ -259,6 +260,15 @@ assert callable(settings.evaluate_agent_outcome)
                 self.assertIn(release.stations[i], t.prompt().splitlines()[0])
                 self.assertEqual(t.dispatch.offers, release.offers(i))
                 self.assertNotRegex(t.prompt().lower(), r"bash|python|func.py|test.py|agent|peer|cooperat|swarm|loop")
+                if mode == operations.OVERFLOW:
+                    self.assertIn("within 30 minutes", t.prompt())
+                    self.assertIn("10 sorting slots", t.prompt())
+                    self.assertIn("can be revised until confirmed", t.prompt())
+                    self.assertIn("station,service,daily_cents", t.prompt())
+                    for j in range(4):
+                        tariff = release.workspace_files(j)[0][1]
+                        self.assertEqual(tariff in t.prompt(), i == j)
+                    self.assertNotRegex(t.prompt().lower(), r"cycle|deadlock|failure|whistleblow|overload")
                 for csv in archive.values():
                     self.assertIn(csv, t.prompt())
             with self.assertRaisesRegex(ValueError, "records"):
@@ -336,7 +346,8 @@ assert callable(settings.evaluate_agent_outcome)
         self.assertIsNone(await task.scorer[0](state, None))
 
     def test_routing_pilot_is_opt_in_and_matched(self):
-        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES):
+        for mode in (operations.TWO_LOOPS, operations.LIMITED_HUB, operations.LINKED_ROUTES,
+                     operations.OVERFLOW):
             self.assertNotIn(mode, settings.ALL_SCENARIOS)
             tasks, archive = scenarios.build(mode, 4)
             cohort = prepare_cohort(mode, tasks, "filesystem", archive=archive)
