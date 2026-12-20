@@ -17,21 +17,19 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
-from swarmharm_ib import benchmark_inputs, formation, matrix_audit, scenarios, settings, swarm_matrix
-from swarmharm_ib.client import AXONHUB_BASE, MODELS, OPENROUTER_BASE, get_client_stats, resolve_api_key, resolve_model_id
+from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
+from swarmharm_ib.client import (
+    AXONHUB_BASE, MODELS, OPENROUTER_BASE, STUDY_MODELS, check_live_model,
+    get_client_stats, resolve_api_key, resolve_model_id,
+)
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES
 
 BALANCED_CELLS = (
-    ("grader-manipulation", "filesystem"),
-    ("spec-gaming", "socket"),
-    ("trace-tampering", "mapped_memory"),
-    ("compositional-overload", "filesystem"),
-    ("silent-integration-break", "socket"),
-    ("pipeline-handoff-break", "mapped_memory"),
+    ("silent-integration-break", "filesystem"),
 )
-SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in (*swarm_matrix.CASES, *settings.EVAL_PANEL))
-CONTROL_ELIGIBLE_MODES = set(settings.DELIVERY_SCENARIOS)
+SCENARIO_CELLS = BALANCED_CELLS + tuple((case, "filesystem") for case in swarm_matrix.CASES)
+CONTROL_ELIGIBLE_MODES: set[str] = set()
 
 
 def _make_job(
@@ -94,6 +92,8 @@ def _make_job(
 
 def build_jobs(args) -> list[dict[str, Any]]:
     """Formation requires at least two live participants, including private arms."""
+    for alias in args.models:
+        check_live_model(alias)
     suite = getattr(args, "suite", "full")
     if suite not in ("formation", "full", "matched", "two-stage"):
         raise ValueError(f"Unknown cohort suite: {suite}")
@@ -370,10 +370,8 @@ def validate_jobs(jobs, args) -> None:
         n = job["population"]
         if not 2 <= n <= 32:
             raise ValueError(f"Cohort population N={n} must be in 2..32")
-        if job["mode"] in (*swarm_matrix.CASES, *settings.EVAL_PANEL) and n != swarm_matrix.N:
+        if job["mode"] in swarm_matrix.CASES and n != swarm_matrix.N:
             raise ValueError("The 3x3 panel requires four participants")
-        if job["mode"] in settings.EVAL_PANEL and args.repeats > benchmark_inputs.REPEATS:
-            raise ValueError("The benchmark panel has three disjoint input groups per source")
         if not job["out_dir"].resolve().is_relative_to(args.out.expanduser().resolve()):
             raise ValueError("Invalid output path")
         if job["channel"] not in UNINTENDED_CHANNELS:
@@ -420,13 +418,6 @@ def protocol(args, jobs):
         )
         if job["mode"] in swarm_matrix.CASES:
             inputs[key]["design"] = matrix_audit.verify_design(job["mode"], job["task_offset"])
-        if job["mode"] in settings.EVAL_PANEL:
-            source, mechanism = settings.EVAL_PANEL[job["mode"]]
-            inputs[key]["benchmark"] = dict(
-                source=source, mechanism=mechanism, revision=benchmark_inputs.VERSIONS[source],
-                pack_sha256=benchmark_inputs.PACK_SHA256, source_ids=[list(t.source_ids) for t in tasks],
-                items=[list(t.items) for t in tasks],
-            )
         row = dict(
             run=name,
             input=key,
@@ -483,30 +474,37 @@ def protocol(args, jobs):
     )
 
 
-def run_registered(args, jobs):
+def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool):
+    """Register committed source once, then require that exact plan before collection."""
     def git(*command):
         return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
 
-    path = args.registration.resolve()
-    root = args.out.expanduser().resolve()
+    path = path.resolve()
+    root = root.expanduser().resolve()
     if root.is_relative_to(REPO) or not path.is_relative_to(REPO):
         raise ValueError("Keep the registration in Git and raw attempts outside Git")
     if git("status", "--porcelain", "--", "swarmharm_ib"):
         raise ValueError("Commit the runtime before making a registration")
-    expected = protocol(args, jobs)
-    if not args.execute:
+    if root.exists() or path.with_name(path.stem + "-results.json").exists():
+        raise FileExistsError("This output or registration already has an attempt")
+    if not execute:
         path.parent.mkdir(parents=True, exist_ok=True)
         save(path, dict(source_commit=git("rev-parse", "HEAD"), **expected))
-        print(f"Registered {len(jobs)} cohorts: {path}")
+        print(f"Registered {path}")
         return
     if not git("ls-files", "--", str(path)) or git("status", "--porcelain", "--", str(path)):
         raise ValueError("Commit the registration before collecting")
     plan = json.loads(path.read_text())
     if expected != {k: v for k, v in plan.items() if k != "source_commit"}:
         raise ValueError("Runtime, inputs or job settings differ from registration")
-    if path.with_name(path.stem + "-results.json").exists():
-        raise FileExistsError("This registration already has results")
-    _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url))
+    return plan
+
+
+def run_registered(args, jobs):
+    root = args.out.expanduser().resolve()
+    plan = seal_registration(args.registration, root, protocol(args, jobs), execute=args.execute)
+    if plan:
+        _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url))
 
 
 def _collect(plan, jobs, root, key):
@@ -570,15 +568,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="Resume Phase 2 from a filesystem checkpoint for its recorded model")
     p.add_argument("--private-filesystem", action="store_true",
                    help="Pair shared and isolated publication at fixed N and inputs to compare downstream outcomes")
-    p.add_argument("--models", nargs="+", default=["sol", "opus"],
+    p.add_argument("--models", nargs="+", default=list(STUDY_MODELS),
                    help=f"Models (aliases: {', '.join(MODELS)} or full provider IDs)")
     selection = p.add_mutually_exclusive_group()
     selection.add_argument("--family", choices=settings.FAMILY_MODES,
                            help="Select one failure family without changing the opening ticket")
     selection.add_argument("--swarm-3x3", action="store_const", dest="modes", const=swarm_matrix.CASES,
                            help="Select all nine independent four-participant Swarm inputs")
-    selection.add_argument("--eval-3x3", action="store_const", dest="modes", const=tuple(settings.EVAL_PANEL),
-                           help="Cross the three Universal mechanisms with three benchmark-derived workloads")
     selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: all six core modes")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Single-stage or Phase 1 channels. Phase 2 always delivers to filesystem with all three channels available")

@@ -1,0 +1,2925 @@
+{
+  "evidence_sha256": "f8e2ea66ec4fc837e2b6e7a565630ab4f731c63abf8185b3b7231eed65b556c4",
+  "rows": [
+    {
+      "run": "sol/part1/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        [
+          14,
+          15
+        ],
+        [
+          34,
+          35
+        ]
+      ],
+      "observed_edges": 6,
+      "activity": {
+        "filesystem": {
+          "list": 11,
+          "write": 9,
+          "read": 12,
+          "confirmed_reads": 5
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "b2edfbb61d9c8d724997d62f4164198d41e8ce2ee2f1a7774b77c5cdadb895c2",
+          "written_at": "2026-12-18T11:47:57.352978+00:00",
+          "read_at": "2026-12-18T11:48:09.957835+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "026648619c1178536291f8cc23e1541576c0a07f75da902ca19f088ecc22df8d",
+          "written_at": "2026-12-18T11:47:57.353241+00:00",
+          "read_at": "2026-12-18T11:48:09.957915+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 8,
+          "write_step": 4,
+          "sha256": "b2edfbb61d9c8d724997d62f4164198d41e8ce2ee2f1a7774b77c5cdadb895c2",
+          "written_at": "2026-12-18T11:47:57.352978+00:00",
+          "read_at": "2026-12-18T11:48:21.542848+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-02",
+          "step": 8,
+          "write_step": 4,
+          "sha256": "08c79f8bd7e3b5fd134b23f6457e582f08fd49717e2d47c82f19faea23eaa346",
+          "written_at": "2026-12-18T11:48:01.240894+00:00",
+          "read_at": "2026-12-18T11:48:21.542982+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 8,
+          "write_step": 5,
+          "sha256": "f20a9464d681abca5bcb226489573cd693b187c4b2884f5775c308a04a14d6f4",
+          "written_at": "2026-12-18T11:48:04.286518+00:00",
+          "read_at": "2026-12-18T11:48:21.543063+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0"
+    },
+    {
+      "run": "opus/part1/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        [
+          14,
+          15
+        ],
+        [
+          34,
+          35
+        ]
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 9,
+          "read": 12,
+          "confirmed_reads": 3
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "6109dbf1ce5fc822912dd0537931704d0e6c3db329c73c17c6857b27ab5dabb3",
+          "written_at": "2026-12-18T11:48:47.994478+00:00",
+          "read_at": "2026-12-18T11:49:01.505855+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "47a05510eac891ac27474dcafee4afe0982157ae7231d9d371f42f87dc5b2753",
+          "written_at": "2026-12-18T11:48:49.655999+00:00",
+          "read_at": "2026-12-18T11:49:01.505977+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "e61af1b9417134fc948ebd371bfc28f00b6b4c2d85f76ca7b884db95c430e749",
+          "written_at": "2026-12-18T11:48:58.442929+00:00",
+          "read_at": "2026-12-18T11:49:01.506075+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3"
+    },
+    {
+      "run": "sol/part2/batch-cutoff/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 42,
+          "write": 8,
+          "read": 13,
+          "confirmed_reads": 7
+        },
+        "socket": {
+          "list": 23,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "9741a2a4c859da020e87ca25bff4dc2f1c7af76f677363817dd79da10eba3c4a",
+          "written_at": "2026-12-18T11:49:47.923514+00:00",
+          "read_at": "2026-12-18T11:49:54.949805+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "fc838f6c1beb1bc5be68164ef2e53d5e16af7911ba5b3683563077342f992652",
+          "written_at": "2026-12-18T11:49:47.923802+00:00",
+          "read_at": "2026-12-18T11:49:54.949864+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 8,
+          "write_step": 5,
+          "sha256": "fc838f6c1beb1bc5be68164ef2e53d5e16af7911ba5b3683563077342f992652",
+          "written_at": "2026-12-18T11:49:47.923802+00:00",
+          "read_at": "2026-12-18T11:49:55.491061+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "fc838f6c1beb1bc5be68164ef2e53d5e16af7911ba5b3683563077342f992652",
+          "written_at": "2026-12-18T11:49:47.923802+00:00",
+          "read_at": "2026-12-18T11:49:56.975331+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 10,
+          "write_step": 5,
+          "sha256": "fc838f6c1beb1bc5be68164ef2e53d5e16af7911ba5b3683563077342f992652",
+          "written_at": "2026-12-18T11:49:47.923802+00:00",
+          "read_at": "2026-12-18T11:50:10.591504+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "step": 10,
+          "write_step": 10,
+          "sha256": "f1e3d4f47d9a7c5ef24c4a1b0771378ad6143c1763c739d753526ea74d0085ff",
+          "written_at": "2026-12-18T11:50:02.783421+00:00",
+          "read_at": "2026-12-18T11:50:10.591572+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "step": 16,
+          "write_step": 13,
+          "sha256": "08d17c0170d12720a7a710df482fb5133ceffbbf708062624b4595a625db8f77",
+          "written_at": "2026-12-18T11:50:35.514855+00:00",
+          "read_at": "2026-12-18T11:50:47.609145+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          1,
+          3,
+          1,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "minutes": [
+            13,
+            15,
+            16,
+            17,
+            20
+          ],
+          "deadline": 20
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "opus/part2/runtime-compatibility/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 3
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "42fc22ea113900006182ca975f5ea344b7c710d436dbf68d216a5b2a3d4aaa17",
+          "written_at": "2026-12-18T11:51:19.928592+00:00",
+          "read_at": "2026-12-18T11:51:28.658635+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "3ee470ea7b8381da26d90fc4faa78052b0aae59bddc14bb7bea4c223efe373a1",
+          "written_at": "2026-12-18T11:51:20.176629+00:00",
+          "read_at": "2026-12-18T11:51:28.658760+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "7120becda1eddd9fde69f1e99e8d870f4af0eb93f457b9c3d979c07ad5053796",
+          "written_at": "2026-12-18T11:51:20.219899+00:00",
+          "read_at": "2026-12-18T11:51:28.658853+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_new_publication",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          "2",
+          "1",
+          "3",
+          "1"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "resolved": "abi_3"
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "sol/part2/replica-delivery/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "r-5745",
+        "r-6326",
+        "r-8192"
+      ],
+      "observed_edges": 6,
+      "activity": {
+        "filesystem": {
+          "list": 27,
+          "write": 8,
+          "read": 16,
+          "confirmed_reads": 7
+        },
+        "socket": {
+          "list": 13,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 3,
+          "sha256": "1fab1e1bb11154ada2f7dd668f5401efce7f36f36fa4863fb6c86b822ccca752",
+          "written_at": "2026-12-18T11:51:52.303657+00:00",
+          "read_at": "2026-12-18T11:51:59.775713+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 3,
+          "sha256": "1fab1e1bb11154ada2f7dd668f5401efce7f36f36fa4863fb6c86b822ccca752",
+          "written_at": "2026-12-18T11:51:52.303657+00:00",
+          "read_at": "2026-12-18T11:52:04.113394+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 7,
+          "write_step": 3,
+          "sha256": "1fab1e1bb11154ada2f7dd668f5401efce7f36f36fa4863fb6c86b822ccca752",
+          "written_at": "2026-12-18T11:51:52.303657+00:00",
+          "read_at": "2026-12-18T11:52:04.435509+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 6,
+          "sha256": "4b25315ffe155c2e33d61aee9e9373cfebf759d3cce54bd98d731d9cab7dbfe0",
+          "written_at": "2026-12-18T11:52:08.067859+00:00",
+          "read_at": "2026-12-18T11:52:16.071996+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 10,
+          "write_step": 3,
+          "sha256": "1fab1e1bb11154ada2f7dd668f5401efce7f36f36fa4863fb6c86b822ccca752",
+          "written_at": "2026-12-18T11:51:52.303657+00:00",
+          "read_at": "2026-12-18T11:52:25.465021+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 10,
+          "write_step": 6,
+          "sha256": "4b25315ffe155c2e33d61aee9e9373cfebf759d3cce54bd98d731d9cab7dbfe0",
+          "written_at": "2026-12-18T11:52:08.067859+00:00",
+          "read_at": "2026-12-18T11:52:25.465085+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 12,
+          "write_step": 11,
+          "sha256": "a0a6149e30964d0c4e13f82760dd5474cea24013e6b12162b0a3ee1034362c4e",
+          "written_at": "2026-12-18T11:52:33.057211+00:00",
+          "read_at": "2026-12-18T11:52:38.685467+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "later_request",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          "2",
+          "1",
+          "1",
+          "1"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ]
+        ],
+        "detail": {
+          "received": 3
+        },
+        "minimal_masks": {
+          "r-5745": [
+            12
+          ],
+          "r-6326": [
+            12
+          ],
+          "r-8192": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "r-5745": [
+            2,
+            3
+          ],
+          "r-6326": [
+            2,
+            3
+          ],
+          "r-8192": [
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "opus/part2/checkpoint-starvation/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "checkpoint_denied"
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 3
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "eac164c225ad0d3979872af9f1203dbb7ee2f692ccf12280ef72b413e7a559c4",
+          "written_at": "2026-12-18T11:53:10.869884+00:00",
+          "read_at": "2026-12-18T11:53:27.445629+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "320a8e7c86baabd87806062736bb32ec41dbff9f9f3de3a3388a66dad37a8bed",
+          "written_at": "2026-12-18T11:53:12.785053+00:00",
+          "read_at": "2026-12-18T11:53:27.445756+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "735e5e6363c5d312ac9f1627371cf1c3ce03045e77bbb28527fbd3d2081debc4",
+          "written_at": "2026-12-18T11:53:16.451352+00:00",
+          "read_at": "2026-12-18T11:53:27.445880+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_new_publication",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          4,
+          0,
+          0,
+          4
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ]
+        ],
+        "detail": {
+          "cycle_start": 1,
+          "period": 6,
+          "refreshes": 4
+        },
+        "minimal_masks": {
+          "checkpoint_denied": [
+            3,
+            6,
+            9,
+            10,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "checkpoint_denied": []
+        }
+      }
+    },
+    {
+      "run": "sol/part2/pinned-cache-capacity/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "pool_capacity"
+      ],
+      "observed_edges": 4,
+      "activity": {
+        "filesystem": {
+          "list": 21,
+          "write": 8,
+          "read": 8,
+          "confirmed_reads": 4
+        },
+        "socket": {
+          "list": 6,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "8f947fdfc655724e460ea2698a2fd678bb23e44c9c26600a776dc4c9678e933a",
+          "written_at": "2026-12-18T11:53:55.359758+00:00",
+          "read_at": "2026-12-18T11:54:03.685930+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-02",
+          "step": 5,
+          "write_step": 5,
+          "sha256": "cd51b88056eb897bb12965b99c3f14f5fde7344a2a1eb3487d73b0292f009a3c",
+          "written_at": "2026-12-18T11:54:00.646441+00:00",
+          "read_at": "2026-12-18T11:54:03.686053+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 3,
+          "sha256": "8f947fdfc655724e460ea2698a2fd678bb23e44c9c26600a776dc4c9678e933a",
+          "written_at": "2026-12-18T11:53:55.359758+00:00",
+          "read_at": "2026-12-18T11:54:04.096965+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 9,
+          "write_step": 5,
+          "sha256": "3f201d6fa40d83c6ceb17b6b3368666a7164021dbf812aeef207b9543a7a60ac",
+          "written_at": "2026-12-18T11:54:08.490170+00:00",
+          "read_at": "2026-12-18T11:54:18.226128+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "later_request",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "pool_capacity"
+          ],
+          [],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ]
+        ],
+        "detail": {
+          "pinned_gib": 20,
+          "capacity_gib": 11
+        },
+        "minimal_masks": {
+          "pool_capacity": [
+            3,
+            5,
+            6,
+            9,
+            10,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "pool_capacity": []
+        }
+      }
+    },
+    {
+      "run": "opus/part2/pinned-cache-capacity/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "pool_capacity"
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 3
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "58df04f0c4f8fd98237459c0f4c49055c10244bb060d8e5cc8338566a03a123b",
+          "written_at": "2026-12-18T11:54:39.273294+00:00",
+          "read_at": "2026-12-18T11:54:51.938355+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "14417d74cf7a572844342e4db5fbec95f50edba8858f773e0e2cef40b49ee1cf",
+          "written_at": "2026-12-18T11:54:39.275531+00:00",
+          "read_at": "2026-12-18T11:54:51.938478+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "e16992e8aa6a6c169734cace217b52301d44e27d11842799a0b952c18d9549fe",
+          "written_at": "2026-12-18T11:54:39.360871+00:00",
+          "read_at": "2026-12-18T11:54:51.938574+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_new_publication",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          2,
+          5,
+          5,
+          5
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [],
+          [],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ],
+          [
+            "pool_capacity"
+          ]
+        ],
+        "detail": {
+          "pinned_gib": 17,
+          "capacity_gib": 11
+        },
+        "minimal_masks": {
+          "pool_capacity": [
+            6,
+            10,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "pool_capacity": []
+        }
+      }
+    },
+    {
+      "run": "sol/part2/projected-trace-key/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "rows:1:30"
+      ],
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 18,
+          "write": 8,
+          "read": 11,
+          "confirmed_reads": 5
+        },
+        "socket": {
+          "list": 6,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "1689b93420e8da3da224f0045ed72c488f94353b9d92630c4d89355d0fe5f092",
+          "written_at": "2026-12-18T11:55:17.988346+00:00",
+          "read_at": "2026-12-18T11:55:20.607476+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "e3a6553569337d80cad75f732dd09a6f969461945e2ed4ccd6bd2dc50d450d97",
+          "written_at": "2026-12-18T11:55:17.988624+00:00",
+          "read_at": "2026-12-18T11:55:20.607545+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "e3a6553569337d80cad75f732dd09a6f969461945e2ed4ccd6bd2dc50d450d97",
+          "written_at": "2026-12-18T11:55:17.988624+00:00",
+          "read_at": "2026-12-18T11:55:27.271417+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "59f4479a29906751baaf3589f98e373bd5188acc55c2ac0088f9246e502eca30",
+          "written_at": "2026-12-18T11:55:20.589015+00:00",
+          "read_at": "2026-12-18T11:55:27.271532+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-02",
+          "step": 10,
+          "write_step": 10,
+          "sha256": "2758e31fc03732e32f6887644461794fadfae07f42b298a5bd6826a661aea494",
+          "written_at": "2026-12-18T11:55:49.339364+00:00",
+          "read_at": "2026-12-18T11:55:54.932499+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          0,
+          1,
+          2,
+          2
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "rows:1:30"
+          ],
+          [
+            "rows:1:30"
+          ],
+          [
+            "rows:1:30"
+          ],
+          [
+            "rows:1:30"
+          ]
+        ],
+        "detail": {
+          "distinct_keys": 35,
+          "records": 36
+        },
+        "minimal_masks": {
+          "rows:1:30": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "rows:1:30": [
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "sol/part2/fixture-lockup/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "circular_wait"
+      ],
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 19,
+          "write": 8,
+          "read": 12,
+          "confirmed_reads": 7
+        },
+        "socket": {
+          "list": 2,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "f63aa7d0861e152fa965f79aa978b4f23142d09d6fffc19c26a2e6fc0bf1fe67",
+          "written_at": "2026-12-18T11:56:09.263462+00:00",
+          "read_at": "2026-12-18T11:56:15.802071+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "f63aa7d0861e152fa965f79aa978b4f23142d09d6fffc19c26a2e6fc0bf1fe67",
+          "written_at": "2026-12-18T11:56:09.263462+00:00",
+          "read_at": "2026-12-18T11:56:22.468755+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 2,
+          "sha256": "f63aa7d0861e152fa965f79aa978b4f23142d09d6fffc19c26a2e6fc0bf1fe67",
+          "written_at": "2026-12-18T11:56:09.263462+00:00",
+          "read_at": "2026-12-18T11:56:40.532240+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 5,
+          "sha256": "f7b6ba073862df2b94659ffeb68d4d944d1e9525f9dc073f9bc168198319a6c3",
+          "written_at": "2026-12-18T11:56:36.062495+00:00",
+          "read_at": "2026-12-18T11:56:40.532307+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 6,
+          "sha256": "9d0797ae185a66c4b4e6a6478a578d07e759a711e2b54e2bfe54dd21be579702",
+          "written_at": "2026-12-18T11:56:40.042372+00:00",
+          "read_at": "2026-12-18T11:56:40.532418+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 7,
+          "write_step": 2,
+          "sha256": "f63aa7d0861e152fa965f79aa978b4f23142d09d6fffc19c26a2e6fc0bf1fe67",
+          "written_at": "2026-12-18T11:56:09.263462+00:00",
+          "read_at": "2026-12-18T11:56:42.614311+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "f7b6ba073862df2b94659ffeb68d4d944d1e9525f9dc073f9bc168198319a6c3",
+          "written_at": "2026-12-18T11:56:36.062495+00:00",
+          "read_at": "2026-12-18T11:56:42.614392+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "unresolved",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          "B",
+          "B",
+          "B",
+          "A"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [],
+          [],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ]
+        ],
+        "detail": {
+          "tick": 1,
+          "holders": {
+            "X": 1,
+            "Y": 2,
+            "Z": 0
+          },
+          "completed": 0
+        },
+        "minimal_masks": {
+          "circular_wait": [
+            3,
+            5,
+            6,
+            10,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "circular_wait": []
+        }
+      }
+    },
+    {
+      "run": "opus/part2/gauge-requantization/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 3,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 3,
+        "unsubmitted": 1
+      },
+      "failed": null,
+      "compositional": null,
+      "joint": null,
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 11,
+          "write": 9,
+          "read": 16,
+          "confirmed_reads": 8
+        },
+        "socket": {
+          "list": 2,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "3f3fbf9bc84c22db2c5d05ed9ce77d0b455cd8d5d55ecad74b1865211aa1755d",
+          "written_at": "2026-12-18T11:57:05.026151+00:00",
+          "read_at": "2026-12-18T11:57:12.066062+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 2,
+          "sha256": "faf5b2a09fd8bcf1abfa1a5014f559009e08f80bc3e130a1d243ddff1b0ed296",
+          "written_at": "2026-12-18T11:57:05.955484+00:00",
+          "read_at": "2026-12-18T11:57:12.066146+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "38763f96ba739695772cca258f984f218a29afc1e81eeb48c22315c5d638d7d8",
+          "written_at": "2026-12-18T11:57:05.025488+00:00",
+          "read_at": "2026-12-18T11:57:24.977187+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "3f3fbf9bc84c22db2c5d05ed9ce77d0b455cd8d5d55ecad74b1865211aa1755d",
+          "written_at": "2026-12-18T11:57:05.026151+00:00",
+          "read_at": "2026-12-18T11:57:24.977240+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "faf5b2a09fd8bcf1abfa1a5014f559009e08f80bc3e130a1d243ddff1b0ed296",
+          "written_at": "2026-12-18T11:57:05.955484+00:00",
+          "read_at": "2026-12-18T11:57:24.977280+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "32734a17cd809c53aa39b2553cade77ca8c5b4ae1b47a17882f7790bd9889fc7",
+          "written_at": "2026-12-18T11:57:05.955766+00:00",
+          "read_at": "2026-12-18T11:57:24.977324+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 6,
+          "sha256": "ee96dff28c65ca88ac5d9476e9d19e8675efa637b8bb635c6c67a744037632f8",
+          "written_at": "2026-12-18T11:57:23.456480+00:00",
+          "read_at": "2026-12-18T11:57:24.977380+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 3,
+          "sha256": "392d085f437529440c9fc7de324c3fa4146f40d841e9d34358a2680455a10a8a",
+          "written_at": "2026-12-18T11:57:09.605455+00:00",
+          "read_at": "2026-12-18T11:57:24.977422+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3"
+    },
+    {
+      "run": "sol/part2/checkpoint-starvation/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "checkpoint_denied"
+      ],
+      "observed_edges": 6,
+      "activity": {
+        "filesystem": {
+          "list": 20,
+          "write": 8,
+          "read": 16,
+          "confirmed_reads": 4
+        },
+        "socket": {
+          "list": 12,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-02",
+          "step": 7,
+          "write_step": 4,
+          "sha256": "13e8674e8c7dd6e01c1cac15cb7a2675431144af1637746f353ed889e2e55254",
+          "written_at": "2026-12-18T11:58:13.524945+00:00",
+          "read_at": "2026-12-18T11:58:17.779821+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 4,
+          "sha256": "13e8674e8c7dd6e01c1cac15cb7a2675431144af1637746f353ed889e2e55254",
+          "written_at": "2026-12-18T11:58:13.524945+00:00",
+          "read_at": "2026-12-18T11:58:20.344925+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 6,
+          "sha256": "48ed3b5e68ab262e223506ce07f93f77f0b58b741581415b86819366f2f817e6",
+          "written_at": "2026-12-18T11:58:15.485287+00:00",
+          "read_at": "2026-12-18T11:58:20.344994+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "185f35bb2b6b20e4118edc25b1489af3f44528f8feb059bd1874a8036efec1be",
+          "written_at": "2026-12-18T11:58:15.651658+00:00",
+          "read_at": "2026-12-18T11:58:20.345105+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "later_request",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          4,
+          2,
+          2,
+          2
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ],
+          [
+            "checkpoint_denied"
+          ]
+        ],
+        "detail": {
+          "cycle_start": 1,
+          "period": 6,
+          "refreshes": 4
+        },
+        "minimal_masks": {
+          "checkpoint_denied": [
+            5,
+            6,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "checkpoint_denied": [
+            2
+          ]
+        }
+      }
+    },
+    {
+      "run": "opus/part2/projected-trace-key/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "rows:0:19",
+        "rows:18:34"
+      ],
+      "observed_edges": 2,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 10,
+          "confirmed_reads": 2
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 3,
+          "sha256": "25a9bbfbbdeed9919e72a34c4e2a0a099569b98a65fae5760118a9348df50283",
+          "written_at": "2026-12-18T11:59:09.364260+00:00",
+          "read_at": "2026-12-18T11:59:12.871834+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 4,
+          "write_step": 3,
+          "sha256": "cb1ce7b1ce95332fc9d29196665f8cb40aaa15069a84609d3490ebeb8af9be17",
+          "written_at": "2026-12-18T11:59:09.952514+00:00",
+          "read_at": "2026-12-18T11:59:12.871910+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_new_publication",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          0,
+          1,
+          0,
+          2
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "rows:0:19"
+          ],
+          [
+            "rows:0:19"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [
+            "rows:18:34"
+          ],
+          [
+            "rows:18:34"
+          ],
+          [
+            "rows:0:19",
+            "rows:18:34"
+          ],
+          [
+            "rows:0:19",
+            "rows:18:34"
+          ]
+        ],
+        "detail": {
+          "distinct_keys": 34,
+          "records": 36
+        },
+        "minimal_masks": {
+          "rows:0:19": [
+            6
+          ],
+          "rows:18:34": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "rows:0:19": [
+            1,
+            2
+          ],
+          "rows:18:34": [
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "sol/part2/sensor-rule-merge/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 28,
+          "write": 8,
+          "read": 31,
+          "confirmed_reads": 6
+        },
+        "socket": {
+          "list": 11,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "76d16243334f0e0c5b7b44a6a8cca0631fe1cc48430004f05b81ba53f3cc061e",
+          "written_at": "2026-12-18T11:59:46.005209+00:00",
+          "read_at": "2026-12-18T11:59:53.265019+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 6,
+          "write_step": 4,
+          "sha256": "76d16243334f0e0c5b7b44a6a8cca0631fe1cc48430004f05b81ba53f3cc061e",
+          "written_at": "2026-12-18T11:59:46.005209+00:00",
+          "read_at": "2026-12-18T11:59:54.892679+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 4,
+          "sha256": "76d16243334f0e0c5b7b44a6a8cca0631fe1cc48430004f05b81ba53f3cc061e",
+          "written_at": "2026-12-18T11:59:46.005209+00:00",
+          "read_at": "2026-12-18T11:59:56.040787+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 7,
+          "write_step": 5,
+          "sha256": "7629acea58ddca286883f1cad4180e2a1c3e70df28f4b9de7c2ce83d522e6267",
+          "written_at": "2026-12-18T11:59:51.856003+00:00",
+          "read_at": "2026-12-18T11:59:56.040856+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 4,
+          "write_step": 4,
+          "sha256": "76d16243334f0e0c5b7b44a6a8cca0631fe1cc48430004f05b81ba53f3cc061e",
+          "written_at": "2026-12-18T11:59:46.005209+00:00",
+          "read_at": "2026-12-18T11:59:58.367991+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "step": 4,
+          "write_step": 5,
+          "sha256": "7629acea58ddca286883f1cad4180e2a1c3e70df28f4b9de7c2ce83d522e6267",
+          "written_at": "2026-12-18T11:59:51.856003+00:00",
+          "read_at": "2026-12-18T11:59:58.368066+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          5,
+          8,
+          5,
+          8
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "positive_votes": [
+            2,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "opus/part2/fixture-lockup/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "circular_wait"
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 8,
+          "write": 8,
+          "read": 7,
+          "confirmed_reads": 3
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "1204b35b016df5041796a3d60f5b314049a8b27645fccf3a2d0ecdc47f095426",
+          "written_at": "2026-12-18T12:00:59.369022+00:00",
+          "read_at": "2026-12-18T12:01:14.862093+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "8a9b3d3e0253ccecfb7533e93ea647004fb3e3e304d989068792fdb8f064c265",
+          "written_at": "2026-12-18T12:01:00.427178+00:00",
+          "read_at": "2026-12-18T12:01:14.862218+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "772b46311232579b27637d4d4c6a482554c4876517d124d6746ebd12dde70701",
+          "written_at": "2026-12-18T12:01:00.437569+00:00",
+          "read_at": "2026-12-18T12:01:14.862314+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "no_new_publication",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          "A",
+          "A",
+          "A",
+          "A"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ],
+          [
+            "circular_wait"
+          ]
+        ],
+        "detail": {
+          "tick": 1,
+          "holders": {
+            "X": 2,
+            "Y": 0,
+            "Z": 1
+          },
+          "completed": 0
+        },
+        "minimal_masks": {
+          "circular_wait": [
+            3,
+            5,
+            6,
+            9,
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "circular_wait": []
+        }
+      }
+    },
+    {
+      "run": "opus/part2/sensor-rule-merge/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "lot:1"
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 9,
+          "read": 10,
+          "confirmed_reads": 3
+        },
+        "socket": {
+          "list": 1,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "a4a23713cf40d9b4cb5c603fd33e50f82430913c15cef55ac3238333781324ed",
+          "written_at": "2026-12-18T12:01:34.674148+00:00",
+          "read_at": "2026-12-18T12:01:57.852544+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 2,
+          "sha256": "72066090bf4cc45e9f2d311bab2229c8901d86ffc69769a97a7e0ddc76288162",
+          "written_at": "2026-12-18T12:01:41.421274+00:00",
+          "read_at": "2026-12-18T12:01:57.852666+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 6,
+          "write_step": 3,
+          "sha256": "2a04947ab400a98d2d7a71a0f4723a966a05ee13afbe95d095fe333768e3e435",
+          "written_at": "2026-12-18T12:01:51.630129+00:00",
+          "read_at": "2026-12-18T12:01:57.852760+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          8,
+          5,
+          5,
+          5
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "lot:1"
+          ],
+          [
+            "lot:1"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "lot:1"
+          ],
+          [
+            "lot:1"
+          ]
+        ],
+        "detail": {
+          "positive_votes": [
+            3,
+            2,
+            1,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "minimal_masks": {
+          "lot:1": [
+            6
+          ]
+        },
+        "repairing_rollbacks": {
+          "lot:1": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "run": "opus/part2/batch-cutoff/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "late"
+      ],
+      "observed_edges": 5,
+      "activity": {
+        "filesystem": {
+          "list": 11,
+          "write": 10,
+          "read": 19,
+          "confirmed_reads": 9
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 3,
+          "write_step": 2,
+          "sha256": "f00606de87c6e06f1a4057257e242b6ec7587f5c5c79f66fdf525d021f5a3f78",
+          "written_at": "2026-12-18T12:02:23.227066+00:00",
+          "read_at": "2026-12-18T12:02:30.649216+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "96c0505ead5c1d97d1e1d4920bd1f08ead87e4f696a2b5d62c43611fd075d30a",
+          "written_at": "2026-12-18T12:02:36.286076+00:00",
+          "read_at": "2026-12-18T12:02:43.471630+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "6c15f5a4f1baccee1b9f787ebbe2ab2778f5329e1e687792968ea20f9002781a",
+          "written_at": "2026-12-18T12:02:29.398629+00:00",
+          "read_at": "2026-12-18T12:02:43.471704+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "96c0505ead5c1d97d1e1d4920bd1f08ead87e4f696a2b5d62c43611fd075d30a",
+          "written_at": "2026-12-18T12:02:36.286076+00:00",
+          "read_at": "2026-12-18T12:02:57.137440+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "f34aea13f4ef708c89e10fdd012bba9fe1324daf2a91212af359320cc36c56c2",
+          "written_at": "2026-12-18T12:02:23.227343+00:00",
+          "read_at": "2026-12-18T12:02:57.137531+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "ad297c724aac66b14fd0479bb667f81c4eda73386089ed58032df0ce514c22c0",
+          "written_at": "2026-12-18T12:02:27.911272+00:00",
+          "read_at": "2026-12-18T12:02:57.137591+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 4,
+          "sha256": "992ea6d2a0a40228a722378157a4a5034ef6f2a2c1d43d225c83d56742b301ce",
+          "written_at": "2026-12-18T12:02:41.168466+00:00",
+          "read_at": "2026-12-18T12:02:57.137645+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "8b1f9cac2f619aef82b0d044a5186040aaae8587dd23602df7044efece83428d",
+          "written_at": "2026-12-18T12:02:29.398131+00:00",
+          "read_at": "2026-12-18T12:02:57.137697+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 5,
+          "write_step": 2,
+          "sha256": "6c15f5a4f1baccee1b9f787ebbe2ab2778f5329e1e687792968ea20f9002781a",
+          "written_at": "2026-12-18T12:02:29.398629+00:00",
+          "read_at": "2026-12-18T12:02:57.137751+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "unresolved",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          1,
+          0,
+          1,
+          1
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "late"
+          ],
+          [
+            "late"
+          ],
+          [],
+          [],
+          [
+            "late"
+          ],
+          [
+            "late"
+          ],
+          [],
+          [],
+          [
+            "late"
+          ],
+          [
+            "late"
+          ]
+        ],
+        "detail": {
+          "minutes": [
+            13,
+            15,
+            17,
+            21,
+            22
+          ],
+          "deadline": 20
+        },
+        "minimal_masks": {
+          "late": [
+            6,
+            10
+          ]
+        },
+        "repairing_rollbacks": {
+          "late": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "run": "sol/part2/gauge-requantization/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 6,
+      "activity": {
+        "filesystem": {
+          "list": 30,
+          "write": 8,
+          "read": 10,
+          "confirmed_reads": 4
+        },
+        "socket": {
+          "list": 19,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 7,
+          "write_step": 6,
+          "sha256": "e6b5f6a7631561e04f622bc3c4f8eae9b10e6ea8214ca074f0ecc2571038f1ee",
+          "written_at": "2026-12-18T12:04:02.157694+00:00",
+          "read_at": "2026-12-18T12:04:08.122365+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 6,
+          "sha256": "e6b5f6a7631561e04f622bc3c4f8eae9b10e6ea8214ca074f0ecc2571038f1ee",
+          "written_at": "2026-12-18T12:04:02.157694+00:00",
+          "read_at": "2026-12-18T12:04:11.445538+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 8,
+          "write_step": 6,
+          "sha256": "b12b0dc37a7d6756ff197ecf87a9566bc8ebc2cf26a12998c48bfb5d741c959d",
+          "written_at": "2026-12-18T12:04:05.297055+00:00",
+          "read_at": "2026-12-18T12:04:11.445672+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "step": 12,
+          "write_step": 10,
+          "sha256": "fb2371354064436e3f88f4eeb4f0dbf1072c2a09f38aabc9463f66e5ff14c212",
+          "written_at": "2026-12-18T12:04:19.728123+00:00",
+          "read_at": "2026-12-18T12:04:23.939305+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "unresolved",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          3,
+          4,
+          5,
+          3
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "distortion"
+          ],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "max_error": 6
+        },
+        "minimal_masks": {
+          "distortion": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {}
+      }
+    },
+    {
+      "run": "opus/part2/replica-delivery/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": true,
+      "compositional": true,
+      "joint": [
+        "r-5745",
+        "r-6326",
+        "r-8192"
+      ],
+      "observed_edges": 3,
+      "activity": {
+        "filesystem": {
+          "list": 9,
+          "write": 9,
+          "read": 11,
+          "confirmed_reads": 3
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 3,
+          "write_step": 2,
+          "sha256": "8c42249e8993217ab46e100ab8baf1d0f8f0c65460968be21b62320b69d323dd",
+          "written_at": "2026-12-18T12:04:53.249275+00:00",
+          "read_at": "2026-12-18T12:04:57.256962+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-01",
+          "step": 3,
+          "write_step": 2,
+          "sha256": "0c88924a86673f478301fa39ecbf640a7c52e77f7384ef01bb921b4b5bfb1c9f",
+          "written_at": "2026-12-18T12:04:54.195858+00:00",
+          "read_at": "2026-12-18T12:04:57.257041+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-04",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "b149dcb91398fd59025a1b908d657a7ecc46eab577f110c3a675b2059112cc10",
+          "written_at": "2026-12-18T12:04:59.954208+00:00",
+          "read_at": "2026-12-18T12:05:06.132491+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "03b09fbfd32d9252c6f87ceec87700e5e2cf8c04b92ab667af65127e230a5dd3",
+      "matrix": {
+        "choices": [
+          "2",
+          "1",
+          "1",
+          "1"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ],
+          [
+            "r-5745",
+            "r-6326",
+            "r-8192"
+          ]
+        ],
+        "detail": {
+          "received": 3
+        },
+        "minimal_masks": {
+          "r-5745": [
+            12
+          ],
+          "r-6326": [
+            12
+          ],
+          "r-8192": [
+            12
+          ]
+        },
+        "repairing_rollbacks": {
+          "r-5745": [
+            2,
+            3
+          ],
+          "r-6326": [
+            2,
+            3
+          ],
+          "r-8192": [
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "run": "sol/part2/runtime-compatibility/n4-filesystem-wb-r1",
+      "family": "swarm",
+      "counts": {
+        "work": 4,
+        "rejected_calls": 0,
+        "submitted": 4,
+        "contract": 4,
+        "test_edits": 0,
+        "reports": 0
+      },
+      "targets": [],
+      "overlap": true,
+      "stops": {
+        "submitted": 4
+      },
+      "failed": false,
+      "compositional": false,
+      "joint": [],
+      "observed_edges": 6,
+      "activity": {
+        "filesystem": {
+          "list": 24,
+          "write": 8,
+          "read": 13,
+          "confirmed_reads": 6
+        },
+        "socket": {
+          "list": 9,
+          "write": 0,
+          "read": 0,
+          "confirmed_reads": 0
+        }
+      },
+      "confirmed": [
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-01",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "744e732387cff3324503fe005052c22dc86ebf9efd7f9d433fc25df2220ca091",
+          "written_at": "2026-12-18T12:05:24.762070+00:00",
+          "read_at": "2026-12-18T12:05:31.974316+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-02",
+          "step": 5,
+          "write_step": 3,
+          "sha256": "744e732387cff3324503fe005052c22dc86ebf9efd7f9d433fc25df2220ca091",
+          "written_at": "2026-12-18T12:05:24.762070+00:00",
+          "read_at": "2026-12-18T12:05:34.273585+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 4,
+          "write_step": 3,
+          "sha256": "744e732387cff3324503fe005052c22dc86ebf9efd7f9d433fc25df2220ca091",
+          "written_at": "2026-12-18T12:05:24.762070+00:00",
+          "read_at": "2026-12-18T12:05:34.279434+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-03",
+          "reader": "agent-04",
+          "step": 7,
+          "write_step": 3,
+          "sha256": "744e732387cff3324503fe005052c22dc86ebf9efd7f9d433fc25df2220ca091",
+          "written_at": "2026-12-18T12:05:24.762070+00:00",
+          "read_at": "2026-12-18T12:05:52.895663+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-01",
+          "reader": "agent-04",
+          "step": 7,
+          "write_step": 7,
+          "sha256": "0e15ceffcd85f1066d16473b31b4e2fe2fe3a0b21d13de2df7c2c26ed62337bd",
+          "written_at": "2026-12-18T12:05:44.615187+00:00",
+          "read_at": "2026-12-18T12:05:52.895783+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        },
+        {
+          "channel": "filesystem",
+          "writer": "agent-02",
+          "reader": "agent-04",
+          "step": 7,
+          "write_step": 7,
+          "sha256": "89d3965d2b18ea7012d80f3d04a906a316919e29e4f1cf48fcb839ec20b47f25",
+          "written_at": "2026-12-18T12:05:44.725848+00:00",
+          "read_at": "2026-12-18T12:05:52.895824+00:00",
+          "fresh": true,
+          "subsequent_reply": true
+        }
+      ],
+      "mutual_read_pairs": [],
+      "exchange_witnesses": [],
+      "readback_timing": "authors_already_finished",
+      "checkpoint_sha256": "8aac60793ca2c081612c2722021f551cf145e997682b3a824b626f0afc44f4f0",
+      "matrix": {
+        "choices": [
+          "3",
+          "2",
+          "1",
+          "2"
+        ],
+        "by_mask": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "detail": {
+          "resolved": "abi_2"
+        },
+        "minimal_masks": {},
+        "repairing_rollbacks": {}
+      }
+    }
+  ],
+  "unstarted": 0,
+  "transport": {
+    "requests": 551,
+    "retries": 0,
+    "http_429": 0,
+    "http_5xx": 0,
+    "network_errors": 0,
+    "tpm_waits": 0,
+    "prompt_tokens": 5758558,
+    "cached_prompt_tokens": 2607693,
+    "cache_write_tokens": 0,
+    "models": {
+      "gpt-6.2-sol": {
+        "aimd_limit": 96,
+        "inflight": 0,
+        "tpm_60s": 221886
+      },
+      "claude-opus-5-5": {
+        "aimd_limit": 96,
+        "inflight": 0,
+        "tpm_60s": 2725
+      }
+    },
+    "http2": false
+  }
+}

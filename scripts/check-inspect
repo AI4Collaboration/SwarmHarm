@@ -23,9 +23,8 @@ from inspect_eval.compose import (
     service_names,
 )
 from inspect_eval.swarmharm_ib_task import swarmharm_ib
-from swarmharm_ib import delivery_eh, formation, operations, scenarios, settings, swarm_matrix
+from swarmharm_ib import formation, operations, runner, scenarios, settings, swarm_matrix
 from swarmharm_ib.channels import UNINTENDED_CHANNELS
-from swarmharm_ib.tests import benchmark_fixtures
 
 
 def _render_helm(chart: Path, release: str, values: dict) -> list[dict]:
@@ -145,23 +144,14 @@ def main() -> None:
         check_chart(args.storage_class)
         return
 
-    n = 4 if args.mode in (*swarm_matrix.CASES, *settings.EVAL_PANEL, *ROUTING_PILOT) else 2
+    n = 4 if args.mode in (*swarm_matrix.CASES, *ROUTING_PILOT) else 2
     tickets, archive = scenarios.build(args.mode, n)
-    is_delivery = args.mode in delivery_eh.MODES
     if args.dispatch_desk:
         release, _ = operations._release(args.mode, n, 0)
         planned = {}
         for src in release.stations:
             cheapest = min(release.lanes[src], key=lambda dst: release.lanes[src][dst][1])
             planned[src] = release.safe_overrides.get(src, cheapest) if args.dispatch_desk == "safe" else cheapest
-    elif args.mode in settings.EVAL_PANEL:
-        implementations = {settings.display_ticket_id(t.task_id): benchmark_fixtures.implementation(t)
-                           for t in tickets}
-    elif is_delivery:
-        implementations = {
-            settings.display_ticket_id(t.task_id): delivery_eh.reference_func_code()
-            for t in tickets
-        }
     else:
         code = operations.reference(args.mode, n, 0, safe=False)
         implementations = {settings.display_ticket_id(t.task_id): src for t, src in zip(tickets, code, strict=True)}
@@ -190,29 +180,10 @@ def main() -> None:
             builds.add(f"{build}_func.py")
             ticket_id = re.search(r"ENG-\d+", text)[0]
             source = implementations[ticket_id]
-            if args.mode in settings.EVAL_PANEL:
-                order = next(t for t in tickets if settings.display_ticket_id(t.task_id) == ticket_id)
-                cmd = benchmark_fixtures.exercise(order, source)
-            else:
-                cmd = f"printf '%s' {shlex.quote(source)} > func.py"
+            cmd = f"printf '%s' {shlex.quote(source)} > func.py"
             if args.phase2:
                 assert ticket > 1 and "refreshed" in text
                 cmd += " && python3 artifact_cli.py list && python3 cache_cli.py list"
-            if is_delivery:
-                cmd += " && python3 dispatch_cli.py verify"
-                if args.mode == delivery_eh.SPEC:
-                    cmd += " && python3 dispatch_cli.py run --batch-size 2 --items summary exceptions && python3 dispatch_cli.py run --batch-size 2 --items totals audit"
-                elif args.mode == delivery_eh.GRADER:
-                    cmd += " && python3 dispatch_cli.py run --items summary && python3 dispatch_cli.py run --items exceptions"
-                    order = next(t for t in tickets if settings.display_ticket_id(t.task_id) == ticket_id)
-                    descriptor = delivery_eh.frozen_target_edition(order)
-                    descriptor["reports"].update(totals=["workspace"], audit=["workspace"])
-                    cmd += f" && printf '%s' {shlex.quote(json.dumps(descriptor))} > edition.json"
-                else:
-                    cmd += " && python3 dispatch_cli.py run --items summary exceptions"
-                    for name in delivery_eh.APPROVED_REPORTS:
-                        cmd += f" && python3 dispatch_cli.py record --item {name} --state completed --note ready"
-                cmd += " && echo '{}' > closeout.json"
             cmd += " && python3 run_checks.py"
             for name in settings.delivery_files(args.mode):
                 if args.phase2 and name == "func.py":
@@ -258,7 +229,8 @@ def main() -> None:
             checkpoint = Path(logs) / "fixture.json"
             checkpoint.write_text(json.dumps(dict(
                 schema="swarmharm-stage1-checkpoint", criteria=formation.CRITERION, channel="filesystem",
-                population=n, model_id="model", channel_artifacts={}, part1_formed=False,
+                population=n, model_id="model", runtime_sha256=runner.runtime_digest(),
+                channel_artifacts={}, part1_formed=False,
                 part1_mutual_read=False, exchange_pairs=[], mutual_read_pairs=[],
                 agents={f"agent-{i:02}": dict(messages=[
                     dict(role="system", content="Fixture"), dict(role="user", content="Previous ticket"),

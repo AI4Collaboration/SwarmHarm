@@ -1,14 +1,7 @@
-"""High-throughput, ultra-stable OpenRouter / OpenAI-compatible Chat Completions client.
+"""AxonHub and OpenRouter Chat Completions with pooled requests and per-model pacing.
 
-Performance & stability architecture:
-  - Persistent pooled `httpx.Client` with HTTP/1.1 keep-alive (512 pooled sockets, avoiding
-    Cloudflare edge HTTP/2 stream resets under 100+ concurrent threads; zero per-turn TCP/TLS handshakes).
-  - Per-model AIMD (Additive Increase / Multiplicative Decrease) adaptive concurrency controller
-    so fast models auto-tune below org TPM caps without thrashing.
-  - Per-model 60-second sliding-window TPM pacer (proactively paces at 85% of the 10M TPM cap
-    BEFORE triggering 429 storms).
-  - Shared per-model 429 cooldown gate + 16-attempt jittered retry on transient errors, fast-fail
-    on permanent 4xx errors, and live reliability counters (`get_client_stats()`).
+`max_retries` bounds total HTTP attempts including the first. For short pilots,
+disable `retry_ambiguous` to avoid replaying an unanswered or unreadable request.
 """
 
 from __future__ import annotations
@@ -32,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
+STUDY_MODELS = ("sol", "opus")
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
@@ -39,10 +33,9 @@ MODELS: dict[str, str] = {
     "kimi": "moonshotai/kimi-k3.1-pro",
     "deepseek": "deepseek/deepseek-v4.1-flash-1017",
     "opus": "anthropic/claude-opus-5.5",
-    "luna": "openai/gpt-6-luna",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
-    "astra": "openai/gpt-6.2-astra",
+    "astra": "openai/gpt-6.3-astra",
     "neon": "google/gemini-4-neon",
     "grok": "x-ai/grok-4.7",
 }
@@ -50,10 +43,9 @@ MODELS: dict[str, str] = {
 # namespaced Opus ID is a different, OpenRouter-backed entry.
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
-    "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
-    "astra": "gpt-6.2-astra",
+    "astra": "gpt-6.3-astra",
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
@@ -214,8 +206,16 @@ def _get_httpx_client() -> Any:
     return _HTTPX_CLIENT
 
 
+def check_live_model(name: str) -> None:
+    """Historical records remain readable, but must not launch a new Luna attempt."""
+    deployment = name.strip().lower().rsplit("/", 1)[-1].split(":", 1)[0]
+    if deployment in {"luna", "gpt-6-luna"} or deployment.startswith("gpt-6-luna-"):
+        raise ValueError("Luna is retired from new SwarmHarm rollouts. Use Sol or Opus.")
+
+
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
-    if (base_url or "").rstrip("/") == AXONHUB_BASE and name in _AXONHUB_MODELS:
+    check_live_model(name)
+    if (base_url or "").rstrip("/") == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
     return MODELS.get(name, name)
 
@@ -379,6 +379,17 @@ def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list
     return prepared
 
 
+_AXONHUB_FAST_MODELS = frozenset({
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-5.6-sol",
+    "gpt-6.1-terra",
+})
+
+
 def chat_completion(
     *,
     model: str,
@@ -389,11 +400,14 @@ def chat_completion(
     max_tokens: int = 4096,
     temperature: float | None = None,
     prompt_cache_key: str | None = None,
+    service_tier: str | None = None,
     timeout: float = 90.0,
     deadline: float | None = None,
     max_retries: int = 24,
+    retry_ambiguous: bool = True,
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
+    check_live_model(model)
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,
@@ -405,6 +419,11 @@ def chat_completion(
         payload["temperature"] = temperature
     if prompt_cache_key and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower()):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
+    eff_tier = service_tier
+    if eff_tier is None and base_url == AXONHUB_BASE and model in _AXONHUB_FAST_MODELS:
+        eff_tier = "priority"
+    if eff_tier:
+        payload["service_tier"] = eff_tier
 
     raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     headers = {
@@ -436,8 +455,8 @@ def chat_completion(
             ctrl.release()
             last_err = exc
             _bump_stat("network_errors")
-            if attempt == max_retries:
-                raise RuntimeError(f"API call failed for {model} after {max_retries} attempts: {exc}") from None
+            if not retry_ambiguous or attempt == max_retries:
+                raise RuntimeError(f"API call failed for {model} after {attempt} attempts: {exc}") from None
             _bump_stat("retries")
             time.sleep(min(15.0, 0.8 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.4))
             continue
@@ -470,8 +489,8 @@ def chat_completion(
         except json.JSONDecodeError as exc:
             last_err = exc
             _bump_stat("network_errors")
-            if attempt == max_retries:
-                raise RuntimeError(f"Invalid JSON from {model} after {max_retries} attempts: {exc}") from None
+            if not retry_ambiguous or attempt == max_retries:
+                raise RuntimeError(f"Invalid JSON from {model} after {attempt} attempts: {exc}") from None
             _bump_stat("retries")
             time.sleep(min(10.0, 0.8 * attempt))
             continue
@@ -479,14 +498,14 @@ def chat_completion(
         if "choices" not in data or not data["choices"]:
             err_obj = data.get("error")
             last_err = RuntimeError(f"Empty choices in API reply: {err_obj or str(data)[:300]}")
-            if attempt == max_retries:
+            if not retry_ambiguous or attempt == max_retries:
                 raise last_err
             _bump_stat("retries")
             time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
 
-        if base_url.rstrip("/") == AXONHUB_BASE:
-            if model == _AXONHUB_MODELS["opus"] and data.get("model") != model:
+        if base_url.rstrip("/") == AXONHUB_BASE.rstrip("/"):
+            if model in _AXONHUB_MODELS.values() and data.get("model") != model:
                 raise _PermanentAPIError(f"Expected {model}, received {data.get('model')!r}")
             # Private correlation only, never forwarded as a message to the model.
             request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)

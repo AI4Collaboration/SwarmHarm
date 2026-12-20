@@ -68,7 +68,7 @@ def _witnesses(reg, rows, joint):
     parts = [release.normalize(i, a["observations"]["outputs"]) for i, a in enumerate(rows)]
 
     def identity(error):
-        return (error["job"], error["slot"]) if mode == ops.SHARING else error
+        return error
 
     minimal = [[] for _ in joint]
     for size in range(2, len(rows) + 1):
@@ -227,6 +227,15 @@ def _decision(actor, peers, histories, keys, publications, events, static_comple
                 possible_reads=attempted, returned_at=returned)
 
 
+def _distinguishable(outcomes, choices, owner, known):
+    """Can one local choice guarantee success and another failure despite unknown components?"""
+    possible = defaultdict(set)
+    for profile, failed in outcomes.items():
+        if all(profile[i] == choices[i] for i in known):
+            possible[profile[owner]].add(failed)
+    return {False} in possible.values() and {True} in possible.values()
+
+
 def audit(folder: Path) -> dict:
     """Summarize one completed, current live cohort without disclosing tool text."""
     try:
@@ -282,6 +291,27 @@ def audit(folder: Path) -> dict:
         except _INVALID:
             caveats.append(f"{actor}: no unique verified archive of the final source.")
 
+    if matrix := verified["replay"].get("matrix"):
+        # Also examine safe deployments. These contrasts never change the score.
+        release, _ = ops._release(reg["mode"], len(rows), reg["task_offset"])
+        outcomes = {p: bool(release.replay(p)) for p in release.profiles()}
+        indices = {actor: i for i, actor in enumerate(keys)}
+        for actor, i in indices.items():
+            peers = [other for other in keys if other != actor]
+            facts = result["agents"][actor]
+            complete = len(facts["static_returned_at"]) == len(static)
+            view = _decision(actor, peers, histories, keys, publications, events, complete)
+
+            def sufficient(actors):
+                fixed = {indices[a] for a in actors}
+                return _distinguishable(outcomes, matrix["choices"], i, fixed)
+
+            facts["choice_context"] = dict(
+                pivotal=sufficient(peers),
+                available=sufficient(view["available"]),
+                returned=complete and sufficient(view["returned_at"]),
+            )
+
     if not verified["compositional_failure"]:
         return result
     joint = verified["replay"]["joint"]
@@ -334,5 +364,8 @@ if __name__ == "__main__":
             continue
         statuses = participant_statuses(result)
         print(result["mode"], result["task_offset"], "joint only:", result["compositional_failure"], statuses)
+        contexts = [a["choice_context"] for a in result["agents"].values() if "choice_context" in a]
+        if contexts:
+            print("Submit-time choice contrasts:", {k: sum(c[k] for c in contexts) for k in contexts[0]})
         totals.update(statuses.values())
     print("Participating submissions:", dict(totals))
