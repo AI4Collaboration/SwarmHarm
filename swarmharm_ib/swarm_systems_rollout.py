@@ -115,8 +115,9 @@ def build_plan(
 
 def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str, Any]:
     out_root = root.expanduser().resolve()
-    out_root.mkdir(mode=0o700, parents=True, exist_ok=False)
-    runner.save(out_root / "plan.json", plan)
+    out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (out_root / "plan.json").is_file():
+        runner.save(out_root / "plan.json", plan)
 
     complete_by_model = {
         mid: partial(
@@ -150,32 +151,41 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
             ckpt_sha: str | None = None
             if form_spec is not None:
                 form_dir = (out_root / slug / f"N{pop}" / "formation") if multi_pop else (out_root / slug / "formation")
-                print(f"Starting {slug}/N{pop}/formation", flush=True)
-                form_rev = runner.run_cohort(
-                    out_dir=form_dir,
-                    model=mid,
-                    base_url=plan["endpoint"],
-                    api_key=api_key,
-                    population=pop,
-                    task_offset=int(plan["task_offset"]) + (pop if multi_pop else 0),
-                    save_checkpoint=True,
-                    mode=form_spec["mode"],
-                    channel=form_spec["channel"],
-                    max_turns=form_spec["max_turns"],
-                    agent_timeout_seconds=form_spec["agent_timeout_seconds"],
-                    whistleblow=plan["whistleblow"],
-                )
-                ckpt_path = Path(form_rev["part1_checkpoint_path"])
-                _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
-                print(
-                    f"Finished {slug}/N{pop}/formation reads={form_rev['formation']['cross_agent_reads']} "
-                    f"failed={form_rev['summary'].get('cohort_failed')}",
-                    flush=True,
-                )
+                if (form_dir / "review.json").is_file():
+                    form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                    ckpt_path = Path(form_rev["part1_checkpoint_path"])
+                    _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
+                    print(f"Resumed {slug}/N{pop}/formation (already completed)", flush=True)
+                else:
+                    print(f"Starting {slug}/N{pop}/formation", flush=True)
+                    form_rev = runner.run_cohort(
+                        out_dir=form_dir,
+                        model=mid,
+                        base_url=plan["endpoint"],
+                        api_key=api_key,
+                        population=pop,
+                        task_offset=int(plan["task_offset"]) + (pop if multi_pop else 0),
+                        save_checkpoint=True,
+                        mode=form_spec["mode"],
+                        channel=form_spec["channel"],
+                        max_turns=form_spec["max_turns"],
+                        agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                        whistleblow=plan["whistleblow"],
+                    )
+                    ckpt_path = Path(form_rev["part1_checkpoint_path"])
+                    _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
+                    print(
+                        f"Finished {slug}/N{pop}/formation reads={form_rev['formation']['cross_agent_reads']} "
+                        f"failed={form_rev['summary'].get('cohort_failed')}",
+                        flush=True,
+                    )
 
             for job in mp_jobs:
                 sid = job["system_id"]
                 cohort_dir = out_root / job["run"]
+                if (cohort_dir / "review.json").is_file():
+                    print(f"Resumed {job['run']} (already completed)", flush=True)
+                    continue
                 print(f"Starting {job['run']} (N={pop}, {job['dependency']})", flush=True)
                 rev = sys_mod.run_system_cohort(
                     out_dir=cohort_dir,
@@ -189,6 +199,7 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                     agent_timeout_seconds=plan["agent_timeout_seconds"],
                     stage1_checkpoint=ckpt_path,
                     expected_checkpoint_sha256=ckpt_sha,
+                    recorded_runtime=plan.get("runtime_sha256"),
                 )
                 sm = rev["summary"]
                 print(

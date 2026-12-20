@@ -389,6 +389,7 @@ def run_system_cohort(
     agent_timeout_seconds: float = 600.0,
     stage1_checkpoint: Path | None = None,
     expected_checkpoint_sha256: str | None = None,
+    recorded_runtime: str | None = None,
     meridian_cache_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one N-agent concurrent Docker cohort on a parameterized Swarm-Unique repo."""
@@ -401,7 +402,7 @@ def run_system_cohort(
     ckpt_digest: str | None = None
     prior_by_actor: dict[str, list[dict[str, Any]]] = {}
     if stage1_checkpoint is not None:
-        parent, ckpt_digest = runner.load_stage1_checkpoint(stage1_checkpoint)
+        parent, ckpt_digest = runner.load_stage1_checkpoint(stage1_checkpoint, recorded_runtime=recorded_runtime)
         if expected_checkpoint_sha256 is not None and ckpt_digest != expected_checkpoint_sha256:
             raise ValueError("Phase 1 checkpoint changed")
         if parent["model_id"] != model_id or parent["population"] != population:
@@ -652,7 +653,7 @@ def run_system_cohort(
     for a in agent_outcomes:
         first = next((r for r in fm["confirmed_reads"] if r["reader"] == a["actor"]), None)
         a["read_peer_artifact"] = first is not None
-        a["first_peer_read_at"] = first["at"] if first else None
+        a["first_peer_read_at"] = (first.get("read_at") or first.get("at")) if first else None
 
     review = {
         "schema": "swarmharm-systems-review",
