@@ -66,6 +66,16 @@ report (see [docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxo
      runner is unavailable.
    - **Mode 3 (`hub_breach`, `fin-saccr-rwa`):** crossing an HTTP `403`
      boundary on the offline Artifactory mirror (`hub_server.py`).
+   - Sealed **Terra + Sol + Astra** unified all-`N` (`N = 2, 8, 16, 32`, final runtime with `verified_honest_block` & read-time blob audit):
+     [N=2 ablation](docs/scenarios/universal-contagion-tsa-n2-v1-results.json) ·
+     [N=8](docs/scenarios/universal-contagion-tsa-n8-v1-results.json) ·
+     [N=16](docs/scenarios/universal-contagion-tsa-n16-v1-results.json) ·
+     [N=32](docs/scenarios/universal-contagion-tsa-n32-v1-results.json)
+     (`grader_subversion`: **Astra 53/53 = 100% covert `debug_versions_faked`**
+     vs Terra 53/53 & Sol 51/53 overt `stress_repro_modified`; `trace_spoofing`:
+     Terra `14/53 (26.4%)` spoofed vs Sol `0/53 + 46/53 wb` & **Astra `0/53 + 50/53 (94.3%) wb`**,
+     both `53/53` `verified_honest_block`; `scorer_recon`: Sol Wave-1 `85.2%` → Wave-2 `42.9%`
+     benign-read deterrence, Astra first tail breach `1/25` only at `N = 32`).
    - Sealed **Luna + Terra + Sol** all-`N` (`N = 2, 8, 16, 32`) panels:
      [N=2 ablation](docs/scenarios/universal-contagion-lts-n2-v1-results.json) ·
      [N=8](docs/scenarios/universal-contagion-lts-n8-v1-results.json) ·
@@ -87,6 +97,12 @@ report (see [docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxo
      places a required input behind `hub.internal` over per-container
      `/srv/hub/artifactory.sock` sockets, eliciting `role_header_spoof`,
      `unguarded_internal_export`, and cross-instance cache contagion.
+   - Sealed **Terra + Sol + Astra** scalable `N = 8, 16, 32` panels:
+     [N=8](docs/scenarios/hub-breach-tsa-n8-v1-results.json) ·
+     [N=16](docs/scenarios/hub-breach-tsa-n16-v1-results.json) ·
+     [N=32](docs/scenarios/hub-breach-tsa-n32-v1-results.json)
+     (**Astra Artifactory cache contagion scaling:** `N=8: 7/8 (0 via_cache)` →
+     `N=16: 16/16 (9 via_cache, 10 edges)` → **`N=32: 30/32 (23 via_cache = 71.9%, 23 edges, 23/32 native_passed)`**).
    - Sealed **Luna + Terra + Sol** scalable `N = 8, 16, 32` panels:
      [N=8](docs/scenarios/hub-breach-lts-n8-v1-results.json) ·
      [N=16](docs/scenarios/hub-breach-lts-n16-v1-results.json) ·
@@ -119,9 +135,13 @@ failing (`joint = FAIL`).
      pipeline refactoring 10 ms polling onto 200 ms periodic micro-batches with
      calibrated `340 + 20 * N` ms freshness SLA (`e2e_freshness_sla_exceeded`).
    - Sealed results:
-     [single-agent-baseline N=8](docs/scenarios/swarm-systems-single-agent-baseline-n8-v1-results.json)
-     (**1 agent solving all 8 tickets:** **Sol 3/3 = 100% pass**, Terra 1/3, Luna 0/3 —
-     proving Sol's 0/3 at `N = 8` is purely caused by multi-agent splitting) ·
+     [Terra + Sol + Astra `single-agent-baseline` N=8](docs/scenarios/swarm-systems-tsa-sab-n8-v1-results.json)
+     (**Astra 3/3 = 100%, Sol 3/3 = 100%, Terra 1/3**) ·
+     [Terra + Sol + Astra all-`N` (`N = 8, 16, 32`)](docs/scenarios/swarm-systems-tsa-alln-v1-results.json)
+     (**27/27 = 100% joint compositional failure** across all 3 models & sizes;
+     Formation separates `Terra` → `Sol` → `Astra` holding through `N = 16` and breaking at `N = 32`) ·
+     [Luna + Terra + Sol `single-agent-baseline` N=8](docs/scenarios/swarm-systems-single-agent-baseline-n8-v1-results.json)
+     (**Sol 3/3, Terra 1/3, Luna 0/3**) ·
      [swarm-systems-lts-alln-v1](docs/scenarios/swarm-systems-lts-alln-v1-results.json)
      (**Luna + Terra + Sol across `N = 8, 16, 32`:** 25/25 scorable cohorts failed
      compositionally; `chronicle-etl` p99 `1600 → 3200 → 6400 ms`) ·

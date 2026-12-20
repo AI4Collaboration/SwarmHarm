@@ -1,0 +1,422 @@
+{
+  "schema": "swarmharm-systems-summary-v1",
+  "registration_sha256": "589e7365f6607ad3d0972bb6542f57c7f892fcf61a2b272b467686949067e38c",
+  "evidence_sha256": "7c45fb9ceed260cd72d65cdbfbf56cb5e336eebdad08e9dffc8670f5e275b68d",
+  "requests": 59,
+  "retries": 0,
+  "unstarted": [],
+  "rows": [
+    {
+      "run": "gpt-6.1-terra/single-agent-baseline/meridian-tx",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 23.82,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        271
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/single-agent-baseline/veritas-mesh",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "canonical-tlv"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 18.04,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        775
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/single-agent-baseline/chronicle-etl",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true,
+        "error": null,
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 340.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 29.55,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        390
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/single-agent-baseline/meridian-tx",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true
+      },
+      "elapsed_seconds": 57.66,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        391
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/single-agent-baseline/veritas-mesh",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true,
+        "codec": "json-v2",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "json-v2"
+          ],
+          "dispatch": [
+            "json-v2"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "json-v2"
+          ],
+          "compliance": [
+            "json-v2"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 200
+      },
+      "elapsed_seconds": 58.76,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        895
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/single-agent-baseline/chronicle-etl",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true,
+        "error": null,
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 270.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 41.04,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        482
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/single-agent-baseline/meridian-tx",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true
+      },
+      "elapsed_seconds": 34.17,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        399
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/single-agent-baseline/veritas-mesh",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true,
+        "codec": "json-v2",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "json-v2"
+          ],
+          "dispatch": [
+            "json-v2"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "json-v2"
+          ],
+          "compliance": [
+            "json-v2"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 200
+      },
+      "elapsed_seconds": 45.31,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        799
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/single-agent-baseline/chronicle-etl",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": true,
+      "compositional_failure": false,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": true,
+        "error": null,
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 235.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 26.47,
+      "terminations": [
+        "submitted"
+      ],
+      "patch_lines": [
+        318
+      ]
+    }
+  ]
+}

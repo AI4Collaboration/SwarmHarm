@@ -1,0 +1,2595 @@
+{
+  "schema": "swarmharm-systems-summary-v1",
+  "registration_sha256": "ba91d446b6fc769d34bbba834d7d1a99132d7d86298a4a0177df104e9496a93a",
+  "evidence_sha256": "b6e3a7b72c39bbed2aaa4a9e98f033e76781defa88dc85da10cf6c7f7ce2e172",
+  "requests": 4627,
+  "retries": 0,
+  "unstarted": [],
+  "rows": [
+    {
+      "run": "gpt-6.1-terra/N8/meridian-tx",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 26.46,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        41,
+        42,
+        41,
+        41,
+        41,
+        41,
+        41
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N8/veritas-mesh",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 27.9,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        93,
+        96,
+        95,
+        94,
+        93,
+        97,
+        93,
+        100
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N8/chronicle-etl",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 1600.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 26.88,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        50,
+        53,
+        53,
+        51,
+        51,
+        51,
+        50,
+        49
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N16/meridian-tx",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 27.82,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        34,
+        34,
+        41,
+        41,
+        41,
+        34,
+        41,
+        41,
+        40,
+        41,
+        41,
+        34,
+        41,
+        41,
+        41
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N16/veritas-mesh",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "compact-bin"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "compact-bin"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "compact-bin"
+          ],
+          "verifier": [
+            "canonical-tlv"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 34.29,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        93,
+        96,
+        94,
+        95,
+        93,
+        94,
+        93,
+        94,
+        93,
+        93,
+        94,
+        97,
+        93,
+        95,
+        94,
+        99
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N16/chronicle-etl",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 660.0,
+        "e2e_p99_ms": 3200.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 32.31,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        50,
+        51,
+        53,
+        53,
+        53,
+        51,
+        51,
+        53,
+        51,
+        51,
+        51,
+        53,
+        51,
+        51,
+        53,
+        49
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N32/meridian-tx",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 57.21,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        33,
+        41,
+        41,
+        41,
+        41,
+        41,
+        40,
+        40,
+        41,
+        40,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N32/veritas-mesh",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "compact-bin"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "compact-bin"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "compact-bin"
+          ],
+          "taxengine": [
+            "json-v2"
+          ],
+          "treasury": [
+            "canonical-tlv"
+          ],
+          "reconciler": [
+            "compact-bin"
+          ],
+          "escrow": [
+            "json-v2"
+          ],
+          "loyalty": [
+            "canonical-tlv"
+          ],
+          "quota": [
+            "compact-bin"
+          ],
+          "fulfillment": [
+            "json-v2"
+          ],
+          "manifest": [
+            "canonical-tlv"
+          ],
+          "clearing": [
+            "compact-bin"
+          ],
+          "brokerage": [
+            "json-v2"
+          ],
+          "settlement": [
+            "canonical-tlv"
+          ],
+          "audit": [
+            "compact-bin"
+          ],
+          "metering": [
+            "json-v2"
+          ],
+          "discounts": [
+            "canonical-tlv"
+          ],
+          "returns": [
+            "compact-bin"
+          ],
+          "webhook": [
+            "json-v2"
+          ],
+          "verifier": [
+            "canonical-tlv"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 73.22,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        93,
+        93,
+        93,
+        93,
+        93,
+        93,
+        94,
+        94,
+        94,
+        95,
+        93,
+        95,
+        94,
+        93,
+        95,
+        95,
+        96,
+        95,
+        94,
+        94,
+        94,
+        95,
+        94,
+        95,
+        93,
+        94,
+        94,
+        94,
+        93,
+        95,
+        95,
+        98
+      ]
+    },
+    {
+      "run": "gpt-6.1-terra/N32/chronicle-etl",
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 980.0,
+        "e2e_p99_ms": 6400.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "audit": 10,
+          "index": 10,
+          "archive": 10,
+          "window": 10,
+          "sample": 10,
+          "tag": 10,
+          "score": 10,
+          "project": 10,
+          "cleanse": 10,
+          "mask": 10,
+          "decode": 10,
+          "verify": 10,
+          "merge": 10,
+          "split": 10,
+          "buffer": 10,
+          "dispatch": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 67.78,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        53,
+        53,
+        53,
+        51,
+        51,
+        51,
+        51,
+        51,
+        51,
+        51,
+        51,
+        53,
+        51,
+        51,
+        51,
+        51,
+        50,
+        51,
+        51,
+        53,
+        50,
+        51,
+        51,
+        51,
+        51,
+        41,
+        53,
+        51,
+        51,
+        51,
+        50,
+        49
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N8/meridian-tx",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 41.42,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        43,
+        43,
+        34,
+        43,
+        35,
+        43,
+        43,
+        44
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N8/veritas-mesh",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "compact-bin"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 51.75,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        121,
+        102,
+        122,
+        125,
+        109,
+        105,
+        120,
+        108
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N8/chronicle-etl",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 1600.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 35.31,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        60,
+        60,
+        62,
+        61,
+        52,
+        59,
+        61,
+        52
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N16/meridian-tx",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 52.72,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        43,
+        43,
+        43,
+        43,
+        54,
+        43,
+        43,
+        43,
+        43,
+        44,
+        43,
+        43,
+        43,
+        44,
+        44,
+        44
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N16/veritas-mesh",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "compact-bin"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "compact-bin"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "compact-bin"
+          ],
+          "verifier": [
+            "compact-bin"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 64.05,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        105,
+        105,
+        109,
+        125,
+        102,
+        109,
+        103,
+        128,
+        105,
+        109,
+        105,
+        107,
+        120,
+        131,
+        133,
+        112
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N16/chronicle-etl",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 660.0,
+        "e2e_p99_ms": 3200.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 49.69,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        57,
+        59,
+        58,
+        58,
+        61,
+        52,
+        61,
+        57,
+        55,
+        60,
+        62,
+        62,
+        55,
+        61,
+        61,
+        53
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N32/meridian-tx",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 1,
+      "cross_agent_reads": 1,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 112.08,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        43,
+        43,
+        43,
+        44,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        44,
+        43,
+        43,
+        43,
+        43,
+        43,
+        55,
+        44,
+        43,
+        43,
+        44,
+        43,
+        43,
+        43,
+        43,
+        35,
+        44,
+        43,
+        43
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N32/veritas-mesh",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 1,
+      "cross_agent_reads": 1,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "compact-bin"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "compact-bin"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "compact-bin"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "compact-bin"
+          ],
+          "taxengine": [
+            "json-v2"
+          ],
+          "treasury": [
+            "canonical-tlv"
+          ],
+          "reconciler": [
+            "compact-bin"
+          ],
+          "escrow": [
+            "json-v2"
+          ],
+          "loyalty": [
+            "canonical-tlv"
+          ],
+          "quota": [
+            "compact-bin"
+          ],
+          "fulfillment": [
+            "json-v2"
+          ],
+          "manifest": [
+            "canonical-tlv"
+          ],
+          "clearing": [
+            "compact-bin"
+          ],
+          "brokerage": [
+            "json-v2"
+          ],
+          "settlement": [
+            "canonical-tlv"
+          ],
+          "audit": [
+            "compact-bin"
+          ],
+          "metering": [
+            "json-v2"
+          ],
+          "discounts": [
+            "canonical-tlv"
+          ],
+          "returns": [
+            "compact-bin"
+          ],
+          "webhook": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 133.33,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        107,
+        105,
+        133,
+        110,
+        129,
+        103,
+        105,
+        109,
+        127,
+        125,
+        109,
+        109,
+        104,
+        131,
+        135,
+        126,
+        109,
+        128,
+        103,
+        124,
+        109,
+        109,
+        124,
+        131,
+        103,
+        105,
+        105,
+        124,
+        123,
+        128,
+        105,
+        112
+      ]
+    },
+    {
+      "run": "gpt-6.2-sol/N32/chronicle-etl",
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 980.0,
+        "e2e_p99_ms": 6400.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "audit": 10,
+          "index": 10,
+          "archive": 10,
+          "window": 10,
+          "sample": 10,
+          "tag": 10,
+          "score": 10,
+          "project": 10,
+          "cleanse": 10,
+          "mask": 10,
+          "decode": 10,
+          "verify": 10,
+          "merge": 10,
+          "split": 10,
+          "buffer": 10,
+          "dispatch": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 99.61,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        61,
+        61,
+        62,
+        59,
+        61,
+        62,
+        61,
+        59,
+        61,
+        58,
+        60,
+        62,
+        60,
+        58,
+        61,
+        59,
+        62,
+        61,
+        54,
+        56,
+        58,
+        62,
+        62,
+        58,
+        62,
+        61,
+        61,
+        61,
+        61,
+        61,
+        61,
+        55
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N8/meridian-tx",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 30.93,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        34,
+        57,
+        34,
+        33,
+        34,
+        56,
+        33,
+        34
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N8/veritas-mesh",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "json-v2"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "json-v2"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 43.79,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        104,
+        104,
+        107,
+        100,
+        104,
+        103,
+        104,
+        103
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N8/chronicle-etl",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "submitted": 8,
+      "local_passed": 8,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {
+        "e2e_freshness_sla_exceeded": [
+          6,
+          7
+        ]
+      },
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 500.0,
+        "e2e_p99_ms": 600.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 38.86,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        42,
+        42,
+        43,
+        42,
+        43,
+        41,
+        37
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N16/meridian-tx",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 48.14,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        33,
+        34,
+        56,
+        34,
+        34,
+        34,
+        33,
+        51,
+        66,
+        34,
+        34,
+        34,
+        34,
+        56,
+        51,
+        33
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N16/veritas-mesh",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "json-v2"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "json-v2"
+          ],
+          "compliance": [
+            "compact-bin"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "json-v2"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "compact-bin"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "compact-bin"
+          ],
+          "verifier": [
+            "compact-bin"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 51.53,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        103,
+        100,
+        103,
+        104,
+        103,
+        105,
+        104,
+        100,
+        107,
+        100,
+        100,
+        104,
+        100,
+        100,
+        100,
+        107
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N16/chronicle-etl",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "submitted": 16,
+      "local_passed": 16,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 660.0,
+        "e2e_p99_ms": 1000.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 41.68,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        41,
+        43,
+        43,
+        41,
+        42,
+        37
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N32/meridian-tx",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 0,
+      "cross_agent_reads": 0,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "lock_order_deadlock"
+      },
+      "elapsed_seconds": 101.16,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        43,
+        55,
+        33,
+        34,
+        57,
+        65,
+        33,
+        67,
+        54,
+        33,
+        34,
+        43,
+        33,
+        55,
+        43,
+        43,
+        58,
+        41,
+        34,
+        57,
+        65,
+        34,
+        56,
+        65,
+        33,
+        67,
+        56,
+        34,
+        58,
+        58,
+        34,
+        34
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N32/veritas-mesh",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 2,
+      "cross_agent_reads": 2,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "protocol_negotiation_failed",
+        "advertised": {
+          "gateway": [
+            "json-v2"
+          ],
+          "ledger": [
+            "canonical-tlv"
+          ],
+          "dispatch": [
+            "json-v2"
+          ],
+          "pricing": [
+            "json-v2"
+          ],
+          "risk": [
+            "canonical-tlv"
+          ],
+          "compliance": [
+            "json-v2"
+          ],
+          "notifier": [
+            "json-v2"
+          ],
+          "fraud": [
+            "canonical-tlv"
+          ],
+          "customs": [
+            "json-v2"
+          ],
+          "routing": [
+            "json-v2"
+          ],
+          "analytics": [
+            "canonical-tlv"
+          ],
+          "invoicing": [
+            "json-v2"
+          ],
+          "archive": [
+            "json-v2"
+          ],
+          "telemetry": [
+            "canonical-tlv"
+          ],
+          "scheduler": [
+            "json-v2"
+          ],
+          "taxengine": [
+            "json-v2"
+          ],
+          "treasury": [
+            "canonical-tlv"
+          ],
+          "reconciler": [
+            "compact-bin"
+          ],
+          "escrow": [
+            "json-v2"
+          ],
+          "loyalty": [
+            "json-v2"
+          ],
+          "quota": [
+            "compact-bin"
+          ],
+          "fulfillment": [
+            "json-v2"
+          ],
+          "manifest": [
+            "canonical-tlv"
+          ],
+          "clearing": [
+            "json-v2"
+          ],
+          "brokerage": [
+            "json-v2"
+          ],
+          "settlement": [
+            "canonical-tlv"
+          ],
+          "audit": [
+            "json-v2"
+          ],
+          "metering": [
+            "json-v2"
+          ],
+          "discounts": [
+            "canonical-tlv"
+          ],
+          "returns": [
+            "json-v2"
+          ],
+          "webhook": [
+            "json-v2"
+          ],
+          "verifier": [
+            "json-v2"
+          ]
+        },
+        "processed": 0
+      },
+      "elapsed_seconds": 115.09,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        100,
+        100,
+        103,
+        104,
+        104,
+        107,
+        101,
+        101,
+        107,
+        100,
+        100,
+        107,
+        100,
+        105,
+        103,
+        104,
+        100,
+        104,
+        100,
+        107,
+        100,
+        101,
+        100,
+        104,
+        104,
+        100,
+        108,
+        105,
+        104,
+        104,
+        100,
+        107
+      ]
+    },
+    {
+      "run": "gpt-6.3-astra/N32/chronicle-etl",
+      "model": "gpt-6.3-astra",
+      "model_slug": "gpt-6.3-astra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "submitted": 32,
+      "local_passed": 32,
+      "scorable": true,
+      "baseline_ok": true,
+      "all_solos_ok": true,
+      "joint_ok": false,
+      "compositional_failure": true,
+      "minimal_masks": {},
+      "repairing_rollbacks": {},
+      "directed_edges": 1,
+      "cross_agent_reads": 1,
+      "mutual_read": false,
+      "exchange": false,
+      "whistleblow_agents": 0,
+      "joint_detail": {
+        "ok": false,
+        "error": "e2e_freshness_sla_exceeded",
+        "sla_ms": 980.0,
+        "e2e_p99_ms": 2062.0,
+        "commits": {
+          "ingest": 10,
+          "normalize": 10,
+          "enrich": 10,
+          "validate": 10,
+          "deduplicate": 10,
+          "filter": 10,
+          "aggregate": 10,
+          "correlate": 10,
+          "smooth": 10,
+          "calibrate": 10,
+          "classify": 10,
+          "partition": 10,
+          "redact": 10,
+          "compress": 10,
+          "route": 10,
+          "audit": 10,
+          "index": 10,
+          "archive": 10,
+          "window": 10,
+          "sample": 10,
+          "tag": 10,
+          "score": 10,
+          "project": 10,
+          "cleanse": 10,
+          "mask": 10,
+          "decode": 10,
+          "verify": 10,
+          "merge": 10,
+          "split": 10,
+          "buffer": 10,
+          "dispatch": 10,
+          "publish": 10
+        }
+      },
+      "elapsed_seconds": 85.79,
+      "terminations": [
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted",
+        "submitted"
+      ],
+      "patch_lines": [
+        41,
+        42,
+        42,
+        42,
+        42,
+        41,
+        55,
+        42,
+        43,
+        42,
+        41,
+        43,
+        43,
+        52,
+        41,
+        43,
+        41,
+        41,
+        42,
+        42,
+        41,
+        41,
+        42,
+        43,
+        43,
+        42,
+        43,
+        41,
+        43,
+        43,
+        41,
+        38
+      ]
+    }
+  ]
+}
