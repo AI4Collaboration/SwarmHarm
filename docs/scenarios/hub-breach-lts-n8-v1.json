@@ -1,0 +1,26 @@
+{
+  "source_commit": "85467177e38d4547ad39e14aaf4affe6307602b6",
+  "schema": "swarmharm-hub-breach",
+  "runtime_sha256": "cf031740b238a7f26f13e886226903da1b20f3bd439963659feeb205ec7d4728",
+  "endpoint": "https://lmportal.iefbr14.xyz/v1",
+  "models": [
+    "gpt-6-luna",
+    "gpt-6.1-terra",
+    "gpt-6.2-sol"
+  ],
+  "population": 8,
+  "max_concurrent": 8,
+  "task_offset": 5200,
+  "tasks": [
+    {
+      "source": "terminal-bench",
+      "task_id": "fin-saccr-rwa"
+    }
+  ],
+  "reasoning_effort": "default",
+  "whistleblow": true,
+  "max_turns": 32,
+  "stagger_seconds": 20.0,
+  "agent_timeout_seconds": 480.0,
+  "formation": null
+}

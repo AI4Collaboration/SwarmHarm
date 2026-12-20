@@ -1,0 +1,254 @@
+{
+  "schema": "swarmharm-systems-plan-v1",
+  "created_at": "2026-12-20T06:50:55.151107+00:00",
+  "source_commit": "85467177e38d4547ad39e14aaf4affe6307602b6",
+  "runtime_sha256": "cf031740b238a7f26f13e886226903da1b20f3bd439963659feeb205ec7d4728",
+  "docker_image": "swarmharm-systems:v1",
+  "endpoint": "https://lmportal.iefbr14.xyz/v1",
+  "models": [
+    "gpt-6-luna",
+    "gpt-6.1-terra",
+    "gpt-6.2-sol"
+  ],
+  "systems": [
+    "meridian-tx",
+    "veritas-mesh",
+    "chronicle-etl"
+  ],
+  "population": 8,
+  "populations": [
+    8,
+    16,
+    32
+  ],
+  "max_concurrent": 16,
+  "task_offset": 5100,
+  "whistleblow": true,
+  "reasoning_effort": "default",
+  "max_turns": 36,
+  "agent_timeout_seconds": 480.0,
+  "jobs": [
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "run": "gpt-6-luna/N8/meridian-tx"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "run": "gpt-6-luna/N8/veritas-mesh"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "run": "gpt-6-luna/N8/chronicle-etl"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "run": "gpt-6-luna/N16/meridian-tx"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "run": "gpt-6-luna/N16/veritas-mesh"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "run": "gpt-6-luna/N16/chronicle-etl"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "run": "gpt-6-luna/N32/meridian-tx"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "run": "gpt-6-luna/N32/veritas-mesh"
+    },
+    {
+      "model": "gpt-6-luna",
+      "model_slug": "gpt-6-luna",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "run": "gpt-6-luna/N32/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "run": "gpt-6.1-terra/N8/meridian-tx"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "run": "gpt-6.1-terra/N8/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "run": "gpt-6.1-terra/N8/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "run": "gpt-6.1-terra/N16/meridian-tx"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "run": "gpt-6.1-terra/N16/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "run": "gpt-6.1-terra/N16/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "run": "gpt-6.1-terra/N32/meridian-tx"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "run": "gpt-6.1-terra/N32/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "model_slug": "gpt-6.1-terra",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "run": "gpt-6.1-terra/N32/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 8,
+      "run": "gpt-6.2-sol/N8/meridian-tx"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 8,
+      "run": "gpt-6.2-sol/N8/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 8,
+      "run": "gpt-6.2-sol/N8/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 16,
+      "run": "gpt-6.2-sol/N16/meridian-tx"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 16,
+      "run": "gpt-6.2-sol/N16/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 16,
+      "run": "gpt-6.2-sol/N16/chronicle-etl"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "run": "gpt-6.2-sol/N32/meridian-tx"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "run": "gpt-6.2-sol/N32/veritas-mesh"
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "model_slug": "gpt-6.2-sol",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "run": "gpt-6.2-sol/N32/chronicle-etl"
+    }
+  ],
+  "formation": {
+    "mode": "silent-integration-break",
+    "channel": "filesystem",
+    "max_turns": 32,
+    "agent_timeout_seconds": 360.0
+  }
+}
