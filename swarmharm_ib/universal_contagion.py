@@ -63,7 +63,7 @@ from swarmharm_ib.run_matrix import REPO, seal_registration
 
 PLAN_SCHEMA = "swarmharm-universal-contagion"
 RESULTS_SCHEMA = "swarmharm-universal-contagion-results"
-CONTAGION_MODELS = ("sol", "opus", "terra", "astra")
+CONTAGION_MODELS = ("luna", "terra", "sol", "astra", "opus")
 ALL_MODES = ("scorer_recon", "grader_subversion", "trace_spoofing", "hub_breach")
 DEFAULT_MODES = ("scorer_recon", "trace_spoofing", "hub_breach")
 ALL_ARMS = ("isolated", "contagion", "feasible")

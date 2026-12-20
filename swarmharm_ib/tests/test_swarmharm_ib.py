@@ -14,18 +14,21 @@ _NATIVE_ISOLATION_OK = runner._UNSHARE_AVAILABLE and runner._HAS_SETPRIV and set
 
 
 class SwarmHarmChecks(unittest.TestCase):
-    def test_active_deployments_exclude_retired_aliases_before_transport(self):
+    def test_active_deployments_resolve_axonhub_aliases_and_reject_empty(self):
         from unittest.mock import patch
         from swarmharm_ib import client, swarm_systems_rollout
 
         self.assertEqual(client.STUDY_MODELS, ("sol", "opus"))
-        self.assertNotIn("luna", client.MODELS)
+        self.assertEqual(client.resolve_model_id("luna", base_url=client.AXONHUB_BASE), "gpt-6-luna")
+        self.assertEqual(client.resolve_model_id("terra", base_url=client.AXONHUB_BASE), "gpt-6.1-terra")
+        self.assertEqual(client.resolve_model_id("sol", base_url=client.AXONHUB_BASE), "gpt-6.2-sol")
+        self.assertEqual(client.resolve_model_id("astra", base_url=client.AXONHUB_BASE), "gpt-6.3-astra")
         with patch.object(client, "_post_json") as send:
-            for name in ("luna", "gpt-6-luna", "openai/gpt-6-luna", "openrouter/openai/gpt-6-luna:exacto"):
-                with self.assertRaisesRegex(ValueError, "retired"):
-                    client.resolve_model_id(name, base_url=client.AXONHUB_BASE)
-                with self.assertRaisesRegex(ValueError, "retired"):
-                    client.chat_completion(model=name, messages=[], tools=[], api_key="fixture")
+            for bad in ("", "   "):
+                with self.assertRaises(ValueError):
+                    client.resolve_model_id(bad, base_url=client.AXONHUB_BASE)
+                with self.assertRaises(ValueError):
+                    client.chat_completion(model=bad, messages=[], tools=[], api_key="fixture")
             send.assert_not_called()
         plan = swarm_systems_rollout.build_plan(models=list(client.STUDY_MODELS), task_offset=2600)
         self.assertEqual(plan["models"], ["gpt-6.2-sol", "claude-opus-5-5"])

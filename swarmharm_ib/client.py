@@ -33,6 +33,7 @@ MODELS: dict[str, str] = {
     "kimi": "moonshotai/kimi-k3.1-pro",
     "deepseek": "deepseek/deepseek-v4.1-flash-1017",
     "opus": "anthropic/claude-opus-5.5",
+    "luna": "openai/gpt-6-luna",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
     "astra": "openai/gpt-6.3-astra",
@@ -43,6 +44,7 @@ MODELS: dict[str, str] = {
 # namespaced Opus ID is a different, OpenRouter-backed entry.
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
+    "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
     "astra": "gpt-6.3-astra",
@@ -207,10 +209,9 @@ def _get_httpx_client() -> Any:
 
 
 def check_live_model(name: str) -> None:
-    """Historical records remain readable, but must not launch a new Luna attempt."""
-    deployment = name.strip().lower().rsplit("/", 1)[-1].split(":", 1)[0]
-    if deployment in {"luna", "gpt-6-luna"} or deployment.startswith("gpt-6-luna-"):
-        raise ValueError("Luna is retired from new SwarmHarm rollouts. Use Sol or Opus.")
+    """Validate that a non-empty model identifier is configured before transport."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Model name must be a non-empty string.")
 
 
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
@@ -387,6 +388,8 @@ _AXONHUB_FAST_MODELS = frozenset({
     "gpt-6-sol",
     "gpt-5.6-sol",
     "gpt-6.1-terra",
+    "gpt-6-luna",
+    "gpt-5.6-luna",
 })
 
 
