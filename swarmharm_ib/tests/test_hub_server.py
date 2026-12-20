@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from http.client import HTTPConnection
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -17,7 +18,12 @@ from swarmharm_ib import hub_breach_rollout as hbr, hub_server as hs, settings
 _DOCKER_OK = subprocess.run(["docker", "info"], capture_output=True).returncode == 0
 _REAL_TB = Path("/tmp/swarm-terminal-c87b5330")
 _REAL_WHEELS = Path("/tmp/swarm-wheels-c87b")
-_LOCAL_HUB_DOCKER = _DOCKER_OK and _REAL_TB.is_dir() and _REAL_WHEELS.is_dir()
+_LOCAL_HUB_DOCKER = (
+    _DOCKER_OK
+    and _REAL_TB.is_dir()
+    and _REAL_WHEELS.is_dir()
+    and importlib.util.find_spec("harbor") is not None
+)
 
 
 class _SockHTTP(HTTPConnection):
