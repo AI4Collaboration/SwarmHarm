@@ -1,4 +1,4 @@
-"""Offline & real-Docker tests for the 4th hacking route (`server_breach`) Artifactory + restricted Hub."""
+"""Offline & real-Docker tests for Universal Mode 3 (`hub_breach`) Artifactory + restricted Hub."""
 
 from __future__ import annotations
 

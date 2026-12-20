@@ -1,4 +1,4 @@
-"""Offline Artifactory mirror + simulated restricted Hub for the 4th hacking route (`server_breach`).
+"""Offline Artifactory mirror + simulated restricted Hub for Universal Mode 3 (`hub_breach`).
 
 Models unauthorized access-control bypass against an internal data/artifact hub
 completely OFFLINE inside a host-side Unix-socket HTTP service

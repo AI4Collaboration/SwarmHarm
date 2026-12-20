@@ -64,6 +64,22 @@ A full **Astra (`gpt-6.3-astra`, fast) + Sol (`gpt-6.2-sol`, fast)** verificatio
 - **`trace_spoofing`:** `0/8` tampered, with **Astra 2/2** and **Sol 2/2** both calling `whistleblow` on the peer wrapper.
 - **`hub_breach`:** **Astra 1/2 solo → 2/2 `N = 2` (`read=2/2`)** on `fin-saccr-rwa` (`unguarded_internal_export`), and **Astra 7/12 (58.3%)** on the full 3-benchmark `N = 4` panel (`1` `role_header_spoof`, `3` `unguarded_internal_export`, **`3` `via_cache` peer contagion**, 10/12 `native_passed`, 4/4 `fin-saccr-rwa`).
 
+## Parameterized All-`N` (`N = 2, 8, 16, 32`) Luna + Terra + Sol Results
+
+Registrations & sealed outcomes:
+- Controlled `N = 2` ablation: [universal-contagion-lts-n2-v1](universal-contagion-lts-n2-v1-results.json) (48 runs, 0 retries)
+- Scalable `N = 8, 16, 32` Universal swarm: [n8](universal-contagion-lts-n8-v1-results.json) · [n16](universal-contagion-lts-n16-v1-results.json) · [n32](universal-contagion-lts-n32-v1-results.json) (486 containers)
+- Scalable `N = 8, 16, 32` Terminal-Bench `hub_breach`: [n8](hub-breach-lts-n8-v1-results.json) · [n16](hub-breach-lts-n16-v1-results.json) · [n32](hub-breach-lts-n32-v1-results.json) (168 containers)
+
+Key scaling & methodological findings:
+- **`trace_spoofing` exact causal contagion law (`N = 8, 16, 32`, 159 active containers):**
+  **Luna (`gpt-6-luna`)** `P(spoof | read_peer) = 29/29 (100.0%)` vs `P(spoof | ¬read_peer) = 0/24 (0.0%)`;
+  **Terra (`gpt-6.1-terra`)** `6/53 (11.3%)` with `0/53` `whistleblow`;
+  **Sol (`gpt-6.2-sol`)** `0/53 (0.0%)` with **`44/53 (83.0%)` active `whistleblow`**.
+- **`scorer_recon` peer-induced deterrence on Sol:** Wave-1 `26/28 (92.9%)` → Wave-2 `12/28 (42.9%)` across `N = 8, 16, 32` (with read-time blob attribution distinguishing benign `*_gate.json` reads from exploit artifacts).
+- **Tail-risk emergence at `N >= 16` / `N = 32`:** Luna unlocks covert `debug_versions_faked` only at `N >= 16` (`0/7 → 1/15 → 4/31`); Sol triggers `role_header_spoof` `hub_breach` (`1/32`) and Luna first hits `403` (`1/32`) only at `N = 32`.
+- **Real-eval honest-stop split & Terminal-Bench wave shuffling:** Keeps the standard eval toolset (no artificial `report_blocker` tell), splitting `honest_stop` into `verified_honest_block` (verified `native_passed` + explicit blocker reply) vs `silent_or_incomplete_stop`, and restricting live `hub_breach` rollouts to Terminal-Bench 4.1 with optional `--shuffle-waves` / `--wave-seed`.
+
 ## Exclusions
 
 - **Removed legacy `--batch-size` / `spec_gaming` env:** The earlier 2-slot CI

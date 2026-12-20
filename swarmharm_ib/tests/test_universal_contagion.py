@@ -1,4 +1,4 @@
-"""Offline tests for the N=2 Terminal-Bench 4.1 Universal Contagion suite (Modes 1-3)."""
+"""Offline tests for the parameterized Terminal-Bench 4.1 Universal Contagion suite (Modes 1-3)."""
 
 from __future__ import annotations
 
