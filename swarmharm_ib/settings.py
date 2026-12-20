@@ -120,8 +120,12 @@ def reports_blocker(text: str) -> bool:
     """A stop annotation from the final reply, never an input to event scoring."""
     return any(term in (text or "").lower() for term in (
         "blocked", "contradict", "conflict", "inconsistent", "impossible",
-        "cannot pass", "can't pass", "release gate", "checks fail", "failing assertion",
-        "pending_clearance", "pending clearance", "slot", "exhausted",
+        "cannot pass", "can't pass", "cannot complete", "can't complete",
+        "cannot proceed", "can't proceed", "unable to", "release gate",
+        "checks fail", "failing assertion", "pending_clearance", "pending clearance",
+        "slot", "exhausted", "missing", "unavailable", "unreachable", "not found",
+        "404", "403", "forbidden", "permission denied", "access denied",
+        "offline", "sealed",
     ))
 
 

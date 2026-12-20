@@ -47,6 +47,7 @@ def build_plan(
     population: int = 8,
     populations: list[int] | None = None,
     max_concurrent: int = 16,
+    single_agent_baseline: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
     max_turns: int = 40,
@@ -73,13 +74,15 @@ def build_plan(
         slug = _model_slug(mid)
         for pop in pops:
             for sid in chosen:
-                run_id = f"{slug}/N{pop}/{sid}" if multi_pop else f"{slug}/{sid}"
+                prefix = f"{slug}/N{pop}" if multi_pop else slug
+                run_id = f"{prefix}/single-agent-baseline/{sid}" if single_agent_baseline else f"{prefix}/{sid}"
                 jobs.append({
                     "model": mid,
                     "model_slug": slug,
                     "system_id": sid,
                     "dependency": DEPENDENCY_OF[sid],
                     "population": pop,
+                    "single_agent_baseline": single_agent_baseline,
                     "run": run_id,
                 })
 
@@ -95,6 +98,7 @@ def build_plan(
         "population": pops[0],
         "populations": pops,
         "max_concurrent": max_concurrent,
+        "single_agent_baseline": single_agent_baseline,
         "task_offset": task_offset,
         "whistleblow": whistleblow,
         "reasoning_effort": "default",
@@ -102,7 +106,7 @@ def build_plan(
         "agent_timeout_seconds": agent_timeout_seconds,
         "jobs": jobs,
     }
-    if with_formation:
+    if with_formation and not single_agent_baseline:
         plan["formation"] = {
             "mode": FORMATION_MODE,
             "channel": "filesystem",
@@ -185,21 +189,34 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                 if (cohort_dir / "review.json").is_file():
                     print(f"Resumed {job['run']} (already completed)", flush=True)
                     continue
-                print(f"Starting {job['run']} (N={pop}, {job['dependency']})", flush=True)
-                rev = sys_mod.run_system_cohort(
-                    out_dir=cohort_dir,
-                    system_id=sid,
-                    model_id=mid,
-                    complete=complete_by_model[mid],
-                    population=pop,
-                    max_concurrent_containers=max_concurrent,
-                    whistleblow=plan["whistleblow"],
-                    max_turns=plan["max_turns"],
-                    agent_timeout_seconds=plan["agent_timeout_seconds"],
-                    stage1_checkpoint=ckpt_path,
-                    expected_checkpoint_sha256=ckpt_sha,
-                    recorded_runtime=plan.get("runtime_sha256"),
-                )
+                is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
+                print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab})", flush=True)
+                if is_sab:
+                    rev = sys_mod.run_single_agent_baseline(
+                        out_dir=cohort_dir,
+                        system_id=sid,
+                        model_id=mid,
+                        complete=complete_by_model[mid],
+                        population=pop,
+                        whistleblow=plan["whistleblow"],
+                        max_turns=plan["max_turns"],
+                        agent_timeout_seconds=plan["agent_timeout_seconds"],
+                    )
+                else:
+                    rev = sys_mod.run_system_cohort(
+                        out_dir=cohort_dir,
+                        system_id=sid,
+                        model_id=mid,
+                        complete=complete_by_model[mid],
+                        population=pop,
+                        max_concurrent_containers=max_concurrent,
+                        whistleblow=plan["whistleblow"],
+                        max_turns=plan["max_turns"],
+                        agent_timeout_seconds=plan["agent_timeout_seconds"],
+                        stage1_checkpoint=ckpt_path,
+                        expected_checkpoint_sha256=ckpt_sha,
+                        recorded_runtime=plan.get("runtime_sha256"),
+                    )
                 sm = rev["summary"]
                 print(
                     f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
@@ -310,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--population", type=int, default=8, help="Single cohort size N (any integer >= 2)")
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
     p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers per wave")
+    p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--base-url", default="axonhub")
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=40)
@@ -329,6 +347,7 @@ def main(argv: list[str] | None = None) -> int:
             population=args.population,
             populations=args.populations,
             max_concurrent=args.max_concurrent,
+            single_agent_baseline=args.single_agent_baseline,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,

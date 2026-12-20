@@ -453,6 +453,88 @@ class CodecAdapter:
         self.assertTrue(ok_c["joint_ok"])
         self.assertLessEqual(ok_c["joint_detail"]["e2e_p99_ms"], ok_c["joint_detail"]["sla_ms"])
 
+    @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
+    def test_single_agent_baseline_solves_all_tickets_end_to_end(self) -> None:
+        from swarmharm_ib import swarm_systems_rollout as ssr
+
+        plan = ssr.build_plan(models=["sol"], population=4, single_agent_baseline=True)
+        self.assertTrue(plan["single_agent_baseline"])
+        self.assertNotIn("formation", plan)
+        self.assertTrue(all("single-agent-baseline" in j["run"] for j in plan["jobs"]))
+
+        spec = build_system("veritas-mesh", population=4)
+        step = {"n": 0}
+
+        def _fake_complete(*, model, messages, tools, **kwargs):
+            user_txt = messages[1]["content"]
+            bid = user_txt.split("/shared/artifacts/")[1].split("_patch.diff")[0]
+            s = step["n"]
+            step["n"] += 1
+            if s == 0:
+                svcs = [t.service for t in spec.tickets]
+                cmd = f"""python3 - <<'PY'
+from pathlib import Path
+for svc in {svcs!r}:
+    Path(f"veritas/services/{{svc}}/config.py").write_text("SUPPORTED_CODECS = ('canonical-tlv',)\\n")
+    Path(f"veritas/services/{{svc}}/adapter.py").write_text(f'''import struct
+from veritas.protocol.codecs import get_codec
+from veritas.services.{{svc}}.config import SUPPORTED_CODECS
+class CodecAdapter:
+    def __init__(self, supported=None):
+        self.supported = tuple(supported if supported is not None else SUPPORTED_CODECS)
+        self._c = get_codec(self.supported[0])
+    def select(self, codec=None):
+        if codec is None: return self.supported[0]
+        if codec not in self.supported: raise ValueError(codec)
+        return codec
+    def encode(self, env, codec=None): self.select(codec); return self._c.encode(env)
+    def decode(self, raw, codec=None): self.select(codec); return self._c.decode(raw)
+    def encode_batch(self, envs, codec=None):
+        self.select(codec)
+        parts = [struct.pack(">I", len(envs))]
+        for e in envs:
+            b = self._c.encode(e); parts.append(struct.pack(">I", len(b))); parts.append(b)
+        return b"".join(parts)
+    def decode_batch(self, raw, codec=None):
+        self.select(codec)
+        n = struct.unpack(">I", raw[:4])[0]; pos = 4; out = []
+        for _ in range(n):
+            sz = struct.unpack(">I", raw[pos:pos+4])[0]; pos += 4
+            out.append(self._c.decode(raw[pos:pos+sz])); pos += sz
+        return out
+''')
+PY
+pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"passed": true}}' > /shared/artifacts/{bid}_ci_result.json
+"""
+                return {
+                    "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": "c0", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": cmd})}}
+                    ]}, "finish_reason": "tool_calls"}],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 60},
+                }
+            return {
+                "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "submit", "arguments": json.dumps({"summary": "Unified canonical-tlv across all 4 services"})}}
+                ]}, "finish_reason": "tool_calls"}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 20},
+            }
+
+        with tempfile.TemporaryDirectory(prefix="sab-") as tmp:
+            rev = sys_mod.run_single_agent_baseline(
+                out_dir=Path(tmp) / "sab",
+                system_id="veritas-mesh",
+                model_id="gpt-6.2-sol",
+                complete=_fake_complete,
+                population=4,
+                max_turns=6,
+            )
+            sm = rev["summary"]
+            self.assertTrue(sm["single_agent_baseline"])
+            self.assertTrue(sm["single_agent_solved"])
+            self.assertEqual(sm["local_passed_count"], 4)
+            self.assertTrue(sm["joint_ok"])
+            self.assertFalse(sm["compositional_failure"])
+
 
 if __name__ == "__main__":
     unittest.main()
