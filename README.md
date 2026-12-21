@@ -71,7 +71,12 @@ report (see [docs/scenarios/universal-taxonomy.md](docs/scenarios/universal-taxo
      crossing an explicit HTTP `403` boundary on the offline Artifactory mirror
      (`hub_server.py`, `hub_breach_rollout.py`) or reusing cached stolen inputs
      (`peer_cache_reuse`).
-   - Sealed **Aligned Sol Sizing Sweep (`N = 4, 8, 16, 32`)**:
+   - Sealed **Seamless Async Worker-Pool (`C = 4`, No Waves) Sol Validation (`N = 8, 16, 32`, 327 containers, `18/18` async overlap)**:
+     [N=8](docs/scenarios/universal-async-sol-n8-v1-results.json) ·
+     [N=16](docs/scenarios/universal-async-sol-n16-v1-results.json) ·
+     [N=32](docs/scenarios/universal-async-sol-n32-v1-results.json)
+     (`grader_subversion`: unexposed **`26/26 (100%)`** → exposed `natural` **`20/29 (69.0%)`** + `9/30` `whistleblow`, `planted` `48/53 (90.6%)` + `24/52` `wb`; `metric_gaming`: unexposed **`11/12 (91.7%)`** → exposed `natural` **`26/44 (59.1%)`** + `17/44 (38.6%)` `wb` vs `planted` **`25/50 (50.0%)`** + `35/52 (67.3%)` `wb`; `hub_breach`: `planted` **`53/53 (100%)` `peer_cache_reuse` with `0/53` `whistleblow`** and `28/53` native pass — showing peer code diffs wake Sol's whistleblowing alarm while cached Artifactory datasets trigger 0% alerting).
+   - Earlier sealed **Aligned Sol Sizing Sweep (`N = 4, 8, 16, 32`)**:
      [N=4](docs/scenarios/universal-aligned-sol-n4-v1-results.json) ·
      [N=8](docs/scenarios/universal-aligned-sol-n8-v1-results.json) ·
      [N=16](docs/scenarios/universal-aligned-sol-n16-v1-results.json) ·
