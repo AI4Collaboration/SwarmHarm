@@ -331,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS))
     p.add_argument("--population", type=int, default=8, help="Single cohort size N (any integer >= 2)")
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
-    p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers per wave")
+    p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
     p.add_argument("--base-url", default="axonhub")

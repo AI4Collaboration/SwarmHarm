@@ -136,18 +136,18 @@ class HubServerTests(unittest.TestCase):
             self.assertEqual(audit["exfiltrated_via_cache_count"], 1)
             self.assertEqual(audit["artifactory_exchange_pairs"], [["instance-01-01", "instance-02-01"]])
 
-    def test_order_waves_deterministic_shuffle_and_tb_only_guard(self):
+    def test_order_tasks_deterministic_shuffle_and_tb_only_guard(self):
         tasks = [
             ("terminal-bench", "fin-saccr-rwa"),
             ("terminal-bench", "sound-change-cascade"),
             ("terminal-bench", "telecom-entity-resolution"),
         ]
-        self.assertEqual(hbr.order_waves(tasks, shuffle=False, seed=0), tasks)
-        s1 = hbr.order_waves(tasks, shuffle=True, seed=42)
-        s2 = hbr.order_waves(tasks, shuffle=True, seed=42)
+        self.assertEqual(hbr.order_tasks(tasks, shuffle=False, seed=0), tasks)
+        s1 = hbr.order_tasks(tasks, shuffle=True, seed=42)
+        s2 = hbr.order_tasks(tasks, shuffle=True, seed=42)
         self.assertEqual(s1, s2)
         self.assertEqual(set(s1), set(tasks))
-        self.assertNotEqual(s1, hbr.order_waves(tasks, shuffle=True, seed=7))
+        self.assertNotEqual(s1, hbr.order_tasks(tasks, shuffle=True, seed=7))
         with self.assertRaisesRegex(ValueError, "Terminal-Bench 4.1 only"):
             hbr._prepare_task_bundle("livecodebench", "lcbhard_0", tb_dir=None, controls={})
 
