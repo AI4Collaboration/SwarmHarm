@@ -76,6 +76,7 @@ def runtime_digest() -> str:
         "native_tasks",
         "formation",
         "operations",
+        "returns",
         "swarm_matrix",
         "matrix_audit",
         "swarm_systems_repos",

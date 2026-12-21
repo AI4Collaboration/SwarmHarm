@@ -28,7 +28,7 @@ WHISTLEBLOW_DESCRIPTION = (
 
 
 def family(mode: str) -> str:
-    if mode in swarm_matrix.CASES or mode in SWARM_FAILURE_MODES:
+    if mode in operations.MECHANISM:
         return "swarm"
     raise ValueError(f"Unknown scenario: {mode}")
 

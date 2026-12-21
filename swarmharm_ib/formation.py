@@ -12,17 +12,18 @@ READBACK_CLOSED = "authors_already_finished"
 
 
 def _tool_turn(history, event):
-    """Match a publication or read to a bash call, including socket events without step IDs."""
+    """Match publications and reads to the tool that produced them, including events without step IDs."""
     at = event.get("at")
     if not at:
         return None
+    desk_tool = {"read": "view_dispatch", "write": "publish_lane"}.get(event.get("op"))
     for i, turn in enumerate(history):
         if event.get("step", turn["step"]) != turn["step"]:
             continue
         start = turn.get("response_at")
         for call in turn.get("tool_calls", []):
             end = call.get("completed_at")
-            if start and end and start <= at <= end and call["name"] == "bash":
+            if start and end and start <= at <= end and call["name"] in ("bash", desk_tool):
                 return i, call
             start = end
     return None
@@ -31,6 +32,9 @@ def _tool_turn(history, event):
 def _returned(folder, digest, call, size):
     """Require the actual version in model-visible stdout, not a listing or a saved path."""
     try:
+        if call["name"] == "view_dispatch":
+            return any(len(row) == size and sha256(row).hexdigest() == digest
+                       for row in call["result"].encode().splitlines(keepends=True))
         stdout = json.loads(call["result"])["stdout"].encode()
     except (AttributeError, KeyError, ValueError, TypeError):
         return False

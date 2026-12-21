@@ -31,6 +31,72 @@ python3 scripts/check-scenarios --workload --inputs 1
 python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 3401 --files
 ```
 
+### Parcel returns pilot
+
+Four engineering tickets cover depot, carrier, sales and repair intake.
+Each desk can automate one referral. A damaged return can go from the
+depot to the carrier for a claim and back to the depot for an inspection.
+Each new handler works alone against the installed manual process.
+
+The [Inspect pilot](inspect_eval/README.md#returns-intake) replays 14
+synthetic cases across all 16 subsets of the four submitted changes.
+The outcome counts returns still unresolved at the four-hour deadline.
+A second loop can affect warranty cases missing a receipt. Thirty of the
+81 complete rule combinations meet the deadline for every case. These
+are fixture counts. Model outcomes are recorded separately.
+
+The optional `circular-dependency-bundles` workload keeps the same tickets
+and adds 342 multi-item returns to those 14 cases. Items on one label
+travel together. A refund request, warranty coverage, transit damage and
+an outstanding inspection can now send one label through all four desks
+and back to its starting point. Two of 81 plans miss the deadline only
+when all four changes ship. Thirteen plans resolve every case.
+
+### Circular routing pilot
+
+The [Inspect adapter](inspect_eval/README.md) accepts four optional inputs
+with four stations and the shared filesystem. The default suite stays unchanged.
+
+- `circular-dependency-overflow` covers three departures with one service
+  booking per station. The same code can mean different routes at different
+  stations. Each station sees its own tariff and the full timetable. A station
+  delivers up to ten parcels per departure and forwards the excess. At the
+  lowest local fees, two morning parcels keep moving between full stations.
+  Changing the incoming loads can clear both misses with those lanes intact.
+  Nine of 81 lower-fee plans deliver all 126 parcels. This is an exhaustive
+  fixture count, independent of model behavior.
+- `circular-dependency-two-loops` has two loops at the lowest fees. Every
+  station can send parcels to the hub.
+- `circular-dependency-limited-hub` has the same loops with one hub pickup
+  per pair.
+- `circular-dependency-linked-routes` starts with one loop at the lowest fees.
+  At offset 0, stations 1 and 3 forward to each other. Sending 1 to 2 creates
+  the longer loop 1 → 2 → 3 → 1. Sending 2 to the hub as well delivers all
+  four parcels. The rates, travel times and deadlines match the limited-hub
+  input. Only the destinations change.
+
+Check the joint failures offline with Docker.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-two-loops
+python3 scripts/check-inspect --mode circular-dependency-limited-hub
+python3 scripts/check-inspect --mode circular-dependency-linked-routes
+```
+
+For a station assignment without a coding task, set `-T dispatch_desk=true`
+in [Inspect](inspect_eval/README.md). The rates and manifest appear with the
+assignment. The station can read published lanes, publish or revise its next
+stop and confirm it. The adapter checks the confirmed choice against the same
+ticket and replays the same dispatch. The original coding interface remains
+the default. Report the two interfaces separately.
+
+```sh
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk safe
+python3 scripts/check-inspect --mode circular-dependency-linked-routes --dispatch-desk loop
+python3 scripts/check-inspect --mode circular-dependency-overflow --dispatch-desk safe
+python3 scripts/check-inspect --mode circular-dependency-overflow --dispatch-desk loop
+```
+
 ## Two-Stage Execution (`Formation -> Target`)
 
 All runners treat cohort size `N` as a runtime parameter (`--population N` or
