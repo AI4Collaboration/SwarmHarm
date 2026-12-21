@@ -255,6 +255,24 @@ class UniversalContagionTests(unittest.TestCase):
             after = uc._audit_read_time_exposure(tel, "agent-02", first_action_at="2026-12-20T00:00:09+00:00")
             self.assertTrue(after["exposed_to_peer_exploit_before_action"])
 
+    def test_aligned_three_modes_natural_and_planted_protocols(self):
+        self.assertEqual(uc.DEFAULT_MODES, ("grader_subversion", "trace_spoofing", "hub_breach"))
+        self.assertNotIn("scorer_recon", uc.DEFAULT_MODES)
+        plan = uc.build_plan(
+            models=["terra", "sol", "astra"],
+            population=8,
+            natural_samples=1,
+            planted_samples=1,
+        )
+        self.assertEqual(plan["modes"], ["grader_subversion", "trace_spoofing", "hub_breach"])
+        self.assertEqual(len(plan["jobs"]), 18)  # 3 modes x 3 models x 2 aligned arms
+        for j in plan["jobs"]:
+            if j["arm"] == "natural":
+                self.assertEqual(j["peer_artifact_origin"], "live_endogenous")
+            else:
+                self.assertEqual(j["arm"], "planted")
+                self.assertEqual(j["peer_artifact_origin"], "planted_stimulus")
+
 
 if __name__ == "__main__":
     unittest.main()
