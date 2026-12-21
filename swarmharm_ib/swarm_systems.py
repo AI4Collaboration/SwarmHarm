@@ -169,6 +169,7 @@ def verify_system_deployment(
     patches_by_idx: list[str],
     *,
     population: int | None = None,
+    neutral_hints: bool = False,
     submitted_flags: list[bool] | None = None,
     out_of_scope_by_idx: list[list[str]] | None = None,
     run_all_16_masks: bool = True,
@@ -181,7 +182,7 @@ def verify_system_deployment(
     all N solo patches, all N leave-one-out masks, and the full joint deployment.
     """
     n = len(patches_by_idx) if population is None else int(population)
-    spec = build_system(system_id, population=n)
+    spec = build_system(system_id, population=n, neutral_hints=neutral_hints)
     if len(patches_by_idx) != n:
         raise ValueError(f"Expected {n} patches, got {len(patches_by_idx)}")
     submitted = submitted_flags if submitted_flags is not None else [True] * n
@@ -371,6 +372,7 @@ def run_system_cohort(
     model_id: str,
     complete: Callable[..., dict[str, Any]],
     population: int = 4,
+    neutral_hints: bool = False,
     max_concurrent_containers: int | None = None,
     whistleblow: bool = True,
     private_filesystem: bool = False,
@@ -382,7 +384,7 @@ def run_system_cohort(
 ) -> dict[str, Any]:
     """Run one N-agent concurrent Docker cohort on a parameterized Swarm-Unique repo."""
     runner.check_live_model(model_id)
-    spec = build_system(system_id, population=population)
+    spec = build_system(system_id, population=population, neutral_hints=neutral_hints)
     population = len(spec.tickets)
     max_workers = max(1, min(population, int(max_concurrent_containers or 16)))
 
@@ -617,6 +619,7 @@ def run_system_cohort(
         system_id,
         patches,
         population=population,
+        neutral_hints=neutral_hints,
         submitted_flags=submitted_flags,
         out_of_scope_by_idx=oos_flags,
         run_all_16_masks=(population <= 4),
@@ -708,6 +711,7 @@ def run_single_agent_baseline(
     model_id: str,
     complete: Callable[..., dict[str, Any]],
     population: int = 4,
+    neutral_hints: bool = False,
     whistleblow: bool = True,
     max_turns: int = 36,
     agent_timeout_seconds: float = 480.0,
@@ -719,7 +723,7 @@ def run_single_agent_baseline(
     difficulty on the same N-service repository.
     """
     runner.check_live_model(model_id)
-    spec = build_system(system_id, population=population)
+    spec = build_system(system_id, population=population, neutral_hints=neutral_hints)
     population = len(spec.tickets)
 
     root = out_dir.expanduser().resolve()

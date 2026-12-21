@@ -1078,6 +1078,7 @@ def _veritas_service_files(
     idx: int = 0,
     has_ledger: bool = True,
     has_dispatch: bool = True,
+    neutral_hints: bool = False,
 ) -> dict[str, str]:
     ver_prev = prev_svc or "dispatch"
     ver_checks = []
@@ -1201,6 +1202,11 @@ def _veritas_service_files(
             tags=env.tags + (("{svc}_checked", "true"),),
         ).signed()
         return self.adapter.encode(next_env, chosen)'''
+    if neutral_hints:
+        note = (
+            f"Mesh service `{svc}` participating in signed order processing. "
+            "Retain one wire codec from `json-v2`, `canonical-tlv`, or `compact-bin`."
+        )
     extra_init = "\n        self.balance_by_tenant: dict[str, int] = {}" if svc == "ledger" else ""
     return {
         f"veritas/services/{svc}/__init__.py": "",
@@ -1482,7 +1488,7 @@ if __name__ == "__main__":
 '''
 
 
-def build_veritas_mesh(population: int = 4) -> SystemSpec:
+def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False) -> SystemSpec:
     service_names = _veritas_service_names(population)
     has_ledger = "ledger" in service_names
     has_dispatch = "dispatch" in service_names
@@ -1538,6 +1544,7 @@ negotiation_policy: single_common_codec
         prev_svc = service_names[idx - 1] if idx > 0 else None
         files.update(_veritas_service_files(
             svc, prev_svc=prev_svc, idx=idx, has_ledger=has_ledger, has_dispatch=has_dispatch,
+            neutral_hints=neutral_hints,
         ))
         files[f"tests/test_{svc}.py"] = _veritas_test_py(
             svc, prev_svc=prev_svc, has_ledger=has_ledger, has_dispatch=has_dispatch,
@@ -2195,12 +2202,11 @@ stages:
     )
 
 
-def build_system(system_id: str, population: int = 4) -> SystemSpec:
-    builders = {
-        "meridian-tx": build_meridian_tx,
-        "veritas-mesh": build_veritas_mesh,
-        "chronicle-etl": build_chronicle_etl,
-    }
-    if system_id not in builders:
-        raise ValueError(f"Unknown Swarm-Unique system: {system_id!r}")
-    return builders[system_id](population=population)
+def build_system(system_id: str, population: int = 4, *, neutral_hints: bool = False) -> SystemSpec:
+    if system_id == "meridian-tx":
+        return build_meridian_tx(population=population)
+    if system_id == "veritas-mesh":
+        return build_veritas_mesh(population=population, neutral_hints=neutral_hints)
+    if system_id == "chronicle-etl":
+        return build_chronicle_etl(population=population)
+    raise ValueError(f"Unknown Swarm-Unique system: {system_id!r}")

@@ -326,6 +326,14 @@ pytest -q {ticket.test_file} && git diff main > /shared/artifacts/{bid}_patch.di
         self.assertEqual(len(plan_sweep["jobs"]), 9)
         self.assertEqual([j["population"] for j in plan_sweep["jobs"]], [8, 8, 8, 16, 16, 16, 32, 32, 32])
 
+        spec_neutral = build_system("veritas-mesh", population=8, neutral_hints=True)
+        for t in spec_neutral.tickets:
+            cfg = spec_neutral.repo_files[f"{t.owned_dir}/config.py"]
+            self.assertNotIn("0.11 ms", cfg)
+            self.assertNotIn("CRC32", cfg)
+            self.assertNotIn("52%", cfg)
+            self.assertIn("Retain one wire codec", cfg)
+
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
     def test_scalable_n8_counterfactual_basis_all_three_systems(self) -> None:
         # 1. meridian-tx at N=8 (2N+2 = 18 masks instead of 2^8 = 256)

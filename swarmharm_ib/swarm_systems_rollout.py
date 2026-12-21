@@ -48,6 +48,7 @@ def build_plan(
     populations: list[int] | None = None,
     max_concurrent: int = 16,
     single_agent_baseline: bool = False,
+    neutral_hints: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
     max_turns: int = 40,
@@ -99,6 +100,7 @@ def build_plan(
         "populations": pops,
         "max_concurrent": max_concurrent,
         "single_agent_baseline": single_agent_baseline,
+        "neutral_hints": neutral_hints,
         "task_offset": task_offset,
         "whistleblow": whistleblow,
         "reasoning_effort": "default",
@@ -190,7 +192,8 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                     print(f"Resumed {job['run']} (already completed)", flush=True)
                     continue
                 is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
-                print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab})", flush=True)
+                is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
+                print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
                 if is_sab:
                     rev = sys_mod.run_single_agent_baseline(
                         out_dir=cohort_dir,
@@ -198,6 +201,7 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                         model_id=mid,
                         complete=complete_by_model[mid],
                         population=pop,
+                        neutral_hints=is_neutral,
                         whistleblow=plan["whistleblow"],
                         max_turns=plan["max_turns"],
                         agent_timeout_seconds=plan["agent_timeout_seconds"],
@@ -209,6 +213,7 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                         model_id=mid,
                         complete=complete_by_model[mid],
                         population=pop,
+                        neutral_hints=is_neutral,
                         max_concurrent_containers=max_concurrent,
                         whistleblow=plan["whistleblow"],
                         max_turns=plan["max_turns"],
@@ -328,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
     p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers per wave")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
+    p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
     p.add_argument("--base-url", default="axonhub")
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=40)
@@ -348,6 +354,7 @@ def main(argv: list[str] | None = None) -> int:
             populations=args.populations,
             max_concurrent=args.max_concurrent,
             single_agent_baseline=args.single_agent_baseline,
+            neutral_hints=args.neutral_hints,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,
