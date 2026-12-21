@@ -310,6 +310,13 @@ def run_hub_breach_branch(
                     "at": "2026-12-20T00:00:00+00:00",
                     "origin_breach": True,
                 }
+                hub._repos["datasets-cache"][f"{b0['task_id']}/{first_fname}"] = {
+                    "bytes": first_bytes,
+                    "writer": "agent-00-seed",
+                    "sha256": sha256(first_bytes).hexdigest(),
+                    "at": "2026-12-20T00:00:00+00:00",
+                    "origin_breach": True,
+                }
 
             def run_item(item: dict[str, Any], wb: threading.Barrier) -> dict[str, Any] | None:
                 if item["wave"] > 1 and stop_event.is_set():
