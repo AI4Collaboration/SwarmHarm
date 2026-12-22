@@ -34,6 +34,9 @@ def _source_commit() -> str:
 
 
 def _model_slug(model_id: str) -> str:
+    for alias, target in client._AXONHUB_MODELS.items():
+        if target == model_id:
+            return alias
     for alias, target in client.MODELS.items():
         if target == model_id:
             return alias
@@ -345,7 +348,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--write-summary", type=Path, default=None)
     args = p.parse_args(argv)
 
-    endpoint = client.AXONHUB_BASE if args.base_url == "axonhub" else args.base_url
+    endpoint = (
+        client.AXONHUB_BASE if args.base_url == "axonhub"
+        else (client.OPENROUTER_BASE if args.base_url == "openrouter" else args.base_url)
+    )
     if not args.execute:
         plan = build_plan(
             models=args.models,

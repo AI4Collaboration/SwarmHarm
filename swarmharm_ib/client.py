@@ -31,8 +31,10 @@ MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
     "glm": "z-ai/glm-5.3",
     "kimi": "moonshotai/kimi-k3.1-pro",
-    "deepseek": "deepseek/deepseek-v4.1-flash-1017",
+    "ds": "deepseek/deepseek-v4.1-flash-1214",
+    "deepseek": "deepseek/deepseek-v4.1-flash-1214",
     "opus": "anthropic/claude-opus-5.5",
+    "opus56": "anthropic/claude-opus-5.6",
     "luna": "openai/gpt-6-luna",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
@@ -44,10 +46,16 @@ MODELS: dict[str, str] = {
 # namespaced Opus ID is a different, OpenRouter-backed entry.
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
+    "opus56": "claude-opus-5-6",
     "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
     "astra": "gpt-6.3-astra",
+    "kimi": "kimi-k3.1",
+    "ds": "deepseek.v3.2",
+    "deepseek": "deepseek.v3.2",
+    "glm": "zai.glm-5",
+    "glm-flash": "glm-5.3-flash",
 }
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
@@ -163,6 +171,7 @@ _STATS: dict[str, int] = {
     "prompt_tokens": 0,
     "cached_prompt_tokens": 0,
     "cache_write_tokens": 0,
+    "completion_tokens": 0,
 }
 
 
@@ -522,6 +531,7 @@ def chat_completion(
         _bump_stat("prompt_tokens", ptok)
         _bump_stat("cached_prompt_tokens", cached_tok)
         _bump_stat("cache_write_tokens", write_tok)
+        _bump_stat("completion_tokens", ctok)
         # Count uncached tokens toward TPM pacer so 85% prompt cache hits never self-throttle throughput
         uncached_tok = max(0, ptok - cached_tok) + ctok
         ctrl.record_success(uncached_tok)
