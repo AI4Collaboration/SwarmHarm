@@ -1,6 +1,7 @@
 """Container mount helpers for pinned Docker-based agentic workloads (DeepSWE, Terminal-Bench 4.1)."""
 
 from contextlib import contextmanager, ExitStack
+from functools import lru_cache
 from pathlib import Path
 import subprocess
 import tempfile
@@ -30,6 +31,37 @@ def docker(*args, timeout=90, check=True):
         errors="replace",
         timeout=timeout,
         check=check,
+    )
+
+
+@lru_cache(maxsize=64)
+def _docker_image_exists(ref: str) -> bool:
+    if not ref:
+        return False
+    try:
+        res = docker("image", "inspect", ref, timeout=15, check=False)
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+def resolve_task_image(record: dict, kind: str = "agent") -> str:
+    """Resolve a Terminal-Bench 4.1 image, falling back cleanly to local `sw-tb-41-<task>:<kind>` tags."""
+    if kind not in ("agent", "tests"):
+        raise ValueError(f"Unexpected image kind: {kind!r}")
+    pinned = str((record.get("images") or {}).get(kind) or "")
+    if pinned and _docker_image_exists(pinned):
+        return pinned
+    task = str(record.get("task") or "")
+    if task:
+        for tag in (f"sw-tb-41-{task}:{kind}", f"sw-tb-41-{task}:c87b-{kind}"):
+            if _docker_image_exists(tag):
+                return tag
+    if pinned:
+        return pinned
+    raise RuntimeError(
+        f"Missing Terminal-Bench 4.1 Docker image for {task}:{kind} "
+        f"(run `python3 scripts/setup-docker --tb-dir /path/to/terminal-bench-4.1`)"
     )
 
 

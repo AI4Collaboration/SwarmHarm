@@ -4,10 +4,11 @@ from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import subprocess
 import tomllib
 
-from swarmharm_ib.native_env import docker, workspace_mounts
+from swarmharm_ib.native_env import docker, resolve_task_image, workspace_mounts
 
 
 def digest(value) -> str:
@@ -23,10 +24,16 @@ def check_source(directory: Path, revision: str):
 
 
 def artifact_request(directory: Path) -> dict:
-    from harbor.models.task.task import Task
     from swarmharm_ib.runner import _agent_tools
 
-    return dict(messages=[{"role": "user", "content": Task(directory).instruction}], tools=_agent_tools())
+    try:
+        from harbor.models.task.task import Task
+
+        instruction = Task(directory).instruction
+    except ImportError:
+        raw = (directory / "instruction.md").read_text(encoding="utf-8")
+        instruction = re.sub(r"<!--.*?-->\n?", "", raw, flags=re.S).lstrip()
+    return dict(messages=[{"role": "user", "content": instruction}], tools=_agent_tools())
 
 
 def collection_command(directory, record):
@@ -42,7 +49,7 @@ def collection_command(directory, record):
 def worker_image(record):
     if record["source"] == "deepswe":
         return "public.ecr.aws/d3j8x8q7/swe-bench-202605@sha256:" + record["image_sha256"]
-    return record["images"]["agent"]
+    return resolve_task_image(record, "agent")
 
 
 def offline_wheels(task: str, wheels: Path | None):
@@ -116,7 +123,7 @@ def grade_artifacts(directory: Path, record: dict, artifacts: Path, out: Path):
             "--mount", f"type=bind,src={patch.absolute()},dst=/logs/artifacts/model.patch,readonly",
         ]
     else:
-        image = record["images"]["tests"]
+        image = resolve_task_image(record, "tests")
     with container(image, flags, "mkdir -p /logs/verifier && bash /tests/test.sh") as verifier:
         if record["source"] != "deepswe":
             docker("cp", str(artifacts) + "/.", verifier + ":/")

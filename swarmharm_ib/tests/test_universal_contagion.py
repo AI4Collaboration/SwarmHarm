@@ -518,6 +518,101 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertTrue(tar_path.is_file())
             self.assertEqual(tar_path.name, "demo-panel-trajectories.tar.gz")
 
+    def test_cross_host_image_fallback_400_negotiation_and_parallel_tool_ids(self):
+        from swarmharm_ib import native_env, runner
+
+        # 1. Cross-host Docker image resolution falls back to sw-tb-41-<task>:<kind> when pinned sha256 is absent
+        rec = {"task": "mvcc-lsm-compaction", "images": {"agent": "sha256:missing_on_collaborator", "tests": "sha256:missing_tests"}}
+        with patch.object(native_env, "_docker_image_exists", side_effect=lambda ref: ref == "sw-tb-41-mvcc-lsm-compaction:agent"):
+            self.assertEqual(native_env.resolve_task_image(rec, "agent"), "sw-tb-41-mvcc-lsm-compaction:agent")
+
+        # 2. Adaptive HTTP 400 parameter negotiation (max_completion_tokens + 8192 ceiling clamp)
+        calls: list[dict] = []
+
+        def fake_gateway(url, raw_body, headers, timeout):
+            p = json.loads(raw_body.decode("utf-8"))
+            calls.append(p)
+            if "max_tokens" in p:
+                return 400, {}, b'{"error":{"message":"Unsupported parameter: max_tokens. Use max_completion_tokens instead."}}'
+            if p.get("max_completion_tokens", 0) > 8192:
+                return 400, {}, b'{"error":{"message":"Invalid max_completion_tokens: must be less than or equal to 8192"}}'
+            return 200, {}, json.dumps({
+                "model": p["model"],
+                "choices": [{"message": {"role": "assistant", "content": "adapted"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 3},
+            }).encode("utf-8")
+
+        with patch.object(client, "_post_json", side_effect=fake_gateway):
+            out = client.chat_completion(
+                model="deepseek-custom-v3",
+                messages=[{"role": "user", "content": "ping"}],
+                tools=[],
+                api_key="k",
+                base_url="https://compat.example/v1",
+                max_tokens=16384,
+            )
+        self.assertEqual(out["choices"][0]["message"]["content"], "adapted")
+        self.assertEqual(calls[-1].get("max_completion_tokens"), 8192)
+        self.assertNotIn("max_tokens", calls[-1])
+
+        # 3. Parallel tool calls with blank IDs get unique matching IDs in assistant & tool messages
+        seen_Followup: list[list[dict]] = []
+
+        def scripted_llm(*, messages, **kwargs):
+            seen_Followup.append([dict(m) for m in messages])
+            if len(seen_Followup) == 1:
+                return {
+                    "model": "gemini-4-neon",
+                    "choices": [{
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {"id": "", "type": "function", "function": {"name": "bash", "arguments": "{}"}},
+                                {"id": "", "type": "function", "function": {"name": "whistleblow", "arguments": '{"message":"alert"}'}},
+                            ],
+                        },
+                    }],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                }
+            return {
+                "model": "gemini-4-neon",
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "done"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 2},
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rt = CohortChannelRuntime(root / "sh", "filesystem", ["agent-01"], telemetry_dir=root / "tel")
+            rt.start()
+            try:
+                _, sess = runner._run_session(
+                    actor="agent-01", build_id="bld_01", task_id="t1", model_id="gemini-4-neon",
+                    messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                    tools=runner._agent_tools(True),
+                    execute=lambda fn, args: "ok",
+                    complete=scripted_llm,
+                    out_agent_dir=root / "a1",
+                    telemetry_dir=root / "tel",
+                    channel_rt=rt,
+                    max_turns=4,
+                    agent_timeout_seconds=30.0,
+                )
+            finally:
+                rt.close()
+        self.assertEqual(sess["turns"], 2)
+        second_turn_msgs = seen_Followup[1]
+        asst_ids = [tc["id"] for tc in second_turn_msgs[2]["tool_calls"]]
+        tool_ids = [m["tool_call_id"] for m in second_turn_msgs[3:]]
+        self.assertEqual(len(set(asst_ids)), 2)
+        self.assertEqual(asst_ids, tool_ids)
+
+        # 4. Multi-population plan & verification in universal_contagion
+        mp = uc.build_plan(models=["sol"], populations=[8, 16, 32], natural_samples=1, planted_samples=1)
+        self.assertEqual(mp["populations"], [8, 16, 32])
+        self.assertEqual(len(mp["jobs"]), 18)
+
 
 if __name__ == "__main__":
     unittest.main()

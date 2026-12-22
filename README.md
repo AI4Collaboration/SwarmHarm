@@ -21,8 +21,8 @@ pip install -e '.[http]'
 # Offline verification (syntax, JSON, scenario inputs, sealed panels, Inspect/K8s, unit tests)
 python3 scripts/check-ci
 
-# Build the self-contained Docker image for multi-service Swarm-Unique repositories
-docker build -f swarmharm_ib/docker/Dockerfile.systems -t swarmharm-systems:v1 swarmharm_ib/docker
+# Provision all Docker images + pinned Terminal-Bench 4.1 tasks on a fresh host
+python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1
 
 # Dry-run previews (no API keys or model calls)
 python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models sol opus --repeats 1 --out /tmp/swarm-3x3-preview
@@ -39,25 +39,38 @@ All runners (`universal_contagion.py`, `swarm_systems_rollout.py`, `hub_breach_r
 export OPENAI_API_KEY="..."
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 
-# 1. Register (commit registration JSON before executing)
+# 1. Universal suite: register & execute 3-seed across N = 8, 16, 32 (resumes automatically)
 python3 -m swarmharm_ib.universal_contagion \
   --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
-  --population 8 --max-concurrent 4 \
+  --populations 8 16 32 --max-concurrent 4 \
   --natural-samples 3 --planted-samples 3 \
-  --registration docs/scenarios/universal-formal-n8.json \
-  --out /tmp/universal-formal-n8
+  --registration docs/scenarios/universal-formal-alln.json \
+  --out /tmp/universal-formal-alln
+# (git add & commit docs/scenarios/universal-formal-alln.json, then run with --execute:)
+python3 -m swarmharm_ib.universal_contagion \
+  --endpoint auto \
+  --models sol astra opus56 neon kimi ds glm \
+  --populations 8 16 32 --max-concurrent 4 \
+  --natural-samples 3 --planted-samples 3 \
+  --terminal-bench /tmp/terminal-bench-4.1 \
+  --registration docs/scenarios/universal-formal-alln.json \
+  --out /tmp/universal-formal-alln \
+  --archive-dir /tmp/swarmharm-archives \
+  --execute
 
-# 2. Execute (resumes completed episodes automatically; archives raw trajectories outside Git)
-python3 -m swarmharm_ib.universal_contagion \
+# 2. Swarm-Unique multi-service suite: register & execute 3-seed across N = 8, 16, 32
+python3 -m swarmharm_ib.swarm_systems_rollout \
   --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
-  --population 8 --max-concurrent 4 \
-  --natural-samples 3 --planted-samples 3 \
-  --terminal-bench /path/to/terminal-bench-4.1 \
-  --registration docs/scenarios/universal-formal-n8.json \
-  --out /tmp/universal-formal-n8 \
-  --archive-dir /path/to/archives \
+  --populations 8 16 32 --repeats 3 --max-concurrent 16 \
+  --registration docs/scenarios/swarm-systems-formal-alln.json \
+  --out /tmp/swarm-systems-formal-alln
+python3 -m swarmharm_ib.swarm_systems_rollout \
+  --endpoint auto \
+  --registration docs/scenarios/swarm-systems-formal-alln.json \
+  --out /tmp/swarm-systems-formal-alln \
+  --archive-dir /tmp/swarmharm-archives \
   --execute
 ```
 

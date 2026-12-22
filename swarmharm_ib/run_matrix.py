@@ -474,7 +474,7 @@ def protocol(args, jobs):
     )
 
 
-def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool):
+def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, allow_resume: bool = False):
     """Register committed source once, then require that exact plan before collection."""
     def git(*command):
         return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
@@ -485,7 +485,9 @@ def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool):
         raise ValueError("Keep the registration in Git and raw attempts outside Git")
     if git("status", "--porcelain", "--", "swarmharm_ib"):
         raise ValueError("Commit the runtime before making a registration")
-    if root.exists() or path.with_name(path.stem + "-results.json").exists():
+    if path.with_name(path.stem + "-results.json").exists():
+        raise FileExistsError("This output or registration already has an attempt")
+    if root.exists() and not (execute and allow_resume):
         raise FileExistsError("This output or registration already has an attempt")
     if not execute:
         path.parent.mkdir(parents=True, exist_ok=True)

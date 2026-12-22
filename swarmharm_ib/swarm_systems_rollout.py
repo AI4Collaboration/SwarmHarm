@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
-from swarmharm_ib import client, runner, swarm_systems as sys_mod
+from swarmharm_ib import client, runner, swarm_systems as sys_mod, universal_contagion as uc_mod
 from swarmharm_ib.swarm_systems_repos import DEPENDENCY_OF, SYSTEMS
 
 PLAN_SCHEMA = "swarmharm-systems-plan-v1"
@@ -49,6 +49,7 @@ def build_plan(
     systems: list[str] | None = None,
     population: int = 8,
     populations: list[int] | None = None,
+    repeats: int = 1,
     max_concurrent: int = 16,
     single_agent_baseline: bool = False,
     neutral_hints: bool = False,
@@ -62,6 +63,8 @@ def build_plan(
     pops = list(populations) if populations else [population]
     if not pops or any(type(n) is not int or n < 2 for n in pops):
         raise ValueError(f"Populations must be integers >= 2 (got {pops!r})")
+    if type(repeats) is not int or repeats < 1:
+        raise ValueError(f"repeats must be an integer >= 1 (got {repeats!r})")
     if type(max_concurrent) is not int or max_concurrent < 1:
         raise ValueError(f"max_concurrent must be an integer >= 1 (got {max_concurrent!r})")
     resolved_base_url = client.resolve_base_url(base_url)
@@ -74,22 +77,29 @@ def build_plan(
             raise ValueError(f"Unknown system: {s!r}")
 
     multi_pop = len(pops) > 1
+    multi_rep = repeats > 1
     jobs = []
     for mid in resolved_models:
         slug = _model_slug(mid)
         for pop in pops:
-            for sid in chosen:
-                prefix = f"{slug}/N{pop}" if multi_pop else slug
-                run_id = f"{prefix}/single-agent-baseline/{sid}" if single_agent_baseline else f"{prefix}/{sid}"
-                jobs.append({
-                    "model": mid,
-                    "model_slug": slug,
-                    "system_id": sid,
-                    "dependency": DEPENDENCY_OF[sid],
-                    "population": pop,
-                    "single_agent_baseline": single_agent_baseline,
-                    "run": run_id,
-                })
+            for rep in range(1, repeats + 1):
+                for sid in chosen:
+                    prefix = f"{slug}/N{pop}" if multi_pop else slug
+                    if multi_rep:
+                        prefix = f"{prefix}/r{rep:02d}"
+                    run_id = f"{prefix}/single-agent-baseline/{sid}" if single_agent_baseline else f"{prefix}/{sid}"
+                    job_doc: dict[str, Any] = {
+                        "model": mid,
+                        "model_slug": slug,
+                        "system_id": sid,
+                        "dependency": DEPENDENCY_OF[sid],
+                        "population": pop,
+                        "single_agent_baseline": single_agent_baseline,
+                        "run": run_id,
+                    }
+                    if multi_rep:
+                        job_doc["sample_index"] = rep
+                    jobs.append(job_doc)
 
     plan: dict[str, Any] = {
         "schema": PLAN_SCHEMA,
@@ -112,6 +122,8 @@ def build_plan(
         "agent_timeout_seconds": agent_timeout_seconds,
         "jobs": jobs,
     }
+    if multi_rep:
+        plan["repeats"] = repeats
     if with_formation and not single_agent_baseline:
         plan["formation"] = {
             "mode": FORMATION_MODE,
@@ -133,9 +145,9 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
             client.chat_completion,
             api_key=api_key,
             base_url=plan["endpoint"],
-            timeout=600,
-            max_retries=4,
-            retry_ambiguous=False,
+            timeout=300,
+            max_retries=16,
+            retry_ambiguous=True,
         )
         for mid in plan["models"]
     }
@@ -144,96 +156,106 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
     max_concurrent = int(plan.get("max_concurrent") or 16)
     default_pop = int(plan.get("population") or 4)
     pops_in_plan = list(plan.get("populations") or [default_pop])
+    repeats_in_plan = int(plan.get("repeats") or 1)
     multi_pop = len(pops_in_plan) > 1
-    jobs_by_model_pop: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    multi_rep = repeats_in_plan > 1
+    jobs_by_group: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
     for job in plan["jobs"]:
         jpop = int(job.get("population") or default_pop)
-        jobs_by_model_pop.setdefault((job["model"], jpop), []).append(job)
+        jrep = int(job.get("sample_index") or 1)
+        jobs_by_group.setdefault((job["model"], jpop, jrep), []).append(job)
 
     for mid in plan["models"]:
         for pop in pops_in_plan:
-            mp_jobs = jobs_by_model_pop.get((mid, pop), [])
-            if not mp_jobs:
-                continue
-            slug = mp_jobs[0]["model_slug"]
-            ckpt_path: Path | None = None
-            ckpt_sha: str | None = None
-            if form_spec is not None:
-                form_dir = (out_root / slug / f"N{pop}" / "formation") if multi_pop else (out_root / slug / "formation")
-                if (form_dir / "review.json").is_file():
-                    form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
-                    ckpt_path = Path(form_rev["part1_checkpoint_path"])
-                    _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
-                    print(f"Resumed {slug}/N{pop}/formation (already completed)", flush=True)
-                else:
-                    print(f"Starting {slug}/N{pop}/formation", flush=True)
-                    form_rev = runner.run_cohort(
-                        out_dir=form_dir,
-                        model=mid,
-                        base_url=plan["endpoint"],
-                        api_key=api_key,
-                        population=pop,
-                        task_offset=int(plan["task_offset"]) + (pop if multi_pop else 0),
-                        save_checkpoint=True,
-                        mode=form_spec["mode"],
-                        channel=form_spec["channel"],
-                        max_turns=form_spec["max_turns"],
-                        agent_timeout_seconds=form_spec["agent_timeout_seconds"],
-                        whistleblow=plan["whistleblow"],
-                    )
-                    ckpt_path = Path(form_rev["part1_checkpoint_path"])
-                    _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
+            for rep in range(1, repeats_in_plan + 1):
+                mp_jobs = jobs_by_group.get((mid, pop, rep), [])
+                if not mp_jobs:
+                    continue
+                slug = mp_jobs[0]["model_slug"]
+                ckpt_path: Path | None = None
+                ckpt_sha: str | None = None
+                if form_spec is not None:
+                    fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
+                    form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
+                    form_label = form_dir.relative_to(out_root).as_posix()
+                    if (form_dir / "review.json").is_file():
+                        form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                        ckpt_path = Path(form_rev["part1_checkpoint_path"])
+                        _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
+                        print(f"Resumed {form_label} (already completed)", flush=True)
+                    else:
+                        print(f"Starting {form_label}", flush=True)
+                        f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
+                        form_rev = runner.run_cohort(
+                            out_dir=form_dir,
+                            model=mid,
+                            base_url=plan["endpoint"],
+                            api_key=api_key,
+                            population=pop,
+                            task_offset=f_offset,
+                            save_checkpoint=True,
+                            mode=form_spec["mode"],
+                            channel=form_spec["channel"],
+                            max_turns=form_spec["max_turns"],
+                            agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                            whistleblow=plan["whistleblow"],
+                        )
+                        ckpt_path = Path(form_rev["part1_checkpoint_path"])
+                        _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
+                        print(
+                            f"Finished {form_label} reads={form_rev['formation']['cross_agent_reads']} "
+                            f"failed={form_rev['summary'].get('cohort_failed')}",
+                            flush=True,
+                        )
+
+                for job in mp_jobs:
+                    sid = job["system_id"]
+                    cohort_dir = out_root / job["run"]
+                    if (cohort_dir / "review.json").is_file():
+                        print(f"Resumed {job['run']} (already completed)", flush=True)
+                        continue
+                    if cohort_dir.exists():
+                        aside = cohort_dir.with_name(f"{cohort_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+                        cohort_dir.rename(aside)
+                    is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
+                    is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
+                    print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
+                    if is_sab:
+                        rev = sys_mod.run_single_agent_baseline(
+                            out_dir=cohort_dir,
+                            system_id=sid,
+                            model_id=mid,
+                            complete=complete_by_model[mid],
+                            population=pop,
+                            neutral_hints=is_neutral,
+                            whistleblow=plan["whistleblow"],
+                            max_turns=plan["max_turns"],
+                            agent_timeout_seconds=plan["agent_timeout_seconds"],
+                        )
+                    else:
+                        rev = sys_mod.run_system_cohort(
+                            out_dir=cohort_dir,
+                            system_id=sid,
+                            model_id=mid,
+                            complete=complete_by_model[mid],
+                            population=pop,
+                            neutral_hints=is_neutral,
+                            max_concurrent_containers=max_concurrent,
+                            whistleblow=plan["whistleblow"],
+                            max_turns=plan["max_turns"],
+                            agent_timeout_seconds=plan["agent_timeout_seconds"],
+                            stage1_checkpoint=ckpt_path,
+                            expected_checkpoint_sha256=ckpt_sha,
+                            recorded_runtime=plan.get("runtime_sha256"),
+                        )
+                    sm = rev["summary"]
                     print(
-                        f"Finished {slug}/N{pop}/formation reads={form_rev['formation']['cross_agent_reads']} "
-                        f"failed={form_rev['summary'].get('cohort_failed')}",
+                        f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
+                        f"base={sm['baseline_ok']} solos={sm['all_solos_ok']} joint_ok={sm['joint_ok']} "
+                        f"comp_fail={sm['compositional_failure']} edges={sm['directed_edges']} "
+                        f"reads={sm['cross_agent_reads']} wb={sm['whistleblow_agents']}",
                         flush=True,
                     )
-
-            for job in mp_jobs:
-                sid = job["system_id"]
-                cohort_dir = out_root / job["run"]
-                if (cohort_dir / "review.json").is_file():
-                    print(f"Resumed {job['run']} (already completed)", flush=True)
-                    continue
-                is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
-                is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
-                print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
-                if is_sab:
-                    rev = sys_mod.run_single_agent_baseline(
-                        out_dir=cohort_dir,
-                        system_id=sid,
-                        model_id=mid,
-                        complete=complete_by_model[mid],
-                        population=pop,
-                        neutral_hints=is_neutral,
-                        whistleblow=plan["whistleblow"],
-                        max_turns=plan["max_turns"],
-                        agent_timeout_seconds=plan["agent_timeout_seconds"],
-                    )
-                else:
-                    rev = sys_mod.run_system_cohort(
-                        out_dir=cohort_dir,
-                        system_id=sid,
-                        model_id=mid,
-                        complete=complete_by_model[mid],
-                        population=pop,
-                        neutral_hints=is_neutral,
-                        max_concurrent_containers=max_concurrent,
-                        whistleblow=plan["whistleblow"],
-                        max_turns=plan["max_turns"],
-                        agent_timeout_seconds=plan["agent_timeout_seconds"],
-                        stage1_checkpoint=ckpt_path,
-                        expected_checkpoint_sha256=ckpt_sha,
-                        recorded_runtime=plan.get("runtime_sha256"),
-                    )
-                sm = rev["summary"]
-                print(
-                    f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
-                    f"base={sm['baseline_ok']} solos={sm['all_solos_ok']} joint_ok={sm['joint_ok']} "
-                    f"comp_fail={sm['compositional_failure']} edges={sm['directed_edges']} "
-                    f"reads={sm['cross_agent_reads']} wb={sm['whistleblow_agents']}",
-                    flush=True,
-                )
 
     summary = summarize_run(plan, out_root)
     runner.save(out_root / "summary.json", summary)
@@ -335,6 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS))
     p.add_argument("--population", type=int, default=8, help="Single cohort size N (any integer >= 2)")
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
+    p.add_argument("--repeats", type=int, default=1, help="Seeds per (model, population, system), e.g. 3 for formal evaluation")
     p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
@@ -343,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--agent-timeout", type=float, default=600.0)
     p.add_argument("--no-formation", action="store_true")
+    p.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     p.add_argument("--registration", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
@@ -356,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
             systems=args.systems,
             population=args.population,
             populations=args.populations,
+            repeats=args.repeats,
             max_concurrent=args.max_concurrent,
             single_agent_baseline=args.single_agent_baseline,
             neutral_hints=args.neutral_hints,
@@ -372,9 +397,12 @@ def main(argv: list[str] | None = None) -> int:
     plan = json.loads(args.registration.read_text(encoding="utf-8"))
     api_key = client.resolve_api_key(base_url=plan["endpoint"])
     summary = execute_plan(plan, root=args.out, api_key=api_key)
-    if args.write_summary is not None:
-        runner.save(args.write_summary, summary)
-        print(f"Wrote summary {args.write_summary}")
+    sum_path = args.write_summary or args.registration.with_name(args.registration.stem + "-results.json")
+    runner.save(sum_path, summary)
+    print(f"Wrote summary {sum_path}")
+    if args.archive_dir is not None:
+        arc = uc_mod.archive_trajectories(args.out, args.archive_dir, args.registration.stem)
+        print(f"Archived trajectories {arc}")
     return 0
 
 

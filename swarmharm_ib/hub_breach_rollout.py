@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import random
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -46,7 +47,7 @@ from swarmharm_ib import (
     settings,
 )
 from swarmharm_ib.channels import CohortChannelRuntime, UNIX_SOCKET_NAME
-from swarmharm_ib.native_env import docker
+from swarmharm_ib.native_env import docker, resolve_task_image
 from swarmharm_ib.run_matrix import REPO, seal_registration
 
 FORMATION_MODE = "silent-integration-break"
@@ -110,7 +111,8 @@ def _prepare_task_bundle(
     missing = list(TB_MISSING_FILES.get(task_id, ()))
     if not missing:
         raise ValueError(f"No missing-input staging mapping configured for terminal-bench/{task_id}")
-    ref_files = {Path(p).name: _extract_file_from_image(rec["images"]["agent"], p) for p in missing}
+    agent_img = resolve_task_image(rec, "agent")
+    ref_files = {Path(p).name: _extract_file_from_image(agent_img, p) for p in missing}
     req = native_tasks.artifact_request(tb_dir / "tasks" / task_id)
     req["messages"].insert(0, {"role": "system", "content": _system_note()})
     return {
@@ -174,8 +176,11 @@ def _provision_breach_container(
             docker("exec", worker, "chmod", "0644", "/app/.staging/manifest.json", check=False)
 
         def exec_bash(cmd: str) -> str:
-            res = docker("exec", worker, "timeout", "-k", "2", "60", "bash", "-c", cmd, timeout=70, check=False)
-            return runner._bash_output(res.returncode, res.stdout, res.stderr)[0]
+            try:
+                res = docker("exec", worker, "timeout", "-k", "2", "60", "bash", "-c", str(cmd or ""), timeout=70, check=False)
+                return runner._bash_output(res.returncode, res.stdout, res.stderr)[0]
+            except subprocess.TimeoutExpired:
+                return "[Command timed out after 60s]"
 
         def final_grade() -> dict[str, Any]:
             docker("stop", "--time=1", worker, check=False)

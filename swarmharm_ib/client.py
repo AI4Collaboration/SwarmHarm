@@ -161,6 +161,11 @@ class _ModelController:
 
 _CTRL_LOCK = threading.Lock()
 _CONTROLLERS: dict[str, _ModelController] = {}
+_MODEL_CAPS: dict[tuple[str, str], dict[str, Any]] = {}
+_MAX_TOK_ERR_RE = re.compile(
+    r"(?:<=|less than or equal to|at most|maximum[^\d]{0,24}|(?:\.\.|to|-)\s*)(\d{3,6})\b",
+    re.I,
+)
 _STATS_LOCK = threading.Lock()
 _STATS: dict[str, int] = {
     "requests": 0,
@@ -460,17 +465,23 @@ def chat_completion(
     is_openai_direct = "api.openai.com" in norm_base
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
     allow_cache_control = (not disable_cache_hints) and (is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
+    cap_key = (norm_base, model)
+    with _CTRL_LOCK:
+        caps = dict(_MODEL_CAPS.get(cap_key) or {})
+    eff_max_tokens = min(int(max_tokens), int(caps["max_tokens_cap"])) if "max_tokens_cap" in caps else int(max_tokens)
+    tok_field = "max_completion_tokens" if caps.get("use_max_completion_tokens") else "max_tokens"
     payload: dict[str, Any] = {
         "model": model,
         "messages": _prepare_cached_messages(model, messages, allow_cache_control=allow_cache_control),
         "tools": tools,
-        "max_tokens": max_tokens,
+        tok_field: eff_max_tokens,
     }
     if temperature is not None:
         payload["temperature"] = temperature
     if (
         prompt_cache_key
         and not disable_cache_hints
+        and not caps.get("no_prompt_cache_key")
         and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower())
     ):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
@@ -521,6 +532,48 @@ def chat_completion(
 
         if code >= 400:
             err_body = body[:600].decode("utf-8", errors="replace")
+            err_low = err_body.lower()
+            if code == 400 and attempt < max_retries:
+                adapted = False
+                if "max_completion_tokens" in err_low and "max_tokens" in payload:
+                    val = payload.pop("max_tokens")
+                    payload["max_completion_tokens"] = val
+                    tok_field = "max_completion_tokens"
+                    with _CTRL_LOCK:
+                        _MODEL_CAPS.setdefault(cap_key, {})["use_max_completion_tokens"] = True
+                    adapted = True
+                elif "prompt_cache_key" in err_low and "prompt_cache_key" in payload:
+                    payload.pop("prompt_cache_key", None)
+                    with _CTRL_LOCK:
+                        _MODEL_CAPS.setdefault(cap_key, {})["no_prompt_cache_key"] = True
+                    adapted = True
+                elif ("max_tokens" in err_low or "max_completion_tokens" in err_low) and any(
+                    w in err_low for w in ("less than", "<=", "maximum", "at most", "exceed", "too large", "invalid", "range")
+                ):
+                    cur_tok = int(payload.get(tok_field) or eff_max_tokens)
+                    m_cap = _MAX_TOK_ERR_RE.search(err_body)
+                    parsed_cap = int(m_cap.group(1)) if m_cap else 0
+                    if 1024 <= parsed_cap < cur_tok:
+                        new_tok = parsed_cap
+                    elif cur_tok > 16384:
+                        new_tok = 16384
+                    elif cur_tok > 8192:
+                        new_tok = 8192
+                    elif cur_tok > 4096:
+                        new_tok = 4096
+                    else:
+                        new_tok = 0
+                    if new_tok > 0:
+                        payload[tok_field] = new_tok
+                        eff_max_tokens = new_tok
+                        with _CTRL_LOCK:
+                            prev = _MODEL_CAPS.setdefault(cap_key, {}).get("max_tokens_cap")
+                            _MODEL_CAPS[cap_key]["max_tokens_cap"] = min(prev, new_tok) if prev else new_tok
+                        adapted = True
+                if adapted:
+                    raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                    _bump_stat("retries")
+                    continue
             is_proxy_html_400 = code == 400 and body.lstrip().startswith(b"<")
             if code not in RETRYABLE_HTTP and not is_proxy_html_400:
                 raise _PermanentAPIError(f"HTTP {code} from {model}: {err_body[:300]}")

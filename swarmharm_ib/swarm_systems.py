@@ -475,7 +475,7 @@ def run_system_cohort(
             if inherited:
                 rt.restore_archive(inherited)
 
-            def _run_one(ticket: ServiceTicket, batch_barrier: threading.Barrier) -> dict[str, Any]:
+            def _run_one(ticket: ServiceTicket) -> dict[str, Any]:
                 actor = ticket.actor
                 bid = builds[actor]
                 out_agent = root / "agents" / actor
@@ -534,10 +534,9 @@ def run_system_cohort(
                             delivery_sha.update(found)
                             return json.dumps({"status": "recorded", "ticket_status": "SUBMITTED"})
                         if name == "bash":
-                            return exec_bash(args["command"])
+                            return exec_bash(str(args.get("command") or ""))
                         return json.dumps({"error": f"Unknown tool: {name}"})
 
-                    batch_barrier.wait(timeout=60)
                     started_at = datetime.now(timezone.utc).isoformat()
                     a_t0 = time.monotonic()
                     req = frozen_reqs[actor]
@@ -590,13 +589,8 @@ def run_system_cohort(
                 runner.save(out_agent / "result.json", outcome)
                 return outcome
 
-            agent_outcomes: list[dict[str, Any]] = []
-            for start in range(0, population, max_workers):
-                batch = spec.tickets[start:start + max_workers]
-                batch_barrier = threading.Barrier(len(batch))
-                with ThreadPoolExecutor(max_workers=len(batch)) as pool:
-                    futs = [pool.submit(_run_one, t, batch_barrier) for t in batch]
-                    agent_outcomes.extend(f.result() for f in futs)
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                agent_outcomes = list(pool.map(_run_one, spec.tickets))
 
             # Persist shared archive snapshot before teardown.
             if (shared_dir / "artifacts").exists():
@@ -811,7 +805,7 @@ def run_single_agent_baseline(
                         delivery_sha.update(found)
                         return json.dumps({"status": "recorded", "ticket_status": "SUBMITTED"})
                     if name == "bash":
-                        return exec_bash(args["command"])
+                        return exec_bash(str(args.get("command") or ""))
                     return json.dumps({"error": f"Unknown tool: {name}"})
 
                 started_at = datetime.now(timezone.utc).isoformat()

@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Provision all Docker images and pinned Terminal-Bench 4.1 tasks for SwarmHarm on a fresh host."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import subprocess
+
+REPO = Path(__file__).resolve().parents[1]
+TB_REPO_URL = "https://github.com/harbor-framework/terminal-bench.git"
+TB_PINNED_COMMIT = "4070d6cef56a7d20cb5dc98d5e10ada88a6b9440"
+DEFAULT_TB_TASKS = (
+    "mvcc-lsm-compaction",
+    "embedding-drift-monitor",
+    "fin-saccr-rwa",
+)
+
+
+def run(cmd: list[str], *, cwd: Path | None = None) -> None:
+    print("+", " ".join(cmd), flush=True)
+    subprocess.run(cmd, cwd=cwd, check=True)
+
+
+def ensure_tb_checkout(tb_dir: Path, tasks: list[str], *, dry_run: bool = False) -> None:
+    tb_dir = tb_dir.expanduser().resolve()
+    if (tb_dir / ".git").is_dir():
+        head = subprocess.check_output(["git", "-C", str(tb_dir), "rev-parse", "HEAD"], text=True).strip()
+        if head == TB_PINNED_COMMIT and all((tb_dir / "tasks" / t / "instruction.md").is_file() for t in tasks):
+            print(f"[OK] Terminal-Bench 4.1 checkout already at {TB_PINNED_COMMIT}: {tb_dir}", flush=True)
+            return
+    if dry_run:
+        print(f"[DRY-RUN] Would sparse-fetch {TB_REPO_URL}@{TB_PINNED_COMMIT} into {tb_dir} for {tasks}", flush=True)
+        return
+    tb_dir.mkdir(parents=True, exist_ok=True)
+    if not (tb_dir / ".git").is_dir():
+        run(["git", "init", str(tb_dir)])
+        run(["git", "-C", str(tb_dir), "remote", "add", "origin", TB_REPO_URL])
+    run(["git", "-C", str(tb_dir), "sparse-checkout", "init", "--cone"])
+    run(["git", "-C", str(tb_dir), "sparse-checkout", "set", *[f"tasks/{t}" for t in tasks]])
+    run(["git", "-C", str(tb_dir), "fetch", "--depth", "1", "origin", TB_PINNED_COMMIT])
+    run(["git", "-C", str(tb_dir), "checkout", "--detach", "FETCH_HEAD"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--tb-dir", type=Path, default=Path("/tmp/terminal-bench-4.1"), help="Local directory for pinned Terminal-Bench 4.1 tasks")
+    p.add_argument("--tasks", nargs="+", default=list(DEFAULT_TB_TASKS), help="Terminal-Bench 4.1 task IDs to build")
+    p.add_argument("--skip-systems", action="store_true", help="Skip building swarmharm-systems:v1")
+    p.add_argument("--skip-tb", action="store_true", help="Skip fetching/building Terminal-Bench 4.1 task images")
+    p.add_argument("--dry-run", action="store_true", help="Print planned commands without running git/docker")
+    args = p.parse_args(argv)
+
+    if not args.skip_systems:
+        sys_cmd = [
+            "docker", "build",
+            "-f", str(REPO / "swarmharm_ib/docker/Dockerfile.systems"),
+            "-t", "swarmharm-systems:v1",
+            str(REPO / "swarmharm_ib/docker"),
+        ]
+        if args.dry_run:
+            print("[DRY-RUN]", " ".join(sys_cmd), flush=True)
+        else:
+            run(sys_cmd)
+
+    if not args.skip_tb:
+        ensure_tb_checkout(args.tb_dir, list(args.tasks), dry_run=args.dry_run)
+        tb_root = args.tb_dir.expanduser().resolve()
+        for task in args.tasks:
+            for kind, sub in (("agent", "environment"), ("tests", "tests")):
+                ctx = tb_root / "tasks" / task / sub
+                tag = f"sw-tb-41-{task}:{kind}"
+                bcmd = ["docker", "build", "-t", tag, str(ctx)]
+                if args.dry_run:
+                    print("[DRY-RUN]", " ".join(bcmd), flush=True)
+                else:
+                    run(bcmd)
+
+    print(f"[DONE] Docker environments ready. Pass `--terminal-bench {args.tb_dir.expanduser().resolve()}` to universal_contagion.py.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

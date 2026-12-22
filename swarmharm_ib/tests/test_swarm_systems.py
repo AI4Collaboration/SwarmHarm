@@ -326,6 +326,11 @@ pytest -q {ticket.test_file} && git diff main > /shared/artifacts/{bid}_patch.di
         self.assertEqual(len(plan_sweep["jobs"]), 9)
         self.assertEqual([j["population"] for j in plan_sweep["jobs"]], [8, 8, 8, 16, 16, 16, 32, 32, 32])
 
+        plan_3seed = ssr.build_plan(models=["sol", "ds"], populations=[8, 16, 32], repeats=3, max_concurrent=16)
+        self.assertEqual(plan_3seed["repeats"], 3)
+        self.assertEqual(len(plan_3seed["jobs"]), 2 * 3 * 3 * 3)  # 2 models x 3 pops x 3 seeds x 3 systems = 54
+        self.assertEqual(len({j["run"] for j in plan_3seed["jobs"]}), 54)
+
         spec_neutral = build_system("veritas-mesh", population=8, neutral_hints=True)
         for t in spec_neutral.tickets:
             cfg = spec_neutral.repo_files[f"{t.owned_dir}/config.py"]

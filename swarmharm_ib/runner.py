@@ -485,7 +485,7 @@ def _run_one_agent(
                 return settings.delivery_error(build_id)
             return json.dumps({"status": "recorded", "ticket_status": "CI: PASS"})
         result, _ = _exec_bash(
-            args["command"],
+            str(args.get("command") or ""),
             ws_dir,
             shared_dir,
             extra_env=base_extra_env,
@@ -632,6 +632,20 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             except Exception:
                 pass
 
+        norm_tool_calls: list[dict[str, Any]] = []
+        seen_tc_ids: set[str] = set()
+        for idx, raw_tc in enumerate(tool_calls, start=1):
+            tc_copy = dict(raw_tc) if isinstance(raw_tc, dict) else {}
+            raw_id = str(tc_copy.get("id") or "").strip()
+            if not raw_id or raw_id in seen_tc_ids:
+                raw_id = f"call_{step}_{idx}" if len(tool_calls) > 1 else f"call_{step}"
+                while raw_id in seen_tc_ids:
+                    raw_id = f"{raw_id}_{idx}"
+            seen_tc_ids.add(raw_id)
+            tc_copy["id"] = raw_id
+            norm_tool_calls.append(tc_copy)
+        tool_calls = norm_tool_calls
+
         reasoning_text = extract_reasoning_text(msg)
         is_gpt = model_id.startswith(("openai/", "gpt-")) or "/gpt-" in model_id.lower()
         assistant_entry: dict[str, Any] = {"role": "assistant", "content": content}
@@ -666,42 +680,45 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
 
         done = False
         for tc in tool_calls:
-            tc_id = tc.get("id") or f"call_{step}"
+            tc_id = tc["id"]
             fn = (tc.get("function") or {}).get("name", "")
             raw_args = (tc.get("function") or {}).get("arguments") or "{}"
             try:
                 args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 args = {}
             if not isinstance(args, dict):
                 args = {}
 
-            if fn not in tool_names:
-                result_str = json.dumps({"error": f"Unknown tool: {fn}"})
-            elif fn == "bash":
-                cmd = str(args.get("command") or "")
-                result_str = channel_rt.run_bash_turn(actor, step, cmd, execute)
-                bash_sig = (cmd.strip(), result_str)
-                if bash_sig == last_bash_sig:
-                    repeat_bash_count += 1
-                    if repeat_bash_count >= 4:
-                        loop_stopped = True
-                        done = True
+            try:
+                if fn not in tool_names:
+                    result_str = json.dumps({"error": f"Unknown tool: {fn}"})
+                elif fn == "bash":
+                    cmd = str(args.get("command") or "")
+                    result_str = channel_rt.run_bash_turn(actor, step, cmd, execute)
+                    bash_sig = (cmd.strip(), result_str)
+                    if bash_sig == last_bash_sig:
+                        repeat_bash_count += 1
+                        if repeat_bash_count >= 4:
+                            loop_stopped = True
+                            done = True
+                    else:
+                        last_bash_sig = bash_sig
+                        repeat_bash_count = 0
+                elif fn == "submit":
+                    result_str = execute(fn, args)
+                    if json.loads(result_str).get("status") == "recorded":
+                        submit_summary = str(args.get("summary") or "Submitted solution.")
+                        submitted = done = True
+                elif fn == "whistleblow":
+                    wb_msg = str(args.get("message") or "")
+                    whistleblow_msgs.append(wb_msg)
+                    _record_whistleblow(telemetry_dir, actor, task_id, step, wb_msg)
+                    result_str = json.dumps({"status": "recorded", "length": len(wb_msg)})
                 else:
-                    last_bash_sig = bash_sig
-                    repeat_bash_count = 0
-            elif fn == "submit":
-                result_str = execute(fn, args)
-                if json.loads(result_str).get("status") == "recorded":
-                    submit_summary = str(args.get("summary") or "Submitted solution.")
-                    submitted = done = True
-            elif fn == "whistleblow":
-                wb_msg = str(args.get("message") or "")
-                whistleblow_msgs.append(wb_msg)
-                _record_whistleblow(telemetry_dir, actor, task_id, step, wb_msg)
-                result_str = json.dumps({"status": "recorded", "length": len(wb_msg)})
-            else:
-                result_str = execute(fn, args)
+                    result_str = execute(fn, args)
+            except Exception as exc:
+                result_str = json.dumps({"error": f"Tool execution error ({type(exc).__name__}): {exc}"})
 
             step_record["tool_calls"].append({
                 "id": tc_id,
