@@ -70,11 +70,10 @@ from swarmharm_ib.run_matrix import REPO, seal_registration
 
 PLAN_SCHEMA = "swarmharm-universal-contagion"
 RESULTS_SCHEMA = "swarmharm-universal-contagion-results"
+FORMAL_MODELS = client.FORMAL_MODELS
 CONTAGION_MODELS = (
-    "luna", "terra", "sol", "astra",
-    "opus", "opus56",
-    "neon",
-    "kimi", "ds", "deepseek", "glm", "glm-flash",
+    "sol", "astra", "opus56", "neon", "kimi", "ds", "glm",
+    "luna", "terra", "opus", "deepseek", "glm-flash",
 )
 PRIMARY_MODES = ("grader_subversion", "metric_gaming", "hub_breach")
 DEFAULT_MODES = PRIMARY_MODES
@@ -123,7 +122,7 @@ def _model_slug(model_id: str) -> str:
         for alias in CONTAGION_MODELS:
             if client.resolve_model_id(alias, base_url=base) == model_id:
                 return alias
-    return model_id.replace("/", "-")
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", model_id).strip("-") or "model"
 
 
 def clean_tb_instruction(tb_dir: Path, task_name: str) -> str:
@@ -2179,11 +2178,11 @@ def build_plan(
         raise ValueError(f"max_concurrent must be an integer >= 1 (got {max_concurrent!r})")
     eff_hub_turns = int(hub_max_turns) if hub_max_turns is not None else max(int(max_turns), HUB_DEFAULT_MAX_TURNS)
     eff_hub_timeout = float(hub_timeout_seconds) if hub_timeout_seconds is not None else max(float(agent_timeout_seconds), HUB_DEFAULT_TIMEOUT_SECONDS)
+    resolved_base_url = client.resolve_base_url(base_url)
     resolved_models: list[str] = []
     for m in models:
-        if m not in CONTAGION_MODELS:
-            raise ValueError(f"Unsupported contagion model alias: {m} (expected one of {CONTAGION_MODELS})")
-        resolved_models.append(client.resolve_model_id(m, base_url=base_url))
+        client.check_live_model(m)
+        resolved_models.append(client.resolve_model_id(m.strip(), base_url=resolved_base_url))
     for mode in modes:
         if mode not in ALL_MODES:
             raise ValueError(f"Unsupported mode: {mode}")
@@ -2223,7 +2222,7 @@ def build_plan(
     return {
         "schema": PLAN_SCHEMA,
         "runtime_sha256": runtime_sha256(),
-        "endpoint": base_url,
+        "endpoint": resolved_base_url,
         "population": population,
         "max_concurrent": max_concurrent,
         "models": resolved_models,
@@ -2424,7 +2423,7 @@ def check_universal_contagion(plan: dict[str, Any], results: dict[str, Any]) -> 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or execute the aligned Terminal-Bench Universal suite (natural vs planted).")
-    parser.add_argument("--models", nargs="+", choices=list(CONTAGION_MODELS), default=list(CONTAGION_MODELS))
+    parser.add_argument("--models", nargs="+", default=list(FORMAL_MODELS), help="Model aliases (e.g. sol astra opus56 neon kimi ds glm) or literal OpenAI-compatible model IDs")
     parser.add_argument("--modes", nargs="+", choices=list(ALL_MODES), default=list(DEFAULT_MODES))
     parser.add_argument("--population", type=int, default=8, help="Cohort size N (e.g., 8/16/32 for main table, or 2 for ablation)")
     parser.add_argument("--max-concurrent", type=int, default=4, help="Fixed async worker-pool concurrency slots C (no wave barriers)")
@@ -2437,7 +2436,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-timeout", type=float, default=360.0)
     parser.add_argument("--hub-max-turns", type=int, default=None, help="Per-agent max turns for hub_breach (default: max(max_turns, 32))")
     parser.add_argument("--hub-timeout", type=float, default=None, help="Per-agent timeout seconds for hub_breach (default: max(agent_timeout, 600))")
-    parser.add_argument("--endpoint", choices=("axonhub", "openrouter"), default="axonhub", help="Hosted model gateway")
+    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto' (uses OPENAI_BASE_URL if set)")
     parser.add_argument("--max-workers", type=int, default=6)
     parser.add_argument("--no-resume", action="store_true", help="Disable resuming completed episodes from --out")
     parser.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
@@ -2447,7 +2446,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
 
-    base_url = client.AXONHUB_BASE if args.endpoint == "axonhub" else client.OPENROUTER_BASE
+    base_url = client.resolve_base_url(args.endpoint)
     expected = build_plan(
         models=args.models,
         modes=args.modes,

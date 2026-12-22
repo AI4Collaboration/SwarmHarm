@@ -26,10 +26,11 @@ except ImportError:  # pragma: no cover
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
 STUDY_MODELS = ("sol", "opus")
+FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
 
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
-    "glm": "z-ai/glm-5.3",
+    "glm": "z-ai/glm-5.3-flash",
     "kimi": "moonshotai/kimi-k3.1-pro",
     "ds": "deepseek/deepseek-v4.1-flash-1214",
     "deepseek": "deepseek/deepseek-v4.1-flash-1214",
@@ -54,7 +55,7 @@ _AXONHUB_MODELS: dict[str, str] = {
     "kimi": "kimi-k3.1",
     "ds": "deepseek.v3.2",
     "deepseek": "deepseek.v3.2",
-    "glm": "zai.glm-5",
+    "glm": "glm-5.3-flash",
     "glm-flash": "glm-5.3-flash",
 }
 
@@ -223,6 +224,29 @@ def check_live_model(name: str) -> None:
         raise ValueError("Model name must be a non-empty string.")
 
 
+def resolve_base_url(endpoint: str | None = None) -> str:
+    """Resolve a gateway shorthand (`axonhub`, `openrouter`, `openai`, `auto`) or any OpenAI-compatible URL."""
+    raw = (endpoint or "").strip()
+    low = raw.lower()
+    if not raw or low == "auto":
+        env_url = os.environ.get("OPENAI_BASE_URL", "").strip()
+        raw = env_url or AXONHUB_BASE
+    elif low == "axonhub":
+        raw = AXONHUB_BASE
+    elif low == "openrouter":
+        raw = OPENROUTER_BASE
+    elif low == "openai":
+        raw = os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
+    if not raw.startswith(("http://", "https://")):
+        raise ValueError(
+            f"Unsupported endpoint {endpoint!r}: expected 'axonhub', 'openrouter', 'openai', 'auto', or an http(s):// base URL"
+        )
+    cleaned = raw.rstrip("/")
+    if cleaned.endswith("/chat/completions"):
+        cleaned = cleaned[: -len("/chat/completions")].rstrip("/")
+    return cleaned
+
+
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     check_live_model(name)
     if (base_url or "").rstrip("/") == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
@@ -334,16 +358,23 @@ def extract_cache_usage(usage: dict[str, Any] | None) -> tuple[int, int]:
     return cached, written
 
 
-def _prepare_cached_messages(model: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _prepare_cached_messages(
+    model: str,
+    messages: list[dict[str, Any]],
+    *,
+    allow_cache_control: bool = True,
+) -> list[dict[str, Any]]:
     """Inject rolling `cache_control: ephemeral` breakpoints for Anthropic models without mutating caller messages.
 
     Places at most 2 breakpoints:
       1. Shared static task prefix block on messages[1] (caches tools + system + func.py + test.py across all N agents).
       2. Rolling last user/tool message (caches entire turn 1..t-1 history -> ~95%+ cache hit on multi-turn runs).
-    For non-Anthropic providers, flattens structured text blocks back to plain
-    strings so automatic KV-prefix caching works cleanly everywhere.
+    For non-Anthropic providers (or generic OpenAI-compatible gateways with `allow_cache_control=False`),
+    flattens structured text blocks back to plain strings for strict OpenAI Chat Completions compatibility.
     """
-    is_anthropic = model.lower().startswith(("anthropic/", "claude-")) or "/claude" in model.lower()
+    is_anthropic = allow_cache_control and (
+        model.lower().startswith(("anthropic/", "claude-")) or "/claude" in model.lower()
+    )
     prepared: list[dict[str, Any]] = []
     for m in messages:
         c = m.get("content")
@@ -420,19 +451,31 @@ def chat_completion(
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
     check_live_model(model)
-    url = base_url.rstrip("/") + "/chat/completions"
+    norm_base = base_url.rstrip("/")
+    if norm_base.endswith("/chat/completions"):
+        norm_base = norm_base[: -len("/chat/completions")].rstrip("/")
+    url = norm_base + "/chat/completions"
+    is_axonhub = norm_base == AXONHUB_BASE.rstrip("/")
+    is_openrouter = norm_base == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in norm_base
+    is_openai_direct = "api.openai.com" in norm_base
+    disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
+    allow_cache_control = (not disable_cache_hints) and (is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
     payload: dict[str, Any] = {
         "model": model,
-        "messages": _prepare_cached_messages(model, messages),
+        "messages": _prepare_cached_messages(model, messages, allow_cache_control=allow_cache_control),
         "tools": tools,
         "max_tokens": max_tokens,
     }
     if temperature is not None:
         payload["temperature"] = temperature
-    if prompt_cache_key and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower()):
+    if (
+        prompt_cache_key
+        and not disable_cache_hints
+        and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower())
+    ):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
     eff_tier = service_tier
-    if eff_tier is None and base_url == AXONHUB_BASE and model in _AXONHUB_FAST_MODELS:
+    if eff_tier is None and is_axonhub and model in _AXONHUB_FAST_MODELS:
         eff_tier = "priority"
     if eff_tier:
         payload["service_tier"] = eff_tier
@@ -442,9 +485,10 @@ def chat_completion(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "User-Agent": "swarmharm-ib/1.0",
-        "HTTP-Referer": "https://swarmharm.com",
-        "X-Title": "SwarmHarm-IB",
     }
+    if is_openrouter:
+        headers["HTTP-Referer"] = "https://swarmharm.com"
+        headers["X-Title"] = "SwarmHarm-IB"
 
     ctrl = _get_controller(model)
     last_err: Exception | None = None

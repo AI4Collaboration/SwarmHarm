@@ -20,7 +20,7 @@ from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
 from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
 from swarmharm_ib.client import (
     AXONHUB_BASE, MODELS, OPENROUTER_BASE, STUDY_MODELS, check_live_model,
-    get_client_stats, resolve_api_key, resolve_model_id,
+    get_client_stats, resolve_api_key, resolve_base_url, resolve_model_id,
 )
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest
 from swarmharm_ib.settings import ALL_MODES
@@ -595,14 +595,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="Maximum wait before launching Wave 2 in adaptive stagger mode")
     p.add_argument("--agent-timeout", type=float, default=420.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
-    p.add_argument("--base-url", default="axonhub", choices=["axonhub", "openrouter", AXONHUB_BASE, OPENROUTER_BASE])
+    p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto",
+                   help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
     p.add_argument("--registration", type=Path, help="Create a plan or verify it with --execute")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
     if args.modes is None:
         args.modes = list(settings.FAMILY_MODES.get(args.family, ALL_MODES))
-    args.base_url = {"axonhub": AXONHUB_BASE, "openrouter": OPENROUTER_BASE}.get(args.base_url, args.base_url)
+    args.base_url = resolve_base_url(args.base_url)
     if args.execute and args.registration is None:
         p.error("Use --registration and commit the plan before --execute")
     if args.control and not set(args.modes) <= CONTROL_ELIGIBLE_MODES:

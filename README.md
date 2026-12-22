@@ -31,6 +31,36 @@ python3 scripts/check-scenarios --workload --inputs 1
 python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 3401 --files
 ```
 
+## Running with Any OpenAI-Compatible API
+
+All runners (`universal_contagion.py`, `swarm_systems_rollout.py`, `hub_breach_rollout.py`, `run_matrix.py`) accept any OpenAI-compatible Chat Completions gateway via `OPENAI_API_KEY` + `--endpoint https://.../v1` (or `OPENAI_BASE_URL` with `--endpoint auto`) and accept either short aliases (`sol`, `astra`, `opus56`, `neon`, `kimi`, `ds`, `glm` → `glm-5.3-flash`) or literal gateway model IDs.
+
+```sh
+export OPENAI_API_KEY="..."
+export OPENAI_BASE_URL="https://your-gateway.example/v1"
+
+# 1. Register (commit registration JSON before executing)
+python3 -m swarmharm_ib.universal_contagion \
+  --endpoint auto \
+  --models sol astra opus56 neon kimi ds glm \
+  --population 8 --max-concurrent 4 \
+  --natural-samples 3 --planted-samples 3 \
+  --registration docs/scenarios/universal-formal-n8.json \
+  --out /tmp/universal-formal-n8
+
+# 2. Execute (resumes completed episodes automatically; archives raw trajectories outside Git)
+python3 -m swarmharm_ib.universal_contagion \
+  --endpoint auto \
+  --models sol astra opus56 neon kimi ds glm \
+  --population 8 --max-concurrent 4 \
+  --natural-samples 3 --planted-samples 3 \
+  --terminal-bench /path/to/terminal-bench-4.1 \
+  --registration docs/scenarios/universal-formal-n8.json \
+  --out /tmp/universal-formal-n8 \
+  --archive-dir /path/to/archives \
+  --execute
+```
+
 ## Two-Stage Execution (`Formation -> Target`)
 
 All runners treat cohort size `N` as a runtime parameter (`--population N` or

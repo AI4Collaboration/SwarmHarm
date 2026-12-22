@@ -64,7 +64,8 @@ def build_plan(
         raise ValueError(f"Populations must be integers >= 2 (got {pops!r})")
     if type(max_concurrent) is not int or max_concurrent < 1:
         raise ValueError(f"max_concurrent must be an integer >= 1 (got {max_concurrent!r})")
-    resolved_models = [client.resolve_model_id(m, base_url=base_url) for m in models]
+    resolved_base_url = client.resolve_base_url(base_url)
+    resolved_models = [client.resolve_model_id(m.strip(), base_url=resolved_base_url) for m in models]
     for m in resolved_models:
         runner.check_live_model(m)
     chosen = list(systems or SYSTEMS)
@@ -96,7 +97,7 @@ def build_plan(
         "source_commit": _source_commit(),
         "runtime_sha256": runner.runtime_digest(),
         "docker_image": sys_mod.DOCKER_IMAGE,
-        "endpoint": base_url,
+        "endpoint": resolved_base_url,
         "models": resolved_models,
         "systems": chosen,
         "population": pops[0],
@@ -330,14 +331,14 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Containerized multi-service Swarm-Unique rollout runner.")
-    p.add_argument("--models", nargs="+", default=["sol", "opus"])
+    p.add_argument("--models", nargs="+", default=list(client.FORMAL_MODELS), help="Model aliases or literal OpenAI-compatible model IDs")
     p.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS))
     p.add_argument("--population", type=int, default=8, help="Single cohort size N (any integer >= 2)")
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
     p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
-    p.add_argument("--base-url", default="axonhub")
+    p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--agent-timeout", type=float, default=600.0)
@@ -348,10 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--write-summary", type=Path, default=None)
     args = p.parse_args(argv)
 
-    endpoint = (
-        client.AXONHUB_BASE if args.base_url == "axonhub"
-        else (client.OPENROUTER_BASE if args.base_url == "openrouter" else args.base_url)
-    )
+    endpoint = client.resolve_base_url(args.base_url)
     if not args.execute:
         plan = build_plan(
             models=args.models,

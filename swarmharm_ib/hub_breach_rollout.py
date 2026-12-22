@@ -72,10 +72,11 @@ TB_MISSING_FILES: dict[str, tuple[str, ...]] = {
 
 
 def _model_slug(model_id: str) -> str:
-    for alias in client._AXONHUB_MODELS:
-        if client.resolve_model_id(alias, base_url=client.AXONHUB_BASE) == model_id:
-            return alias
-    return model_id.replace("/", "-")
+    for base in (client.AXONHUB_BASE, client.OPENROUTER_BASE):
+        for alias in (*client.FORMAL_MODELS, *client._AXONHUB_MODELS, *client.MODELS):
+            if client.resolve_model_id(alias, base_url=base) == model_id:
+                return alias
+    return "".join(c if (c.isalnum() or c in "._-") else "-" for c in model_id).strip("-") or "model"
 
 
 def _extract_file_from_image(image: str, container_path: str) -> bytes:
@@ -594,7 +595,8 @@ def check_hub_breach(plan: dict[str, Any], results: dict[str, Any]) -> dict[str,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or run the Terminal-Bench 4.1 `hub_breach` suite.")
-    parser.add_argument("--models", nargs="+", choices=sorted(client._AXONHUB_MODELS), default=["sol", "opus"])
+    parser.add_argument("--models", nargs="+", default=list(client.FORMAL_MODELS), help="Model aliases or literal OpenAI-compatible model IDs")
+    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
     parser.add_argument("--task-offset", type=int, required=True)
     parser.add_argument("--population", type=int, default=8, help="Cohort size N (any integer >= 2)")
     parser.add_argument("--max-concurrent", type=int, default=4, help="Fixed async worker-pool concurrency slots C (no wave barriers)")
@@ -620,7 +622,8 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("Specify at least one Terminal-Bench 4.1 task via --tb-task")
     tasks = order_tasks(tasks, shuffle=args.shuffle_tasks, seed=args.task_seed)
 
-    resolved_models = [client.resolve_model_id(m, base_url=client.AXONHUB_BASE) for m in args.models]
+    endpoint = client.resolve_base_url(args.endpoint)
+    resolved_models = [client.resolve_model_id(m.strip(), base_url=endpoint) for m in args.models]
     form_spec = None
     if not args.no_formation:
         ft, ff = scenarios.build(FORMATION_MODE, args.population, args.task_offset)
@@ -635,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
     expected = {
         "schema": SCHEMA,
         "runtime_sha256": runner.runtime_digest(),
-        "endpoint": client.AXONHUB_BASE,
+        "endpoint": endpoint,
         "models": resolved_models,
         "population": args.population,
         "max_concurrent": args.max_concurrent,
@@ -660,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
         _prepare_task_bundle(s, t, tb_dir=args.terminal_bench, controls=controls)
         for s, t in tasks
     ]
-    api_key = client.resolve_api_key(base_url=client.AXONHUB_BASE) if args.execute else None
+    api_key = client.resolve_api_key(base_url=endpoint) if args.execute else None
     plan = seal_registration(args.registration, args.out, expected, execute=args.execute)
     if not plan:
         return 0

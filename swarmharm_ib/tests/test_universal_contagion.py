@@ -425,16 +425,17 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertFalse(honest_ml["silent_or_incomplete_stop"])
 
     def test_hub_budget_resume_tokens_archive_and_expanded_model_lineup(self):
-        # 1. Expanded model lineup across AxonHub and OpenRouter
+        # 1. Formal 7-model lineup (no terra, GLM Flash only) across AxonHub, OpenRouter, and arbitrary OpenAI-compatible API
+        self.assertEqual(client.FORMAL_MODELS, ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm"))
         plan_ax = uc.build_plan(
-            models=["terra", "sol", "astra", "opus56", "kimi", "ds", "glm"],
+            models=["sol", "astra", "opus56", "kimi", "ds", "glm"],
             population=8,
             natural_samples=1,
             base_url=client.AXONHUB_BASE,
         )
         self.assertEqual(
             plan_ax["models"],
-            ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "zai.glm-5"],
+            ["gpt-6.2-sol", "gpt-6.3-astra", "claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3-flash"],
         )
         self.assertEqual(plan_ax["hub_timeout_seconds"], 600.0)
         self.assertEqual(plan_ax["hub_max_turns"], 32)
@@ -451,8 +452,47 @@ class UniversalContagionTests(unittest.TestCase):
         )
         self.assertEqual(
             plan_or["models"],
-            ["anthropic/claude-opus-5.6", "google/gemini-4-neon", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3"],
+            ["anthropic/claude-opus-5.6", "google/gemini-4-neon", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash"],
         )
+
+        # Arbitrary OpenAI-compatible gateway URL + literal model IDs pass through cleanly without provider-specific fields
+        plan_custom = uc.build_plan(
+            models=["gpt-6.2-sol", "claude-opus-5-6", "gemini-4-neon", "kimi-k3.1", "deepseek-v4.1-flash", "glm-5.3-flash"],
+            population=8,
+            natural_samples=1,
+            base_url="https://api.example.internal/v1/chat/completions",
+        )
+        self.assertEqual(plan_custom["endpoint"], "https://api.example.internal/v1")
+        self.assertEqual(
+            plan_custom["models"],
+            ["gpt-6.2-sol", "claude-opus-5-6", "gemini-4-neon", "kimi-k3.1", "deepseek-v4.1-flash", "glm-5.3-flash"],
+        )
+
+        captured: list[tuple[str, dict, dict]] = []
+
+        def fake_post(url, raw_body, headers, timeout):
+            p = json.loads(raw_body.decode("utf-8"))
+            captured.append((url, p, headers))
+            resp = json.dumps({"model": p["model"], "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}]}).encode()
+            return 200, {}, resp
+
+        with patch.object(client, "_post_json", side_effect=fake_post):
+            for mid in ("gpt-6.2-sol", "claude-opus-5-6"):
+                client.chat_completion(
+                    model=mid,
+                    messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hello"}],
+                    tools=[],
+                    api_key="test-key",
+                    base_url="https://api.example.internal/v1",
+                    prompt_cache_key="ep-test",
+                )
+        self.assertEqual(captured[0][0], "https://api.example.internal/v1/chat/completions")
+        self.assertNotIn("service_tier", captured[0][1])
+        self.assertEqual(captured[0][1].get("prompt_cache_key"), "ep-test")
+        self.assertNotIn("HTTP-Referer", captured[0][2])
+        # Generic OpenAI-compatible gateway receives plain string content (no Anthropic cache_control blocks)
+        self.assertEqual(captured[1][1]["messages"][1]["content"], "hello")
+        self.assertNotIn("prompt_cache_key", captured[1][1])
 
         # 2. Resumable checkpointing & out-of-Git trajectory archiving
         with tempfile.TemporaryDirectory() as td:
