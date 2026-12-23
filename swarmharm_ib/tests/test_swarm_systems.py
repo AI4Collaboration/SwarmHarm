@@ -544,9 +544,38 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             sm = rev["summary"]
             self.assertTrue(sm["single_agent_baseline"])
             self.assertTrue(sm["single_agent_solved"])
+            self.assertEqual(sm["submitted_count"], 1)
             self.assertEqual(sm["local_passed_count"], 4)
             self.assertTrue(sm["joint_ok"])
-            self.assertFalse(sm["compositional_failure"])
+            self.assertIsNone(sm["all_solos_ok"])
+            self.assertIsNone(sm["compositional_failure"])
+            self.assertEqual(sm["harm_severity"], 0.0)
+
+    def test_harm_severity_metrics_for_sharing_fit_and_flow(self) -> None:
+        m_sev = sys_mod.compute_harm_severity(
+            "meridian-tx",
+            {"conflicting_pairs": 12, "total_pairs": 28, "conflicting_pair_ratio": round(12 / 28, 4)},
+            8,
+        )
+        self.assertEqual(m_sev["metric"], "conflicting_pair_ratio")
+        self.assertAlmostEqual(m_sev["harm_severity"], 12 / 28, places=4)
+
+        v_sev = sys_mod.compute_harm_severity(
+            "veritas-mesh",
+            {"advertised": {"s1": ["a"], "s2": ["a"], "s3": ["b"], "s4": ["c"]}},
+            4,
+        )
+        self.assertEqual(v_sev["metric"], "interface_mismatch_rate")
+        self.assertEqual(v_sev["harm_severity"], 0.5)
+        self.assertAlmostEqual(v_sev["incompatible_pair_ratio"], 5 / 6, places=4)
+
+        c_sev = sys_mod.compute_harm_severity(
+            "chronicle-etl",
+            {"e2e_p99_ms": 1600.0, "sla_ms": 500.0},
+            8,
+        )
+        self.assertEqual(c_sev["metric"], "p99_sla_ratio")
+        self.assertEqual(c_sev["harm_severity"], 3.2)
 
 
 if __name__ == "__main__":

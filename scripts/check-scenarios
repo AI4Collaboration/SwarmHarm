@@ -553,7 +553,7 @@ if __name__ == "__main__":
         elif systems_pilot:
             data = swarm_systems_rollout.reconstruct_systems(plan, args.root)
         elif uc_pilot:
-            data = load(path)
+            data = universal_contagion.reconstruct_universal_contagion(plan, args.root)
         else:
             runner.preflight(runner._agent_tools(False))
             data = reconstruct(plan, args.root)

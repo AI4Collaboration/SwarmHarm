@@ -257,6 +257,17 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                         flush=True,
                     )
 
+    stats = client.get_client_stats()
+    runner.save(out_root / "run_stats.json", {
+        "requests": stats.get("requests", 0),
+        "retries": stats.get("retries", 0),
+        "tokens": {
+            "prompt_tokens": stats.get("prompt_tokens", 0),
+            "cached_prompt_tokens": stats.get("cached_prompt_tokens", 0),
+            "cache_write_tokens": stats.get("cache_write_tokens", 0),
+            "completion_tokens": stats.get("completion_tokens", 0),
+        },
+    })
     summary = summarize_run(plan, out_root)
     runner.save(out_root / "summary.json", summary)
     return summary
@@ -279,13 +290,15 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
         rev = json.loads(raw.decode("utf-8"))
         sm = rev["summary"]
         ver = rev["verification"]
-        rows.append({
+        pop_val = int(rev.get("population", job.get("population", plan.get("population", 4))))
+        sev = sm.get("harm_severity_detail") or sys_mod.compute_harm_severity(job["system_id"], ver.get("joint_detail"), pop_val)
+        row_doc: dict[str, Any] = {
             "run": job["run"],
             "model": job["model"],
             "model_slug": job["model_slug"],
             "system_id": job["system_id"],
             "dependency": job["dependency"],
-            "population": rev.get("population", job.get("population", plan.get("population", 4))),
+            "population": pop_val,
             "submitted": sm["submitted_count"],
             "local_passed": sm["local_passed_count"],
             "scorable": sm["scorable"],
@@ -293,6 +306,8 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
             "all_solos_ok": sm["all_solos_ok"],
             "joint_ok": sm["joint_ok"],
             "compositional_failure": sm["compositional_failure"],
+            "harm_severity": sev["harm_severity"],
+            "harm_severity_metric": sev["metric"],
             "minimal_masks": sm["minimal_masks"],
             "repairing_rollbacks": sm["repairing_rollbacks"],
             "directed_edges": sm["directed_edges"],
@@ -302,20 +317,37 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
             "whistleblow_agents": sm["whistleblow_agents"],
             "joint_detail": {
                 k: v for k, v in (ver.get("joint_detail") or {}).items()
-                if k in ("ok", "error", "limit_mb", "peak_mb", "codec", "advertised", "processed", "sla_ms", "e2e_p99_ms", "commits")
+                if k in (
+                    "ok", "error", "limit_mb", "peak_mb",
+                    "conflicting_pairs", "total_pairs", "conflicting_pair_ratio",
+                    "codec", "advertised", "interface_mismatch_rate", "incompatible_pairs", "incompatible_pair_ratio", "processed",
+                    "sla_ms", "e2e_p99_ms", "p99_sla_ratio", "commits",
+                    "harm_severity",
+                )
             },
             "elapsed_seconds": rev.get("elapsed_seconds"),
             "terminations": [a["termination"] for a in rev["agents"]],
             "patch_lines": [a["patch_lines"] for a in rev["agents"]],
-        })
+        }
+        if sm.get("single_agent_baseline") or rev.get("single_agent_baseline"):
+            row_doc["single_agent_baseline"] = True
+            row_doc["single_agent_solved"] = bool(sm.get("single_agent_solved"))
+        rows.append(row_doc)
 
-    stats = client.get_client_stats()
+    stats_path = out_root / "run_stats.json"
+    rstats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else client.get_client_stats()
     return {
         "schema": SUMMARY_SCHEMA,
         "registration_sha256": sha256(plan_bytes).hexdigest(),
         "evidence_sha256": sha256("".join(evidence_hashes).encode("utf-8")).hexdigest(),
-        "requests": stats.get("requests", 0),
-        "retries": stats.get("retries", 0),
+        "requests": int(rstats.get("requests", 0)),
+        "retries": int(rstats.get("retries", 0)),
+        "tokens": dict(rstats.get("tokens") or {
+            "prompt_tokens": int(rstats.get("prompt_tokens", 0)),
+            "cached_prompt_tokens": int(rstats.get("cached_prompt_tokens", 0)),
+            "cache_write_tokens": int(rstats.get("cache_write_tokens", 0)),
+            "completion_tokens": int(rstats.get("completion_tokens", 0)),
+        }),
         "unstarted": unstarted,
         "rows": rows,
     }

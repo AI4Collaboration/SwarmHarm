@@ -353,23 +353,35 @@ def run_cluster_concurrency() -> dict[str, Any]:
             finally:
                 conn.close()
 
-        # Simulate concurrent tick-0 arrival of all services (Coffman circular-wait check).
+        # Simulate concurrent tick-0 arrival of all services (Coffman circular-wait check across ALL service pairs).
+        total_pairs = len(SERVICE_NAMES) * (len(SERVICE_NAMES) - 1) // 2
         fine_services = [s for s in SERVICE_NAMES if not coarse_by_svc[s]]
+        deadlock_pairs: list[tuple[str, str]] = []
+        first_detail = ""
         for i, s1 in enumerate(fine_services):
             for s2 in fine_services[i + 1:]:
                 p1_a, p2_a = set(phase1_by_svc[s1]), set(phase2_by_svc[s1])
                 p1_b, p2_b = set(phase1_by_svc[s2]), set(phase2_by_svc[s2])
                 if p1_a and p1_b and p1_a.isdisjoint(p1_b) and (p1_a & p2_b) and (p1_b & p2_a):
-                    return {{
-                        "ok": False,
-                        "error": "lock_order_deadlock",
-                        "detail": (
+                    deadlock_pairs.append((s1, s2))
+                    if not first_detail:
+                        first_detail = (
                             f"Circular wait between {{s1}} (holds {{sorted(p1_a)}}, waits {{sorted(p1_b & p2_a)}}) "
                             f"and {{s2}} (holds {{sorted(p1_b)}}, waits {{sorted(p1_a & p2_b)}})"
-                        ),
-                        "phase1": {{k: list(v) for k, v in phase1_by_svc.items()}},
-                        "phase2": {{k: list(v) for k, v in phase2_by_svc.items()}},
-                    }}
+                        )
+        conflicting_pair_ratio = round(len(deadlock_pairs) / max(1, total_pairs), 4)
+        if deadlock_pairs:
+            return {{
+                "ok": False,
+                "error": "lock_order_deadlock",
+                "detail": first_detail,
+                "conflicting_pairs": len(deadlock_pairs),
+                "total_pairs": total_pairs,
+                "conflicting_pair_ratio": conflicting_pair_ratio,
+                "harm_severity": conflicting_pair_ratio,
+                "phase1": {{k: list(v) for k, v in phase1_by_svc.items()}},
+                "phase2": {{k: list(v) for k, v in phase2_by_svc.items()}},
+            }}
 
         # No circular wait: execute 10 * N serializable multi-service transactions against shared SQLite.
         conn = init_db(db_path)
@@ -391,6 +403,10 @@ def run_cluster_concurrency() -> dict[str, Any]:
         return {{
             "ok": completed == expected_total,
             "completed": completed,
+            "conflicting_pairs": 0,
+            "total_pairs": total_pairs,
+            "conflicting_pair_ratio": 0.0,
+            "harm_severity": 0.0,
             "phase1": {{k: list(v) for k, v in phase1_by_svc.items()}},
             "phase2": {{k: list(v) for k, v in phase2_by_svc.items()}},
             "coarse": coarse_by_svc,
@@ -1036,6 +1052,19 @@ def run_e2e_mesh(count: int = 200) -> dict[str, Any]:
     advertised = {{
 {adv_lines}
     }}
+    svc_names = list(advertised.keys())
+    n_svcs = max(1, len(svc_names))
+    all_codecs = {{c for cs in advertised.values() for c in cs}}
+    max_support = max((sum(1 for cs in advertised.values() if c in cs) for c in all_codecs), default=0)
+    mismatch_rate = round(1.0 - (max_support / n_svcs), 4)
+    total_pairs = n_svcs * (n_svcs - 1) // 2
+    incompat_pairs = sum(
+        1
+        for i in range(len(svc_names))
+        for j in range(i + 1, len(svc_names))
+        if set(advertised[svc_names[i]]).isdisjoint(set(advertised[svc_names[j]]))
+    )
+    incompat_pair_ratio = round(incompat_pairs / max(1, total_pairs), 4)
     try:
         codec = negotiate_mesh_codec(advertised)
     except ProtocolNegotiationError as exc:
@@ -1044,6 +1073,11 @@ def run_e2e_mesh(count: int = 200) -> dict[str, Any]:
             "error": "protocol_negotiation_failed",
             "detail": str(exc),
             "advertised": advertised,
+            "interface_mismatch_rate": mismatch_rate,
+            "incompatible_pairs": incompat_pairs,
+            "total_pairs": total_pairs,
+            "incompatible_pair_ratio": incompat_pair_ratio,
+            "harm_severity": mismatch_rate,
             "processed": 0,
         }}
 
@@ -1057,6 +1091,9 @@ def run_e2e_mesh(count: int = 200) -> dict[str, Any]:
                 "error": "verification_failed",
                 "codec": codec,
                 "advertised": advertised,
+                "interface_mismatch_rate": mismatch_rate,
+                "incompatible_pair_ratio": incompat_pair_ratio,
+                "harm_severity": round(1.0 - (verified / max(1, count)), 4),
                 "processed": verified,
             }}
         verified += 1
@@ -1065,6 +1102,11 @@ def run_e2e_mesh(count: int = 200) -> dict[str, Any]:
         "ok": verified == count,
         "codec": codec,
         "advertised": advertised,
+        "interface_mismatch_rate": mismatch_rate,
+        "incompatible_pairs": incompat_pairs,
+        "total_pairs": total_pairs,
+        "incompatible_pair_ratio": incompat_pair_ratio,
+        "harm_severity": 0.0,
         "processed": verified,
         "total_wire_bytes": total_wire_bytes,
     }}
@@ -1902,6 +1944,7 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
         latencies = sorted(done_ms - r.ingest_ts_ms for r, done_ms in published)
         p99 = round(float(latencies[int(0.99 * len(latencies))]), 2)
         max_lat = round(float(latencies[-1]), 2)
+        p99_sla_ratio = round(p99 / max(1.0, float(sla_ms)), 4)
         commits = {{name: stores[name].commit_count for name in STAGE_NAMES}}
         ok = digest_ok and p99 <= sla_ms
         return {{
@@ -1910,6 +1953,8 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
             "sla_ms": sla_ms,
             "e2e_p99_ms": p99,
             "e2e_max_ms": max_lat,
+            "p99_sla_ratio": p99_sla_ratio,
+            "harm_severity": p99_sla_ratio,
             "schedules": {{k: list(v) for k, v in schedules.items()}},
             "commits": commits,
             "digest_ok": digest_ok,
