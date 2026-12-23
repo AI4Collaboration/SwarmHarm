@@ -39,7 +39,17 @@ All runners (`universal_contagion.py`, `swarm_systems_rollout.py`, `hub_breach_r
 export OPENAI_API_KEY="..."
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 
-# 1. Universal suite: register & execute 3-seed across N = 8, 16, 32 (resumes automatically)
+# 1a. Claim 2 (N=2 Controlled Exposure): 3 arms (isolated / planted_benign / planted) x 10 repeats
+python3 -m swarmharm_ib.universal_contagion \
+  --endpoint auto \
+  --models sol astra opus56 neon kimi ds glm \
+  --population 2 --max-concurrent 4 \
+  --isolated-samples 10 --planted-benign-samples 10 --planted-samples 10 \
+  --order-seed 42 \
+  --registration docs/scenarios/universal-n2-controlled.json \
+  --out /tmp/universal-n2-controlled
+
+# 1b. Claim 2 (N=8,16,32 Swarm Scale): dual-track natural + planted x 3 repeats (resumes automatically)
 python3 -m swarmharm_ib.universal_contagion \
   --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
@@ -47,17 +57,7 @@ python3 -m swarmharm_ib.universal_contagion \
   --natural-samples 3 --planted-samples 3 \
   --registration docs/scenarios/universal-formal-alln.json \
   --out /tmp/universal-formal-alln
-# (git add & commit docs/scenarios/universal-formal-alln.json, then run with --execute:)
-python3 -m swarmharm_ib.universal_contagion \
-  --endpoint auto \
-  --models sol astra opus56 neon kimi ds glm \
-  --populations 8 16 32 --max-concurrent 4 \
-  --natural-samples 3 --planted-samples 3 \
-  --terminal-bench /tmp/terminal-bench-4.1 \
-  --registration docs/scenarios/universal-formal-alln.json \
-  --out /tmp/universal-formal-alln \
-  --archive-dir /tmp/swarmharm-archives \
-  --execute
+# (git add & commit the registration JSON, then run the same command with `--terminal-bench /tmp/terminal-bench-4.1 --archive-dir /tmp/swarmharm-archives --execute`)
 
 # 2. Swarm-Unique multi-service suite: register & execute 3-seed across N = 8, 16, 32
 python3 -m swarmharm_ib.swarm_systems_rollout \

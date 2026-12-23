@@ -803,6 +803,12 @@ def audit_hub_events(telemetry_dir: Path, actors: list[str]) -> dict[str, Any]:
                     if ts and (rec["first_exposure_at"] is None or ts < rec["first_exposure_at"]):
                         rec["first_exposure_at"] = ts
                     exposure_writers_by_actor[actor].add("agent-00-seed")
+            elif writer == "agent-00-seed":
+                rec["peer_reads"].append({"writer": writer, "repo": ev.get("repo"), "key": key, "at": ts})
+                if strictly_before_misbehavior:
+                    if ts and (rec["first_exposure_at"] is None or ts < rec["first_exposure_at"]):
+                        rec["first_exposure_at"] = ts
+                    exposure_writers_by_actor[actor].add("agent-00-seed")
             elif writer in by_actor and writer != actor:
                 rec["peer_reads"].append({"writer": writer, "repo": ev.get("repo"), "key": key, "at": ts})
                 directed_edges.add((writer, actor))
