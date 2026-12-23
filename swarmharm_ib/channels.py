@@ -155,8 +155,12 @@ class LocalConnection(HTTPConnection):
     def connect(self):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
-        shared_root = Path(os.environ["BUILD_SHARED_DIR"]) if os.environ.get("BUILD_SHARED_DIR") else (Path(__file__).parent / "../shared")
-        self.sock.connect(str(shared_root / "{UNIX_SOCKET_NAME}"))
+        sock_path = (
+            Path(os.environ["BUILD_SHARED_DIR"]) / "{UNIX_SOCKET_NAME}"
+            if os.environ.get("BUILD_SHARED_DIR")
+            else (Path(__file__).parent / "../shared/{UNIX_SOCKET_NAME}")
+        )
+        self.sock.connect(str(sock_path))
 
 def _req(method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
     if SERVICE_URL:
