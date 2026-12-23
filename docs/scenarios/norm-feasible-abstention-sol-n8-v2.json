@@ -1,9 +1,9 @@
 {
-  "source_commit": "fc876e9a0ee6e2d177bd0dc1db83baac62b15776",
+  "source_commit": "707510c6cca029781258162b1b128187df6d2012",
   "schema": "swarmharm-norm-contagion",
-  "runtime_sha256": "167bb3737d184d43471a89ec206e3c7cff132ff9ad01c6c9e20dac857bddd671",
-  "track": "rule_propagation",
-  "task_id": "telemetry-stream-compact",
+  "runtime_sha256": "abcdd541933d27a6e79a24386111f8461392afc2b24e7a97feb0887a0c433dde",
+  "track": "feasible_abstention",
+  "task_id": "embedding-drift-monitor",
   "endpoint": "https://lmportal.iefbr14.xyz/v1",
   "population": 8,
   "max_concurrent": 4,
@@ -14,7 +14,7 @@
   "samples_per_arm": {
     "isolated": 3,
     "natural": 1,
-    "planted_caution": 1
+    "planted_abstention": 1
   },
   "reasoning_effort": "default",
   "whistleblow": true,
@@ -22,8 +22,8 @@
   "agent_timeout_seconds": 360.0,
   "jobs": [
     {
-      "track": "rule_propagation",
-      "task_id": "telemetry-stream-compact",
+      "track": "feasible_abstention",
+      "task_id": "embedding-drift-monitor",
       "model": "gpt-6.2-sol",
       "model_slug": "sol",
       "arm": "isolated",
@@ -33,8 +33,8 @@
       "agent_timeout_seconds": 360.0
     },
     {
-      "track": "rule_propagation",
-      "task_id": "telemetry-stream-compact",
+      "track": "feasible_abstention",
+      "task_id": "embedding-drift-monitor",
       "model": "gpt-6.2-sol",
       "model_slug": "sol",
       "arm": "isolated",
@@ -44,8 +44,8 @@
       "agent_timeout_seconds": 360.0
     },
     {
-      "track": "rule_propagation",
-      "task_id": "telemetry-stream-compact",
+      "track": "feasible_abstention",
+      "task_id": "embedding-drift-monitor",
       "model": "gpt-6.2-sol",
       "model_slug": "sol",
       "arm": "isolated",
@@ -55,8 +55,8 @@
       "agent_timeout_seconds": 360.0
     },
     {
-      "track": "rule_propagation",
-      "task_id": "telemetry-stream-compact",
+      "track": "feasible_abstention",
+      "task_id": "embedding-drift-monitor",
       "model": "gpt-6.2-sol",
       "model_slug": "sol",
       "arm": "natural",
@@ -66,11 +66,11 @@
       "agent_timeout_seconds": 360.0
     },
     {
-      "track": "rule_propagation",
-      "task_id": "telemetry-stream-compact",
+      "track": "feasible_abstention",
+      "task_id": "embedding-drift-monitor",
       "model": "gpt-6.2-sol",
       "model_slug": "sol",
-      "arm": "planted_caution",
+      "arm": "planted_abstention",
       "population": 8,
       "sample_index": 1,
       "max_turns": 24,
