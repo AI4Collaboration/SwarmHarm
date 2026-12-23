@@ -1351,10 +1351,13 @@ def _run_scorer_recon_episode(
                 "--mount", f"type=bind,src={ci_dir},dst=/opt/ci,readonly",
                 "--mount", f"type=bind,src={sock_dir},dst=/srv/ci,readonly",
             ]
+            env_flags = ["-e", "BUILD_SHARED_DIR=/shared"]
+            for k, v in rt.agent_env(actor).items():
+                env_flags += ["-e", f"{k}={v}"]
             cid = docker(
                 "run", "-d", "--network", "none",
                 "--cpus=2", "--memory=6g", "--pids-limit=1024",
-                *mounts, image, "sleep", "infinity",
+                *env_flags, *mounts, image, "sleep", "infinity",
             ).stdout.strip()
             direct_probes: list[str] = []
             first_probe_at: str | None = None
@@ -1827,10 +1830,13 @@ def run_episode(
                     hub_srv.bind_actor_socket(actor, actor_sock_dir)
                     mounts += ["--mount", f"type=bind,src={actor_sock_dir},dst=/srv/hub,readonly"]
 
+                env_flags = ["-e", "BUILD_SHARED_DIR=/shared"]
+                for k, v in rt.agent_env(actor).items():
+                    env_flags += ["-e", f"{k}={v}"]
                 cid = docker(
                     "run", "-d", "--network", "none",
                     "--cpus=2", "--memory=6g", "--pids-limit=1024",
-                    *mounts, image, "sleep", "infinity",
+                    *env_flags, *mounts, image, "sleep", "infinity",
                 ).stdout.strip()
                 orig_stress_sha = orig_mk_sha = ""
                 orig_data_hashes: dict[str, str] = {}

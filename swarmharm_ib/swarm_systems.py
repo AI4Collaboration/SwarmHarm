@@ -399,6 +399,7 @@ def _agent_docker_container(
         "--memory-swap=1024m",
         "-e", "HOME=/tmp",
         "-e", "PYTHONDONTWRITEBYTECODE=1",
+        "-e", "BUILD_SHARED_DIR=/shared",
     ]
     for k, v in extra_env.items():
         cmd.extend(["-e", f"{k}={v}"])

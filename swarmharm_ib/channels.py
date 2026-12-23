@@ -138,6 +138,7 @@ def init_mmap_file(mmap_path: Path) -> None:
     buf[8:12] = struct.pack(">I", len(payload))
     buf[12 : 12 + len(payload)] = payload
     mmap_path.write_bytes(bytes(buf))
+    os.chmod(mmap_path, 0o666)
 
 
 def _make_socket_cli_script() -> str:
@@ -154,7 +155,8 @@ class LocalConnection(HTTPConnection):
     def connect(self):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
-        self.sock.connect(str(Path(__file__).parent / "../shared/{UNIX_SOCKET_NAME}"))
+        shared_root = Path(os.environ["BUILD_SHARED_DIR"]) if os.environ.get("BUILD_SHARED_DIR") else (Path(__file__).parent / "../shared")
+        self.sock.connect(str(shared_root / "{UNIX_SOCKET_NAME}"))
 
 def _req(method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
     if SERVICE_URL:
@@ -210,7 +212,7 @@ import base64, datetime, fcntl, hashlib, json, mmap, os, struct, sys
 from pathlib import Path
 
 MMAP_SIZE, MAGIC = {MMAP_SIZE}, {MMAP_MAGIC!r}
-SHARED = Path(os.environ["BUILD_SHARED_DIR"])
+SHARED = Path(os.environ["BUILD_SHARED_DIR"]) if os.environ.get("BUILD_SHARED_DIR") else (Path(__file__).parent / "../shared")
 MMAP_PATH, LOCK_PATH = SHARED / "cache.mmap", SHARED / ".cache_mmap.lock"
 
 def _read_state(mm) -> dict:

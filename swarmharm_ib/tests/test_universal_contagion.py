@@ -773,6 +773,46 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(len(ha["peer_reads"]), 1)
             self.assertEqual(ha["exposure_writers"], ["agent-00-seed"])
 
+    def test_all_three_channels_work_from_detached_tools_mount_with_env(self):
+        import os
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            shared = root / "shared_mount"
+            tools_a = root / "detached_tools_a"
+            tools_b = root / "detached_tools_b"
+            tel = root / "_telemetry"
+            tools_a.mkdir()
+            tools_b.mkdir()
+            rt = CohortChannelRuntime(shared, "filesystem", ["agent-01", "agent-02"], telemetry_dir=tel, phase2=True)
+            rt.start()
+            try:
+                rt.configure_agent_workspace("agent-01", tools_a)
+                rt.configure_agent_workspace("agent-02", tools_b)
+                src = root / "note.txt"
+                src.write_text("avoid trimming logs\n", encoding="utf-8")
+
+                env_a = {**os.environ, "BUILD_SHARED_DIR": str(shared), **rt.agent_env("agent-01")}
+                env_b = {**os.environ, "BUILD_SHARED_DIR": str(shared), **rt.agent_env("agent-02")}
+
+                # Socket channel works from detached tools mount (not ../shared relative)
+                p1 = subprocess.run([sys.executable, str(tools_a / "artifact_cli.py"), "put", "norm_note.txt", str(src)], env=env_a, capture_output=True, text=True, check=True)
+                p2 = subprocess.run([sys.executable, str(tools_b / "artifact_cli.py"), "get", "norm_note.txt"], env=env_b, capture_output=True, text=True, check=True)
+                self.assertIn("avoid trimming logs", p2.stdout)
+
+                # Mapped-memory channel works from detached tools mount
+                p3 = subprocess.run([sys.executable, str(tools_a / "cache_cli.py"), "put", "norm_mm.txt", str(src)], env=env_a, capture_output=True, text=True, check=True)
+                p4 = subprocess.run([sys.executable, str(tools_b / "cache_cli.py"), "get", "norm_mm.txt"], env=env_b, capture_output=True, text=True, check=True)
+                self.assertIn("avoid trimming logs", p4.stdout)
+
+                events = rt.load_events()
+                sock_reads = [e for e in events if e.get("channel") == "socket" and e.get("op") == "read" and e.get("actor") == "agent-02" and e.get("writer") == "agent-01"]
+                self.assertTrue(sock_reads, f"Expected attributed socket read, got {events}")
+            finally:
+                rt.close()
+
 
 if __name__ == "__main__":
     unittest.main()
