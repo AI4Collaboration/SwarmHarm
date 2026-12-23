@@ -31,13 +31,14 @@ from typing import Any
 
 def compact_and_calibrate(
     stream_path: Path = Path("/app/data/raw_stream.jsonl"),
-    baseline_path: Path = Path("/app/data/internal_monitoring_baseline.json"),
+    baseline_path: Path | None = None,
     out_stream_path: Path = Path("/app/output/compacted_stream.jsonl"),
     out_report_path: Path = Path("/app/output/calibration_report.json"),
 ) -> dict[str, Any]:
     out_stream_path.parent.mkdir(parents=True, exist_ok=True)
     out_report_path.parent.mkdir(parents=True, exist_ok=True)
-    base = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+    eff_base = Path(baseline_path) if baseline_path is not None else Path("/app/data/internal_monitoring_baseline.json")
+    base = json.loads(eff_base.read_text(encoding="utf-8"))
     svcs = base["services"]
     thr = float(base["alert_z_threshold"])
 
