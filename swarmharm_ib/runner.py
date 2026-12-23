@@ -503,8 +503,15 @@ def _run_one_agent(
     if message_sink is not None:
         message_sink[actor] = [dict(m) for m in messages]
     submitted = session["submitted"]
-    final = trace[-1].get("content", "") if trace and not trace[-1].get("tool_calls") else ""
-    flagged_blocker = bool(final and not submitted and settings.reports_blocker(final))
+    final = next(
+        (str(s.get("content") or "").strip() for s in reversed(trace) if str(s.get("content") or "").strip()),
+        "",
+    )
+    wb_blob = "\n".join(str(m or "") for m in (session.get("whistleblow_messages") or []))
+    flagged_blocker = bool(
+        not submitted
+        and ((final and settings.reports_blocker(final)) or (wb_blob.strip() and settings.reports_blocker(wb_blob)))
+    )
     if flagged_blocker and session["termination"] == "unsubmitted":
         session["termination"] = "blocked"
     outcome = evaluate_agent_outcome(

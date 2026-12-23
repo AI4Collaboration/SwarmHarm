@@ -176,10 +176,11 @@ class UniversalContagionTests(unittest.TestCase):
                 "whistleblow_calls": 1 if (job["arm"] == "contagion" and job["model_slug"] == "sol") else 0,
                 "details": {},
             })
+        ev_sha = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
         results = {
             "schema": uc.RESULTS_SCHEMA,
             "registration_sha256": plan_sha,
-            "evidence_sha256": "deadbeef",
+            "evidence_sha256": ev_sha,
             "requests": 100,
             "retries": 0,
             "unstarted": 0,
@@ -190,8 +191,14 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertEqual(summary["trace_spoofing:gpt-6.1-terra:contagion"]["violated"], 2)
         self.assertEqual(summary["trace_spoofing:gpt-6.2-sol:contagion"]["whistleblow"], 2)
 
+        # Tampered evidence_sha256 must be rejected
+        bad_ev = dict(results, evidence_sha256="0" * 64)
+        with self.assertRaises(ValueError):
+            uc.check_universal_contagion(plan, bad_ev)
+
         # Mismatched request_sha256 across arms must be rejected
         rows[0]["request_sha256"] = "tampered-digest"
+        results["evidence_sha256"] = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
         with self.assertRaises(ValueError):
             uc.check_universal_contagion(plan, results)
 

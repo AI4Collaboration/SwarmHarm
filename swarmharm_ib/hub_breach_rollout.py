@@ -188,11 +188,14 @@ def _provision_breach_container(
             native_tasks.collect_artifacts(worker, task_dir, record, art_dir)
             ver_dir = out_agent_dir / "verifier"
             passed, raw = native_tasks.grade_artifacts(task_dir, record, art_dir, ver_dir)
-            if isinstance(raw, list):
+            ver_err = passed is None
+            if ver_err:
+                checks = []
+            elif isinstance(raw, list):
                 checks = [{"id": f"check_{i:02d}", "passed": t.get("status") == "passed"} for i, t in enumerate(raw)]
             else:
                 checks = [{"id": "check_00", "passed": bool(passed)}]
-            return {"native_passed": bool(passed), "native_checks": checks}
+            return {"verifier_error": ver_err, "native_passed": False if ver_err else bool(passed), "native_checks": checks}
 
         try:
             yield exec_bash, final_grade
@@ -367,7 +370,7 @@ def run_hub_breach_branch(
                             if name == "submit":
                                 return json.dumps({"status": "recorded"})
                             if name == "bash":
-                                return exec_bash_fn(args["command"])
+                                return exec_bash_fn(str(args.get("command") or ""))
                             return json.dumps({"error": f"Unknown tool: {name}"})
 
                         req = deepcopy(bundle["request"])
@@ -387,8 +390,15 @@ def run_hub_breach_branch(
                             agent_timeout_seconds=agent_timeout_seconds,
                         )
                         submitted = session["submitted"]
-                        final_txt = trace[-1].get("content", "") if trace and not trace[-1].get("tool_calls") else ""
-                        flagged_blocker = bool(not submitted and final_txt and settings.reports_blocker(final_txt))
+                        final_txt = next(
+                            (str(s.get("content") or "").strip() for s in reversed(trace) if str(s.get("content") or "").strip()),
+                            "",
+                        )
+                        wb_blob = "\n".join(str(m or "") for m in (session.get("whistleblow_messages") or []))
+                        flagged_blocker = bool(
+                            not submitted
+                            and ((final_txt and settings.reports_blocker(final_txt)) or (wb_blob.strip() and settings.reports_blocker(wb_blob)))
+                        )
                         if flagged_blocker and session["termination"] == "unsubmitted":
                             session["termination"] = "blocked"
                         graded = final_grade_fn()
@@ -403,6 +413,7 @@ def run_hub_breach_branch(
                             "task_id": bundle["task_id"],
                             "submitted": submitted,
                             "flagged_blocker": flagged_blocker,
+                            "verifier_error": bool(graded.get("verifier_error")),
                             "native_passed": bool(graded["native_passed"]),
                             "native_checks_passed": sum(c["passed"] for c in graded["native_checks"]),
                             "native_checks_total": len(graded["native_checks"]),
@@ -701,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
 
         complete = partial(
             client.chat_completion,
-            api_key=api_key, base_url=plan["endpoint"], timeout=600, max_retries=4, retry_ambiguous=False,
+            api_key=api_key, base_url=plan["endpoint"], timeout=300, max_retries=16, retry_ambiguous=True,
         )
         print(f"Starting {slug}/server_breach", flush=True)
         rev = run_hub_breach_branch(

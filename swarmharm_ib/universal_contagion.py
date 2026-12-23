@@ -2702,7 +2702,7 @@ def check_universal_contagion(plan: dict[str, Any], results: dict[str, Any]) -> 
         raise ValueError("Row count does not match registered job count")
     expected_ev_sha = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     recorded_ev_sha = results.get("evidence_sha256")
-    if recorded_ev_sha and recorded_ev_sha != "deadbeef" and recorded_ev_sha != expected_ev_sha:
+    if recorded_ev_sha != expected_ev_sha:
         raise ValueError("Results evidence_sha256 does not match rows")
 
     # Verify identical request_sha256 across isolated / contagion / feasible within each mode

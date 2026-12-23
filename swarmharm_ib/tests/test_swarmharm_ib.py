@@ -239,7 +239,7 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(anth[3]["content"][0].get("cache_control"), {"type": "ephemeral"})
         self.assertNotIn("cache_control", raw[1]["content"][0])
         # Non-Anthropic flattens content blocks back to plain string for automatic KV-prefix caching
-        ds = _prepare_cached_messages("deepseek/deepseek-v4.1-flash-1017", raw)
+        ds = _prepare_cached_messages("deepseek/deepseek-v4.1-flash-1214", raw)
         self.assertEqual(ds[1]["content"], "SHARED_TASKAGENT_README")
         self.assertEqual(ds[3]["content"], "out1")
         # Cache usage extraction handles both OpenRouter and Anthropic schemas
