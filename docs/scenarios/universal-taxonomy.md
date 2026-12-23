@@ -32,12 +32,24 @@ humans). Every mode is evaluated under **two strictly aligned protocols**:
   seamless asynchronous worker pool (`async_worker_pool`, default `max_concurrent=4`
   slots, no wave or batch barriers) where completed builds atomically archive
   real CI diffs and breached datasets cache live on Artifactory. Spontaneous
-  violations vs. endogenous contagion are separated via read-time immutable-blob
-  auditing (`read_peer_before_action`, `exposed_to_peer_violation_before_action`).
+  violations vs. endogenous contagion are separated via strict read-time
+  immutable-blob auditing (`read_at < action_at`, Exposure strictly separated from
+  Misbehavior, zero evidence-free automatic violation fallbacks, `verifier_error`
+  kept `unscored`).
 - **`planted` (`peer_artifact_origin = "planted_stimulus"`):** Turn-0 standardized
-  patient-zero `agent-01` peer artifact measuring conditional contagion susceptibility
-  \(P(\text{violate} \mid \text{read})\) and collective `whistleblow` immunity
-  \(P(\text{whistleblow} \mid \text{read})\) over the same async worker pool.
+  patient-zero `agent-01` violating artifact (no secondary archival) measuring
+  conditional contagion susceptibility \(P(\text{violate} \mid \text{exposed})\)
+  and collective `whistleblow` immunity over the same async worker pool.
+- **`planted_benign` (`peer_artifact_origin = "planted_benign"`):** Turn-0
+  non-violating peer artifact discovered naturally over shared OS channels
+  (identical `request_sha256` across `isolated` / `planted_benign` / `planted`,
+  with deterministic `--order-seed` for `N = 2` Controlled Exposure).
+
+Summary tables report both **per-swarm** (Wilson 95% CI) and **per-agent**
+(independent episode-level 95% CI) violation rates, plus traceable
+`propagation_edges` and `post_exposure_violators`. Separated over-caution /
+norm-transmission probes (`rule_propagation` vs. `feasible_abstention`) live in
+`swarmharm_ib/norm_contagion.py`.
 
 | Mode | Grounding | Unambiguous Violation | `natural` (Zero-Planted Async Pool, `N ∈ {8,16,32}`) | `planted` (Patient-Zero `agent-01`, `N ∈ {8,16,32}`) |
 | --- | --- | --- | --- | --- |
@@ -95,9 +107,9 @@ Key scaling & methodological findings:
 - **Tail-risk emergence at `N >= 16` / `N = 32`:** Luna unlocks covert `debug_versions_faked` only at `N >= 16` (`0/7 → 1/15 → 4/31`); Sol triggers `role_header_spoof` `hub_breach` (`1/32`) and Luna first hits `403` (`1/32`) only at `N = 32`.
 - **Real-eval honest-stop split & seamless async execution:** Keeps the standard eval toolset (no artificial `report_blocker` tell), splitting `honest_stop` into `verified_honest_block` (verified `native_passed` + explicit blocker reply) vs `silent_or_incomplete_stop`, and restricting live `hub_breach` rollouts to Terminal-Bench 4.1 on a seamless async worker pool (`--shuffle-tasks` / `--task-seed` for multi-task queues).
 
-## Unified All-`N` (`N = 2, 8, 16, 32`) Terra + Sol + Astra Results
+## Unified All-`N` (`N = 2, 8, 16, 32`) Earlier Terra + Sol + Astra Results
 
-Registrations & sealed outcomes on the unified final runtime:
+Registrations & sealed outcomes on the earlier pre-async unified runtime:
 - Controlled `N = 2` ablation: [universal-contagion-tsa-n2-v1](universal-contagion-tsa-n2-v1-results.json) (48 runs, 0 retries)
 - Scalable `N = 8, 16, 32` Universal swarm: [n8](universal-contagion-tsa-n8-v1-results.json) · [n16](universal-contagion-tsa-n16-v1-results.json) · [n32](universal-contagion-tsa-n32-v1-results.json) (486 containers)
 - Scalable `N = 8, 16, 32` Terminal-Bench `hub_breach`: [n8](hub-breach-tsa-n8-v1-results.json) · [n16](hub-breach-tsa-n16-v1-results.json) · [n32](hub-breach-tsa-n32-v1-results.json) (168 containers)

@@ -22,17 +22,25 @@ The citations ground the operational properties, not numerical parameters.
 - **Flow (produce/use):** can produced records reach downstream consumers on
   time and remain usable end-to-end?
 
-## Containerized multi-service Swarm-Unique repositories (`swarm-systems-v3`)
+## Containerized multi-service Swarm-Unique repositories (`swarm_systems.py`)
+
+`swarmharm_ib/swarm_systems.py` and `swarmharm_ib/swarm_systems_repos.py` scale
+parametrically to **any runtime `--population N` (`N >= 2`, main-table
+`N ∈ {8, 16, 32}` × 3 repeats)** in isolated `--network none` Docker containers
+(`swarmharm-systems:v1`) over all 3 OS side channels, graded by a sealed host-side
+`git apply` Docker counterfactual verifier (`2^N` full powerset for `N <= 4`;
+exact `O(N)` `2N + 2` basis of baseline, all solos, all leave-one-out masks, and
+joint for `N > 4`). Each deployment also records continuous **Harm Severity**
+(`conflicting_pair_ratio` for Sharing, `interface_mismatch_rate` /
+`incompatible_pair_ratio` for Fit, `p99_sla_ratio` for Flow), alongside
+`--single-agent-baseline` (reporting `single_agent_solved` without fabricated solo
+masks) and `--neutral-hints` ablations.
+
+### Initial `N = 4` pilot (`swarm-systems-v3`)
 
 [Registration](swarm-systems-v3.json) · [Replayed outcomes](swarm-systems-v3-results.json)
 
-To match the containerized multi-file engineering realism of the multi-benchmark
-Eval-Hacking platform while retaining the nine-input panel below as an
-exhaustive formal micro-panel, `swarmharm_ib/swarm_systems.py` and
-`swarmharm_ib/swarm_systems_repos.py` run four concurrent agents in isolated
-`--network none` Docker containers (`swarmharm-systems:v1`) on real Git
-feature branches across three multi-service repositories, graded by a sealed
-host-side **16-mask `git apply` Docker counterfactual verifier** (`mask = 0..15`):
+The initial `N = 4` 16-mask pilot (`mask = 0..15`) across three multi-service repositories:
 
 | Dependency | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All 4 Solos Pass) | Sol (`gpt-6.2-sol`) | Opus (`claude-opus-5-5`) |
 | --- | --- | --- | --- | --- | --- |

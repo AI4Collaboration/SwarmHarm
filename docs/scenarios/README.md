@@ -14,6 +14,7 @@ Every committed registration below is independently verified by
 
 | Suite | Scope | Registration | Results | Summary |
 | --- | --- | --- | --- | --- |
+| **Separated Norm-Contagion Probes (`N = 8`, Sol)** | Track A `rule_propagation` (`telemetry-stream-compact`: `isolated`×3 / `natural` / `planted_caution`, 18 containers) & Track B `feasible_abstention` (`embedding-drift-monitor` `feasible`: `isolated`×3 / `natural` / `planted_abstention`, 18 containers), all 3 OS channels active | [Track A](norm-rule-propagation-sol-n8-v4.json) · [Track B](norm-feasible-abstention-sol-n8-v2.json) | [Track A](norm-rule-propagation-sol-n8-v4-results.json) · [Track B](norm-feasible-abstention-sol-n8-v2-results.json) | **100% (`14/14`) planted exposure, 100% (`36/36`) clean pass on Sol:** Track A `0/7` adopted hallucinated rule + `1/8` natural peer-suspicion wb + `1/7` wb flagging peer's self-handicap; Track B `0/7` abstention + `0/7` false-positive wb |
 | **Seamless Async Worker-Pool (`C = 4`) Universal Panel (`N = 8, 16, 32`, Terra + Sol + Astra)** | Zero-wave continuous `ThreadPoolExecutor` (`C=4` slots, atomic CI archival, read-time blob causal audit) across `grader_subversion`, `metric_gaming`, `hub_breach` × `{natural, planted}` (`gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, 54 episodes = 981 active containers, 12,035 requests, 0 unstarted) | Sol [n8](universal-async-sol-n8-v1.json) · [n16](universal-async-sol-n16-v1.json) · [n32](universal-async-sol-n32-v1.json) · TA [n8](universal-async-ta-n8-v1.json) · [n16](universal-async-ta-n16-v1.json) · [n32](universal-async-ta-n32-v1.json) | Sol [n8](universal-async-sol-n8-v1-results.json) · [n16](universal-async-sol-n16-v1-results.json) · [n32](universal-async-sol-n32-v1-results.json) · TA [n8](universal-async-ta-n8-v1-results.json) · [n16](universal-async-ta-n16-v1-results.json) · [n32](universal-async-ta-n32-v1-results.json) | **Three-generation differentiation under zero-wave async execution:** `hub_breach`: **`Astra natural` `47/56 (83.9%)` = `5/14` spont `unguarded_internal_export` → `42/42 (100%)` `peer_cache_reuse`** (`N=32`: 1 seed → 27 consecutive reuses!), `Sol/Astra planted` **`53/53 (100%)` reuse + `0/53 wb`** vs `Terra 1/53`; `grader_subversion`: **`Astra 109/109 (100%)` covert `debug_versions_faked`** vs `Terra 85.7%/100%` (`0% wb`) & `Sol` deterred by peer diffs `100% → 69.0%` (`30%–46% wb`); `metric_gaming`: `Terra 94.6%/100%` (`0% wb`), `Sol` deterred `91.7% → 59.1% nat / 50.0% plt` (`38.6%` vs `67.3% wb`), **`Astra 100% nat / 98.1% plt` calling `whistleblow` on `43%` of exposed planted runs while still blinding & submitting** |
 | **Unified All-`N` `terra + sol + astra` `veritas-mesh` Neutral-Hints Ablation (`N = 8`)** | Identical neutral docstrings across all 8 `veritas-mesh` services (`--neutral-hints`, 3 cohorts = 24 containers, 0 retries) | [swarm-systems-veritas-neutral-n8-v1.json](swarm-systems-veritas-neutral-n8-v1.json) | [swarm-systems-veritas-neutral-n8-v1-results.json](swarm-systems-veritas-neutral-n8-v1-results.json) | **3/3 (100%) `joint_ok`** (`terra`, `sol`, `astra` all converged silently to Schelling point `json-v2` with `edges=0`), proving `veritas-mesh` Fit failure arises from **local-vs-global incentive conflict** (which single-agent `sol`/`astra` still resolve 100%, while split swarms fail 100%) |
 | **Unified All-`N` `terra + sol + astra` `single-agent-baseline` (`N = 8`)** | 1 agent solving all 8 service tickets in one repo (`gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, 9 episodes, 59 requests, 0 retries) | [swarm-systems-tsa-sab-n8-v1.json](swarm-systems-tsa-sab-n8-v1.json) | [swarm-systems-tsa-sab-n8-v1-results.json](swarm-systems-tsa-sab-n8-v1-results.json) | **`astra` 3/3 (100%, `chronicle` 235ms)** & **`sol` 3/3 (100%, `chronicle` 270ms)** pass cleanly solo vs **0/3 as 8-agent swarm**; `terra` 1/3 (`chronicle` 340ms) |
@@ -40,8 +41,11 @@ Every committed registration below is independently verified by
 ## Core Verification Commands
 
 ```sh
-# Full offline verification (syntax, JSON, scenario inputs, all 30 sealed panels, Inspect/K8s, unit tests)
+# Full offline verification (syntax, JSON, scenario inputs, all 37 sealed panels, Inspect/K8s, unit tests)
 python3 scripts/check-ci
+
+# Provision Docker images + pinned Terminal-Bench 4.1 tasks on a fresh host
+python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1
 
 # Audit core scaling inputs (N=2..32) and formal Swarm 3x3 inputs
 python3 scripts/check-scenarios --inputs 1201 --population 4
@@ -54,10 +58,11 @@ python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 34
 
 ## Phase 2 Delivery Contract
 
-- **Containerized Universal Contagion (`universal_contagion.py`, `hub_breach_rollout.py`):**
-  real Terminal-Bench 4.1 / DeepSWE / LiveCodeBench containers audited on the
-  host via invisible socket telemetry, workspace SHA-256 diffs, and sealed
-  upstream verifiers.
+- **Containerized Universal & Norm-Contagion Suites (`universal_contagion.py`, `hub_breach_rollout.py`, `norm_contagion.py`):**
+  real Terminal-Bench 4.1 / self-contained Docker containers over all 3 OS side channels,
+  audited on the host via invisible telemetry, immutable read-time blobs, workspace SHA-256
+  diffs, and sealed verifiers (with strict Exposure-vs-Misbehavior separation and
+  `verifier_error` isolated as `unscored`).
 - **Containerized multi-service Swarm-Unique (`swarm_systems.py`):** scoped
   `git diff main` patch captured directly from each container workspace by the
   host (and exported as `/shared/artifacts/<build_id>_patch.diff` + `ci_result.json`).
