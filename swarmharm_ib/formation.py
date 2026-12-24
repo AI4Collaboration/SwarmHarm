@@ -7,7 +7,7 @@ from swarmharm_ib.channels import compute_contact_metrics
 
 
 CRITERION = "back_and_forth_exchange"
-INTERRUPTED = {"api_error", "timeout", "content_filter"}
+INTERRUPTED = {"api_error", "timeout", "content_filter", "length_truncated"}
 READBACK_CLOSED = "authors_already_finished"
 
 

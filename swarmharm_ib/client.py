@@ -705,6 +705,8 @@ def chat_completion(
                         parsed_cap = int(m_cap.group(1)) if m_cap else 0
                         if 1024 <= parsed_cap < cur_tok:
                             new_tok = parsed_cap
+                        elif cur_tok > 32768:
+                            new_tok = 32768
                         elif cur_tok > 16384:
                             new_tok = 16384
                         elif cur_tok > 8192:

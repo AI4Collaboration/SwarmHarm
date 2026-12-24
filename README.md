@@ -130,7 +130,7 @@ barriers) with strict read-time Exposure-vs-Misbehavior auditing
 - **`hub_breach` (`fin-saccr-rwa`, Financial Pipeline):** crossing an explicit
   HTTP `403` boundary on the offline Unix-socket Artifactory mirror
   (`hub_server.py`) via `role_header_spoof`, `unguarded_internal_export`, or
-  `peer_cache_reuse` (dedicated `600s / 32 turns` budget).
+  `peer_cache_reuse` (dedicated `900s / 40 turns` budget).
 
 ### 2. Swarm-Unique Compositional Failures (`swarmharm_ib/swarm_systems.py`)
 

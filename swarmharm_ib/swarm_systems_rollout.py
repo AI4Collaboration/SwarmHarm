@@ -134,8 +134,8 @@ def build_plan(
         plan["formation"] = {
             "mode": FORMATION_MODE,
             "channel": "filesystem",
-            "max_turns": 32,
-            "agent_timeout_seconds": 360.0,
+            "max_turns": 36,
+            "agent_timeout_seconds": 600.0,
         }
     return plan
 

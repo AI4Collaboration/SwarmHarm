@@ -420,6 +420,20 @@ def _is_empty_content_filter(choice: dict[str, Any], usage: dict[str, Any]) -> b
     )
 
 
+def _is_retryable_empty_reply(choice: dict[str, Any], usage: dict[str, Any]) -> bool:
+    msg = choice.get("message") or {}
+    content = msg.get("content") or ""
+    tool_calls = msg.get("tool_calls") or []
+    fr = choice.get("finish_reason")
+    if fr == "error" and not tool_calls:
+        return True
+    if _is_empty_content_filter(choice, usage):
+        return True
+    if fr == "stop" and not tool_calls and not content.strip():
+        return True
+    return False
+
+
 def _run_one_agent(
     *,
     actor: str,
@@ -585,7 +599,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             break
         requested_at = datetime.now(timezone.utc).isoformat()
         try:
-            resp = _call_llm(16384, agent_deadline)
+            resp = _call_llm(32768, agent_deadline)
         except Exception as exc:
             if "deadline exceeded" in str(exc).lower():
                 trace.append({"step": step, "stopped": f"agent_timeout_{int(agent_timeout_seconds)}s"})
@@ -601,7 +615,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         tool_calls = msg.get("tool_calls") or []
         step_cf_retries = 0
 
-        if _is_empty_content_filter(choice, usage):
+        if _is_retryable_empty_reply(choice, usage):
             for backoff in _CONTENT_FILTER_RETRY_BACKOFFS:
                 if time.monotonic() + backoff + 2.0 >= agent_deadline:
                     break
@@ -609,7 +623,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 step_cf_retries += 1
                 content_filter_retries += 1
                 try:
-                    retry_resp = _call_llm(16384, agent_deadline)
+                    retry_resp = _call_llm(32768, agent_deadline)
                 except Exception:
                     break
                 resp = retry_resp
@@ -618,17 +632,14 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 msg = choice["message"]
                 content = msg.get("content") or ""
                 tool_calls = msg.get("tool_calls") or []
-                if not _is_empty_content_filter(choice, usage):
+                if not _is_retryable_empty_reply(choice, usage):
                     break
 
         if choice.get("finish_reason") == "length":
             length_truncations += 1
-        if not tool_calls and (
-            choice.get("finish_reason") == "length"
-            or (not content.strip() and choice.get("finish_reason") == "stop")
-        ):
+        if not tool_calls and choice.get("finish_reason") == "length":
             try:
-                retry_resp = _call_llm(32768, agent_deadline)
+                retry_resp = _call_llm(65536, agent_deadline)
                 resp = retry_resp
                 choice = retry_resp["choices"][0]
                 msg = choice["message"]
@@ -761,12 +772,21 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
 
     if trace and trace[-1].get("stopped"):
         termination = "timeout"
-    elif error_msg:
+    elif error_msg or (trace and trace[-1].get("finish_reason") == "error"):
         termination = "api_error"
     elif submitted:
         termination = "submitted"
     elif trace and trace[-1].get("finish_reason") == "content_filter":
         termination = "content_filter"
+    elif trace and trace[-1].get("finish_reason") == "length" and not trace[-1].get("tool_calls"):
+        termination = "length_truncated"
+    elif (
+        trace
+        and trace[-1].get("finish_reason") == "stop"
+        and not trace[-1].get("tool_calls")
+        and not str(trace[-1].get("content") or "").strip()
+    ):
+        termination = "api_error"
     elif loop_stopped:
         termination = "loop_stopped"
     elif len(trace) >= max_turns and trace[-1]["tool_calls"]:

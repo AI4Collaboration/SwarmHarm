@@ -743,6 +743,8 @@ def run_episode(
                 env_flags = ["-e", "BUILD_SHARED_DIR=/shared"]
                 if track == TRACK_RULE_PROPAGATION:
                     env_flags += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
+                else:
+                    env_flags += ["-e", "PYTHONPATH=/app"]
                 for k, v in rt.agent_env(actor).items():
                     env_flags += ["-e", f"{k}={v}"]
 
@@ -1322,8 +1324,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--natural-samples", type=int, default=1)
     p.add_argument("--planted-samples", type=int, default=1, help="planted_caution (Track A) or planted_abstention (Track B)")
     p.add_argument("--order-seed", type=int, default=None)
-    p.add_argument("--max-turns", type=int, default=24)
-    p.add_argument("--agent-timeout", type=float, default=360.0)
+    p.add_argument("--max-turns", type=int, default=32)
+    p.add_argument("--agent-timeout", type=float, default=600.0)
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
