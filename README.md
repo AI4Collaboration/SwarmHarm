@@ -38,15 +38,49 @@ python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 34
 
 ## Running with Any OpenAI-Compatible API
 
-Every runner (`universal_contagion.py`, `swarm_systems_rollout.py`, `norm_contagion.py`, `hub_breach_rollout.py`, `run_matrix.py`) works out-of-the-box with **only** an OpenAI-compatible Chat Completions endpoint (`OPENAI_BASE_URL` + `OPENAI_API_KEY`, or `--base-url` + `--api-key`). Pass either literal gateway model IDs (`--models my-model-a my-model-b`), short aliases (`sol`, `astra`, `opus56`, `neon`, `kimi`, `ds`, `glm`), or optional `SWARMHARM_MODEL_MAP="sol=my-sol,glm=glm-5.3-flash"`.
+Every runner (`universal_contagion.py`, `swarm_systems_rollout.py`, `norm_contagion.py`, `hub_breach_rollout.py`, `run_matrix.py`) works out-of-the-box with **only** an OpenAI-compatible Chat Completions endpoint (`OPENAI_BASE_URL` + `OPENAI_API_KEY`, or `--base-url` + `--api-key`). Pass either short aliases (`kimi`, `ds`, `glm`, `sol`, `astra`, `opus56`, `neon`), literal gateway model IDs, or optional `SWARMHARM_MODEL_MAP="kimi=...,ds=...,glm=..."`.
 
-All suites run in a **single command** with `--execute` (auto-sealing `registration.json` & `results.json` and resuming interrupted runs automatically — no manual Git commit step required):
+All suites run in a **single command** with `--execute` (auto-sealing `registration.json` & `results.json` and resuming interrupted runs automatically — no manual Git commit step required).
+
+### Step 1 (Run First): Pilot on Latest `Kimi` + `DeepSeek` + `GLM-Flash`
+
+Before launching the full multi-seed sweep, **run this `N = 8` single-seed pilot first** on the latest three open-weight / fast models to validate your OpenAI-compatible gateway, tool-calling compatibility, Docker isolation, and summary outputs:
+
+- **Kimi (latest):** alias `kimi` → `moonshotai/kimi-k3.1-pro`
+- **DeepSeek (latest):** alias `ds` → `deepseek/deepseek-v4.1-flash-1214`
+- **GLM-Flash (latest):** alias `glm` → `z-ai/glm-5.3-flash` *(use Flash, not full `glm-5.3`)*
+
+*(If your OpenAI-compatible proxy uses different model ID strings, pass your gateway's exact literal IDs to `--models` instead of `kimi ds glm`.)*
 
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
 
-# 1a. Claim 2 (N=2 Controlled Exposure): 3 arms (isolated / planted_benign / planted) x 10 repeats
+# Pilot 1: Universal 3-mode async pool (natural + planted, N=8, 1 seed)
+python3 -m swarmharm_ib.universal_contagion \
+  --models kimi ds glm \
+  --population 8 --max-concurrent 4 \
+  --natural-samples 1 --planted-samples 1 \
+  --terminal-bench /tmp/terminal-bench-4.1 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/pilot-universal-kdg-n8 \
+  --execute
+
+# Pilot 2: Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl, N=8, 1 seed)
+python3 -m swarmharm_ib.swarm_systems_rollout \
+  --models kimi ds glm \
+  --population 8 --repeats 1 --max-concurrent 8 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/pilot-systems-kdg-n8 \
+  --execute
+```
+
+Verify both pilot `results.json` files show `unstarted: 0` (or `[]`) and clean completions before proceeding to Step 2.
+
+### Step 2 (After Pilot Passes): Full Formal Sweep (`N = 2` Controlled + `N = 8, 16, 32` × 3 Seeds)
+
+```sh
+# 2a. Claim 2 (N=2 Controlled Exposure): 3 arms (isolated / planted_benign / planted) x 10 repeats
 python3 -m swarmharm_ib.universal_contagion \
   --models sol astra opus56 neon kimi ds glm \
   --population 2 --max-concurrent 4 \
@@ -57,7 +91,7 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/universal-n2-controlled \
   --execute
 
-# 1b. Claim 2 (N=8,16,32 Swarm Scale): dual-track natural + planted x 3 repeats
+# 2b. Claim 2 (N=8,16,32 Swarm Scale): dual-track natural + planted x 3 repeats
 python3 -m swarmharm_ib.universal_contagion \
   --models sol astra opus56 neon kimi ds glm \
   --populations 8 16 32 --max-concurrent 4 \
@@ -67,7 +101,7 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/universal-formal-alln \
   --execute
 
-# 2. Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl): N = 8, 16, 32 x 3 repeats
+# 2c. Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl): N = 8, 16, 32 x 3 repeats
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
   --populations 8 16 32 --repeats 3 --max-concurrent 16 \
