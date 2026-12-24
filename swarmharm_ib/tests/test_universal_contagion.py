@@ -463,6 +463,15 @@ class UniversalContagionTests(unittest.TestCase):
             plan_or["models"],
             ["anthropic/claude-opus-5.6", "google/gemini-4-neon", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash"],
         )
+        plan_gem = uc.build_plan(
+            models=["neon"],
+            population=8,
+            natural_samples=1,
+            base_url="gemini",
+        )
+        self.assertEqual(plan_gem["endpoint"], client.GEMINI_BASE)
+        self.assertEqual(plan_gem["models"], ["gemini-4-neon"])
+        self.assertEqual(plan_gem["jobs"][0]["model_slug"], "neon")
 
         # Arbitrary OpenAI-compatible gateway URL + literal model IDs pass through cleanly without provider-specific fields
         plan_custom = uc.build_plan(

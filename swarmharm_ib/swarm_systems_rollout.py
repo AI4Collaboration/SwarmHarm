@@ -34,7 +34,9 @@ def _source_commit() -> str:
 
 
 def _model_slug(model_id: str) -> str:
-    for base in (client.AXONHUB_BASE, client.OPENROUTER_BASE):
+    if model_id in ("gemini-4-neon", "models/gemini-4-neon"):
+        return "neon"
+    for base in (client.AXONHUB_BASE, client.OPENROUTER_BASE, client.GEMINI_BASE):
         for alias in client.FORMAL_MODELS:
             if client.resolve_model_id(alias, base_url=base) == model_id:
                 return alias

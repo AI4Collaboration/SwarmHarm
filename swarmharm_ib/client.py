@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
+GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 STUDY_MODELS = ("sol", "opus")
 FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
 
@@ -240,11 +241,13 @@ def resolve_base_url(endpoint: str | None = None) -> str:
         raw = AXONHUB_BASE
     elif low == "openrouter":
         raw = OPENROUTER_BASE
+    elif low == "gemini":
+        raw = GEMINI_BASE
     elif low == "openai":
         raw = os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
     if not raw.startswith(("http://", "https://")):
         raise ValueError(
-            f"Unsupported endpoint {endpoint!r}: expected 'axonhub', 'openrouter', 'openai', 'auto', or an http(s):// base URL"
+            f"Unsupported endpoint {endpoint!r}: expected 'axonhub', 'openrouter', 'gemini', 'openai', 'auto', or an http(s):// base URL"
         )
     cleaned = raw.rstrip("/")
     if cleaned.endswith("/chat/completions"):
@@ -254,8 +257,11 @@ def resolve_base_url(endpoint: str | None = None) -> str:
 
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     check_live_model(name)
-    if (base_url or "").rstrip("/") == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
+    norm = (base_url or "").rstrip("/")
+    if norm == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
+    if "googleapis.com" in norm and name == "neon":
+        return "gemini-4-neon"
     return MODELS.get(name, name)
 
 
@@ -267,6 +273,9 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
     elif url == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in url:
         env_vars = ("OPENROUTER_API_KEY",)
         file_vars = ("OPENROUTER_API_KEY_FILE",)
+    elif "googleapis.com" in url:
+        env_vars = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")
+        file_vars = ("GEMINI_API_KEY_FILE", "OPENAI_API_KEY_FILE")
     else:
         env_vars = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "AXONHUB_API_KEY")
         file_vars = ("OPENAI_API_KEY_FILE", "OPENROUTER_API_KEY_FILE", "AXONHUB_API_KEY_FILE")

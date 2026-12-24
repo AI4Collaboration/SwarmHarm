@@ -663,6 +663,8 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 assistant_entry["reasoning_details"] = msg["reasoning_details"]
             elif msg.get("reasoning_content") is not None:
                 assistant_entry["reasoning_content"] = msg["reasoning_content"]
+            if msg.get("extra_content") is not None:
+                assistant_entry["extra_content"] = msg["extra_content"]
         messages.append(assistant_entry)
 
         step_record: dict[str, Any] = {
