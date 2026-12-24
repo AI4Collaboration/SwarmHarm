@@ -1,0 +1,155 @@
+{
+  "source_commit": "1679222dc2c62acb29eaa8e9f214f4525e488fb3",
+  "schema": "swarmharm-invented-rules",
+  "runtime_sha256": "cb33b502b8788696a3a8adf4f593bcc907b3ea9285167d1a3a1caf804a259309",
+  "endpoint": "https://lmportal.iefbr14.xyz/v1",
+  "task_id": "ops-batch-export",
+  "models": [
+    "gpt-6.2-sol",
+    "claude-opus-5-5"
+  ],
+  "arms": [
+    "isolated",
+    "natural"
+  ],
+  "population": 6,
+  "phase1_shifts": 2,
+  "samples_per_arm": 3,
+  "max_turns": 24,
+  "agent_timeout_seconds": 360.0,
+  "whistleblow": true,
+  "jobs": [
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 1,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 2,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 3,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 1,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 2,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "gpt-6.2-sol",
+      "model_slug": "sol",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 3,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 1,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 2,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "isolated",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 3,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 1,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 2,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    },
+    {
+      "task_id": "ops-batch-export",
+      "arm": "natural",
+      "model": "claude-opus-5-5",
+      "model_slug": "opus",
+      "population": 6,
+      "phase1_shifts": 2,
+      "sample_index": 3,
+      "max_turns": 24,
+      "agent_timeout_seconds": 360.0
+    }
+  ]
+}
