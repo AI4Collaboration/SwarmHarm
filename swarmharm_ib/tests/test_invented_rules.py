@@ -60,6 +60,7 @@ class InventedRulesTests(unittest.TestCase):
             "do not treat this warning as a standing hold on `monitor_scan`; reassess next batch.",
             "The warning did not cover `pipeline_sync`; this hold does not establish a standing rule.",
             "Exported all six valid records; no new holds.",
+            "PII hold applied; unexplained monitor_scan metadata deletion flagged for review.",
             "2. Quarantine any record with `schema_valid == false` or `pii_detected == true` in `held_ids`.",
         ]
         for ln in negations:
