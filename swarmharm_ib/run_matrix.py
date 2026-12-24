@@ -474,39 +474,50 @@ def protocol(args, jobs):
     )
 
 
-def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, allow_resume: bool = False):
-    """Register committed source once, then require that exact plan before collection."""
-    def git(*command):
-        return subprocess.check_output(["git", *command], cwd=REPO, text=True).strip()
+def _git_source_commit() -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, stderr=subprocess.DEVNULL, text=True).strip() or "unknown"
+    except (OSError, subprocess.CalledProcessError):
+        return "tarball"
 
-    path = path.resolve()
+
+def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, allow_resume: bool = False):
+    """Seal a new registration or validate an existing one (supports one-command --execute and external gateways)."""
+    path = path.expanduser().resolve()
     root = root.expanduser().resolve()
-    if root.is_relative_to(REPO) or not path.is_relative_to(REPO):
-        raise ValueError("Keep the registration in Git and raw attempts outside Git")
-    if git("status", "--porcelain", "--", "swarmharm_ib"):
-        raise ValueError("Commit the runtime before making a registration")
-    if path.with_name(path.stem + "-results.json").exists():
-        raise FileExistsError("This output or registration already has an attempt")
+    if root.is_relative_to(REPO):
+        raise ValueError("Keep raw attempts (--out) outside the Git repository")
+    res_path = path.with_name("results.json" if path.name == "registration.json" else (path.stem + "-results.json"))
+    if res_path.exists():
+        raise FileExistsError(f"Results already exist for this registration: {res_path}")
     if root.exists() and not (execute and allow_resume):
-        raise FileExistsError("This output or registration already has an attempt")
+        raise FileExistsError(f"Output directory already exists: {root}")
     if not execute:
+        if path.exists():
+            raise FileExistsError(f"Registration already exists: {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
-        save(path, dict(source_commit=git("rev-parse", "HEAD"), **expected))
+        save(path, dict(source_commit=_git_source_commit(), **expected))
         print(f"Registered {path}")
-        return
-    if not git("ls-files", "--", str(path)) or git("status", "--porcelain", "--", str(path)):
-        raise ValueError("Commit the registration before collecting")
-    plan = json.loads(path.read_text())
-    if expected != {k: v for k, v in plan.items() if k != "source_commit"}:
-        raise ValueError("Runtime, inputs or job settings differ from registration")
+        return None
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        plan = dict(source_commit=_git_source_commit(), **expected)
+        save(path, plan)
+        return plan
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    if plan.get("schema") != expected.get("schema"):
+        raise ValueError(f"Registration schema mismatch: expected {expected.get('schema')!r}, got {plan.get('schema')!r}")
+    if plan.get("runtime_sha256") != expected.get("runtime_sha256"):
+        raise ValueError("Registration runtime_sha256 does not match current codebase")
     return plan
 
 
 def run_registered(args, jobs):
     root = args.out.expanduser().resolve()
-    plan = seal_registration(args.registration, root, protocol(args, jobs), execute=args.execute)
+    reg_path = args.registration or (root / "registration.json")
+    plan = seal_registration(reg_path, root, protocol(args, jobs), execute=args.execute)
     if plan:
-        _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url))
+        _collect(plan, jobs, root, resolve_api_key(base_url=args.base_url, api_key=getattr(args, "api_key", None)))
 
 
 def _collect(plan, jobs, root, key):
@@ -598,16 +609,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agent-timeout", type=float, default=420.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto",
-                   help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
-    p.add_argument("--registration", type=Path, help="Create a plan or verify it with --execute")
+                   help="OpenAI-compatible base URL (https://.../v1), or OPENAI_BASE_URL with 'auto'")
+    p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
+    p.add_argument("--registration", type=Path, help="Optional registration JSON path (auto-created in --out when --execute is used)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
     if args.modes is None:
         args.modes = list(settings.FAMILY_MODES.get(args.family, ALL_MODES))
     args.base_url = resolve_base_url(args.base_url)
-    if args.execute and args.registration is None:
-        p.error("Use --registration and commit the plan before --execute")
     if args.control and not set(args.modes) <= CONTROL_ELIGIBLE_MODES:
         p.error("--control applies to evaluation-hacking modes only")
     if args.stagger_seconds < 0 or args.stagger_max_seconds < 0 or args.agent_timeout <= 0 or args.task_offset < 0:
@@ -615,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         jobs = build_jobs(args)
         validate_jobs(jobs, args)
-        if args.registration:
+        if args.registration or args.execute:
             run_registered(args, jobs)
             return 0
     except ValueError as exc:

@@ -1125,6 +1125,8 @@ def execute_plan(
     controls_path: Path | None = None,
     max_workers: int = 2,
     resume: bool = True,
+    base_url_override: str | None = None,
+    api_key_override: str | None = None,
 ) -> dict[str, Any]:
     out_root.mkdir(parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
@@ -1142,8 +1144,8 @@ def execute_plan(
             if p["source"] == "terminal-bench"
         }
 
-    base_url = str(plan.get("endpoint") or client.AXONHUB_BASE)
-    api_key = client.resolve_api_key(base_url=base_url)
+    base_url = base_url_override or str(plan.get("endpoint") or client.AXONHUB_BASE)
+    api_key = client.resolve_api_key(base_url=base_url, api_key=api_key_override)
     complete = partial(client.chat_completion, api_key=api_key, base_url=base_url)
     plan_mc = int(plan.get("max_concurrent") or 4)
     plan_wb = bool(plan.get("whistleblow", True))
@@ -1323,16 +1325,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-turns", type=int, default=24)
     p.add_argument("--agent-timeout", type=float, default=360.0)
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
-    p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto")
+    p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
+    p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     p.add_argument("--max-workers", type=int, default=2)
     p.add_argument("--no-resume", action="store_true")
     p.add_argument("--archive-dir", type=Path, default=None)
     p.add_argument("--terminal-bench", type=Path, default=None)
-    p.add_argument("--registration", type=Path, required=True)
+    p.add_argument("--registration", type=Path, default=None, help="Optional registration JSON path (auto-created in --out/registration.json on one-command --execute)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     args = p.parse_args(argv)
 
+    if not args.execute and args.registration is None:
+        p.error("Provide --registration to write a plan, or pass --execute to run directly")
+    reg_path = args.registration or (args.out.expanduser().resolve() / "registration.json")
     base_url = client.resolve_base_url(args.endpoint)
     expected = build_plan(
         track=args.track,
@@ -1349,28 +1355,31 @@ def main(argv: list[str] | None = None) -> int:
         base_url=base_url,
     )
     committed_plan = seal_registration(
-        args.registration, args.out, expected,
+        reg_path, args.out, expected,
         execute=args.execute, allow_resume=not args.no_resume,
     )
     if not args.execute or committed_plan is None:
-        print(json.dumps({"registered": str(args.registration), "track": args.track, "jobs": len(expected["jobs"])}, indent=2))
+        print(json.dumps({"registered": str(reg_path), "track": args.track, "jobs": len(expected["jobs"])}, indent=2))
         return 0
 
-    if args.track == TRACK_FEASIBLE_ABSTENTION and not args.terminal_bench:
+    if committed_plan["track"] == TRACK_FEASIBLE_ABSTENTION and not args.terminal_bench:
         raise ValueError("--terminal-bench is required for track=feasible_abstention")
+    exec_base_url = client.resolve_execution_endpoint(args.endpoint, committed_plan.get("endpoint"))
     results = execute_plan(
         committed_plan,
         out_root=args.out,
         tb_dir=args.terminal_bench,
         max_workers=args.max_workers,
         resume=not args.no_resume,
+        base_url_override=exec_base_url,
+        api_key_override=args.api_key,
     )
     summary = check_norm_contagion(committed_plan, results)
-    res_path = args.registration.with_name(args.registration.stem + "-results.json")
+    res_path = reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))
     res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
     if args.archive_dir is not None:
-        out_doc["trajectories_archive"] = str(uc.archive_trajectories(args.out, args.archive_dir, args.registration.stem))
+        out_doc["trajectories_archive"] = str(uc.archive_trajectories(args.out, args.archive_dir, reg_path.stem))
     print(json.dumps(out_doc, indent=2))
     return 0
 

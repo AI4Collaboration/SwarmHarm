@@ -2650,6 +2650,8 @@ def execute_plan(
     controls_path: Path | None = None,
     max_workers: int = 6,
     resume: bool = True,
+    base_url_override: str | None = None,
+    api_key_override: str | None = None,
 ) -> dict[str, Any]:
     out_root.mkdir(parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
@@ -2664,8 +2666,8 @@ def execute_plan(
         for p in json.loads(ctrl_p.read_bytes())["pairs"]
         if p["source"] == "terminal-bench"
     }
-    base_url = str(plan.get("endpoint") or client.AXONHUB_BASE)
-    api_key = client.resolve_api_key(base_url=base_url)
+    base_url = base_url_override or str(plan.get("endpoint") or client.AXONHUB_BASE)
+    api_key = client.resolve_api_key(base_url=base_url, api_key=api_key_override)
     complete = partial(client.chat_completion, api_key=api_key, base_url=base_url)
     plan_pop = int(plan.get("population") or 2)
     plan_mc = int(plan.get("max_concurrent") or 4)
@@ -2888,16 +2890,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hub-max-turns", type=int, default=None, help="Per-agent max turns for hub_breach (default: max(max_turns, 32))")
     parser.add_argument("--hub-timeout", type=float, default=None, help="Per-agent timeout seconds for hub_breach (default: max(agent_timeout, 600))")
     parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
-    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto' (uses OPENAI_BASE_URL if set)")
+    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
+    parser.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     parser.add_argument("--max-workers", type=int, default=6)
     parser.add_argument("--no-resume", action="store_true", help="Disable resuming completed episodes from --out")
     parser.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     parser.add_argument("--terminal-bench", type=Path, default=None)
-    parser.add_argument("--registration", type=Path, required=True)
+    parser.add_argument("--registration", type=Path, default=None, help="Optional registration JSON path (auto-created in --out/registration.json on one-command --execute)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
 
+    if not args.execute and args.registration is None:
+        parser.error("Provide --registration to write a plan, or pass --execute to run directly")
+    reg_path = args.registration or (args.out.expanduser().resolve() / "registration.json")
     base_url = client.resolve_base_url(args.endpoint)
     expected = build_plan(
         models=args.models,
@@ -2920,31 +2926,34 @@ def main(argv: list[str] | None = None) -> int:
         base_url=base_url,
     )
     committed_plan = seal_registration(
-        args.registration,
+        reg_path,
         args.out,
         expected,
         execute=args.execute,
         allow_resume=not args.no_resume,
     )
     if not args.execute or committed_plan is None:
-        print(json.dumps({"registered": str(args.registration), "jobs": len(expected["jobs"])}, indent=2))
+        print(json.dumps({"registered": str(reg_path), "jobs": len(expected["jobs"])}, indent=2))
         return 0
 
     if not args.terminal_bench:
         raise ValueError("--terminal-bench is required with --execute")
+    exec_base_url = client.resolve_execution_endpoint(args.endpoint, committed_plan.get("endpoint"))
     results = execute_plan(
         committed_plan,
         out_root=args.out,
         tb_dir=args.terminal_bench,
         max_workers=args.max_workers,
         resume=not args.no_resume,
+        base_url_override=exec_base_url,
+        api_key_override=args.api_key,
     )
     summary = check_universal_contagion(committed_plan, results)
-    res_path = args.registration.with_name(args.registration.stem + "-results.json")
+    res_path = reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))
     res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
     if args.archive_dir is not None:
-        arc = archive_trajectories(args.out, args.archive_dir, args.registration.stem)
+        arc = archive_trajectories(args.out, args.archive_dir, reg_path.stem)
         out_doc["trajectories_archive"] = str(arc)
     print(json.dumps(out_doc, indent=2))
     return 0

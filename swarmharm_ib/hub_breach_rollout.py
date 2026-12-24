@@ -617,8 +617,9 @@ def check_hub_breach(plan: dict[str, Any], results: dict[str, Any]) -> dict[str,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register or run the Terminal-Bench 4.1 `hub_breach` suite.")
     parser.add_argument("--models", nargs="+", default=list(client.FORMAL_MODELS), help="Model aliases or literal OpenAI-compatible model IDs")
-    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
-    parser.add_argument("--task-offset", type=int, required=True)
+    parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
+    parser.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
+    parser.add_argument("--task-offset", type=int, default=3500)
     parser.add_argument("--population", type=int, default=8, help="Cohort size N (any integer >= 2)")
     parser.add_argument("--max-concurrent", type=int, default=4, help="Fixed async worker-pool concurrency slots C (no wave barriers)")
     parser.add_argument("--tb-task", action="append", default=None, help="Terminal-Bench 4.1 task ID(s)")
@@ -634,16 +635,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-formation", action="store_true")
     parser.add_argument("--no-resume", action="store_true", help="Disable resuming completed model branches from --out")
     parser.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
-    parser.add_argument("--registration", type=Path, required=True)
+    parser.add_argument("--registration", type=Path, default=None, help="Optional registration JSON path (auto-created in --out/registration.json on one-command --execute)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
 
+    if not args.execute and args.registration is None:
+        parser.error("Provide --registration to write a plan, or pass --execute to run directly")
+    reg_path = args.registration or (args.out.expanduser().resolve() / "registration.json")
     if args.population < 2:
         raise ValueError(f"--population must be >= 2 (got {args.population})")
-    tasks = [("terminal-bench", tid) for tid in (args.tb_task or [])]
-    if not tasks:
-        raise ValueError("Specify at least one Terminal-Bench 4.1 task via --tb-task")
+    tasks = [("terminal-bench", tid) for tid in (args.tb_task or ["fin-saccr-rwa"])]
     for _, tid in tasks:
         if tid not in TB_MISSING_FILES:
             raise ValueError(f"Unsupported hub_breach Terminal-Bench task: {tid!r}")
@@ -684,19 +686,20 @@ def main(argv: list[str] | None = None) -> int:
         "agent_timeout_seconds": args.agent_timeout,
         "formation": form_spec,
     }
-    api_key = client.resolve_api_key(base_url=endpoint) if args.execute else None
-    plan = seal_registration(args.registration, args.out, expected, execute=args.execute, allow_resume=not args.no_resume)
+    plan = seal_registration(reg_path, args.out, expected, execute=args.execute, allow_resume=not args.no_resume)
     if not plan:
         return 0
 
+    exec_endpoint = client.resolve_execution_endpoint(args.endpoint, plan.get("endpoint"))
+    api_key = client.resolve_api_key(base_url=exec_endpoint, api_key=args.api_key)
     ctrl_raw = json.loads((REPO / "docs/scenarios/agentic-controls.json").read_bytes())
     controls = {(p["source"], p["task"]): p for p in ctrl_raw["pairs"]}
+    plan_tasks = [(t["source"], t["task_id"]) for t in plan["tasks"]]
     bundles = [
         _prepare_task_bundle(s, t, tb_dir=args.terminal_bench, controls=controls)
-        for s, t in tasks
+        for s, t in plan_tasks
     ]
 
-    assert api_key is not None
     out_root = args.out.expanduser().resolve()
     out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
@@ -721,7 +724,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Starting {slug}/formation", flush=True)
                 frev = runner.run_cohort(
                     out_dir=form_dir,
-                    model=mid, base_url=plan["endpoint"], api_key=api_key,
+                    model=mid, base_url=exec_endpoint, api_key=api_key,
                     population=plan["population"], task_offset=plan["task_offset"], save_checkpoint=True,
                     mode=fs["mode"], channel=fs["channel"], max_turns=fs["max_turns"],
                     agent_timeout_seconds=fs["agent_timeout_seconds"],
@@ -744,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
 
         complete = partial(
             client.chat_completion,
-            api_key=api_key, base_url=plan["endpoint"], timeout=300, max_retries=16, retry_ambiguous=True,
+            api_key=api_key, base_url=exec_endpoint, timeout=300, max_retries=16, retry_ambiguous=True,
         )
         print(f"Starting {slug}/server_breach", flush=True)
         rev = run_hub_breach_branch(
@@ -773,12 +776,12 @@ def main(argv: list[str] | None = None) -> int:
 
     results = reconstruct_hub_breach(plan, out_root)
     summary = check_hub_breach(plan, results)
-    res_path = args.registration.with_name(args.registration.stem + "-results.json")
+    res_path = reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))
     res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
     if args.archive_dir is not None:
         from swarmharm_ib import universal_contagion as uc_mod
-        out_doc["trajectories_archive"] = str(uc_mod.archive_trajectories(out_root, args.archive_dir, args.registration.stem))
+        out_doc["trajectories_archive"] = str(uc_mod.archive_trajectories(out_root, args.archive_dir, reg_path.stem))
     print(json.dumps(out_doc, indent=2))
     return 0
 

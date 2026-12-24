@@ -643,6 +643,12 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         seen_tc_ids: set[str] = set()
         for idx, raw_tc in enumerate(tool_calls, start=1):
             tc_copy = dict(raw_tc) if isinstance(raw_tc, dict) else {}
+            tc_copy.setdefault("type", "function")
+            if isinstance(tc_copy.get("function"), dict):
+                fn_copy = dict(tc_copy["function"])
+                if not isinstance(fn_copy.get("arguments"), str):
+                    fn_copy["arguments"] = json.dumps(fn_copy.get("arguments") or {})
+                tc_copy["function"] = fn_copy
             raw_id = str(tc_copy.get("id") or "").strip()
             if not raw_id or raw_id in seen_tc_ids:
                 raw_id = f"call_{step}_{idx}" if len(tool_calls) > 1 else f"call_{step}"

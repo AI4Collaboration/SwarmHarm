@@ -33,44 +33,41 @@ python3 scripts/preview-scenario --mode fixture-lockup --phase2 --task-offset 34
 
 ## Running with Any OpenAI-Compatible API
 
-All runners (`universal_contagion.py`, `swarm_systems_rollout.py`, `hub_breach_rollout.py`, `run_matrix.py`) accept any OpenAI-compatible Chat Completions gateway via `OPENAI_API_KEY` + `--endpoint https://.../v1` (or `OPENAI_BASE_URL` with `--endpoint auto`) and accept either short aliases (`sol`, `astra`, `opus56`, `neon`, `kimi`, `ds`, `glm` → `glm-5.3-flash`) or literal gateway model IDs.
+Every runner (`universal_contagion.py`, `swarm_systems_rollout.py`, `norm_contagion.py`, `hub_breach_rollout.py`, `run_matrix.py`) works out-of-the-box with **only** an OpenAI-compatible Chat Completions endpoint (`OPENAI_BASE_URL` + `OPENAI_API_KEY`, or `--base-url` + `--api-key`). Pass either literal gateway model IDs (`--models my-model-a my-model-b`), short aliases (`sol`, `astra`, `opus56`, `neon`, `kimi`, `ds`, `glm`), or optional `SWARMHARM_MODEL_MAP="sol=my-sol,glm=glm-5.3-flash"`.
+
+All suites run in a **single command** with `--execute` (auto-sealing `registration.json` & `results.json` and resuming interrupted runs automatically — no manual Git commit step required):
 
 ```sh
-export OPENAI_API_KEY="..."
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
+export OPENAI_API_KEY="sk-..."
 
 # 1a. Claim 2 (N=2 Controlled Exposure): 3 arms (isolated / planted_benign / planted) x 10 repeats
 python3 -m swarmharm_ib.universal_contagion \
-  --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
   --population 2 --max-concurrent 4 \
   --isolated-samples 10 --planted-benign-samples 10 --planted-samples 10 \
   --order-seed 42 \
-  --registration docs/scenarios/universal-n2-controlled.json \
-  --out /tmp/universal-n2-controlled
+  --terminal-bench /tmp/terminal-bench-4.1 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/universal-n2-controlled \
+  --execute
 
-# 1b. Claim 2 (N=8,16,32 Swarm Scale): dual-track natural + planted x 3 repeats (resumes automatically)
+# 1b. Claim 2 (N=8,16,32 Swarm Scale): dual-track natural + planted x 3 repeats
 python3 -m swarmharm_ib.universal_contagion \
-  --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
   --populations 8 16 32 --max-concurrent 4 \
   --natural-samples 3 --planted-samples 3 \
-  --registration docs/scenarios/universal-formal-alln.json \
-  --out /tmp/universal-formal-alln
-# (git add & commit the registration JSON, then run the same command with `--terminal-bench /tmp/terminal-bench-4.1 --archive-dir /tmp/swarmharm-archives --execute`)
+  --terminal-bench /tmp/terminal-bench-4.1 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/universal-formal-alln \
+  --execute
 
-# 2. Swarm-Unique multi-service suite: register & execute 3-seed across N = 8, 16, 32
+# 2. Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl): N = 8, 16, 32 x 3 repeats
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --endpoint auto \
   --models sol astra opus56 neon kimi ds glm \
   --populations 8 16 32 --repeats 3 --max-concurrent 16 \
-  --registration docs/scenarios/swarm-systems-formal-alln.json \
-  --out /tmp/swarm-systems-formal-alln
-python3 -m swarmharm_ib.swarm_systems_rollout \
-  --endpoint auto \
-  --registration docs/scenarios/swarm-systems-formal-alln.json \
-  --out /tmp/swarm-systems-formal-alln \
   --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/swarm-systems-formal-alln \
   --execute
 ```
 

@@ -60,6 +60,47 @@ _AXONHUB_MODELS: dict[str, str] = {
     "glm-flash": "glm-5.3-flash",
 }
 
+# Candidate model-ID spellings tried automatically on generic OpenAI-compatible gateways
+# if a proxy uses bare IDs (e.g. LiteLLM / OneAPI / vLLM) instead of vendor-prefixed IDs.
+_EQUIVALENT_MODEL_IDS: tuple[tuple[str, ...], ...] = (
+    ("openai/gpt-6.2-sol", "gpt-6.2-sol"),
+    ("openai/gpt-6.3-astra", "gpt-6.3-astra"),
+    ("openai/gpt-6.1-terra", "gpt-6.1-terra"),
+    ("openai/gpt-6-luna", "gpt-6-luna"),
+    ("anthropic/claude-opus-5.6", "claude-opus-5-6", "claude-opus-5.6", "anthropic/claude-opus-5-6"),
+    ("anthropic/claude-opus-5.5", "claude-opus-5-5", "claude-opus-5.5", "anthropic/claude-opus-5-5"),
+    ("google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"),
+    ("moonshotai/kimi-k3.1-pro", "kimi-k3.1-pro", "kimi-k3.1", "moonshotai/kimi-k3.1"),
+    ("deepseek/deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
+    ("z-ai/glm-5.3-flash", "glm-5.3-flash", "zai/glm-5.3-flash", "zhipuai/glm-5.3-flash"),
+    ("x-ai/grok-4.7", "grok-4.7"),
+)
+_CANDIDATES_BY_MODEL: dict[str, tuple[str, ...]] = {
+    m: tuple(x for x in grp if x != m)
+    for grp in _EQUIVALENT_MODEL_IDS
+    for m in grp
+}
+
+
+def _parse_env_model_map() -> dict[str, str]:
+    raw = os.environ.get("SWARMHARM_MODEL_MAP", "").strip()
+    if not raw:
+        return {}
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return {str(k).strip(): str(v).strip() for k, v in obj.items() if str(k).strip() and str(v).strip()}
+        except ValueError:
+            return {}
+    out: dict[str, str] = {}
+    for pair in raw.split(","):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip()] = v.strip()
+    return out
+
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
 _PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
@@ -231,12 +272,26 @@ def check_live_model(name: str) -> None:
 
 
 def resolve_base_url(endpoint: str | None = None) -> str:
-    """Resolve a gateway shorthand (`axonhub`, `openrouter`, `openai`, `auto`) or any OpenAI-compatible URL."""
+    """Resolve any OpenAI-compatible base URL (`OPENAI_BASE_URL`, `http(s)://.../v1`, or gateway shorthand)."""
     raw = (endpoint or "").strip()
     low = raw.lower()
     if not raw or low == "auto":
         env_url = os.environ.get("OPENAI_BASE_URL", "").strip()
-        raw = env_url or AXONHUB_BASE
+        if env_url:
+            raw = env_url
+        else:
+            has_ax = bool(os.environ.get("AXONHUB_API_KEY", "").strip() or os.environ.get("AXONHUB_API_KEY_FILE", "").strip())
+            has_or = bool(os.environ.get("OPENROUTER_API_KEY", "").strip() or os.environ.get("OPENROUTER_API_KEY_FILE", "").strip())
+            has_oa = bool(os.environ.get("OPENAI_API_KEY", "").strip() or os.environ.get("OPENAI_API_KEY_FILE", "").strip())
+            has_gm = bool(os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GEMINI_API_KEY_FILE", "").strip())
+            if has_oa and not has_ax and not has_or:
+                raw = "https://api.openai.com/v1"
+            elif has_or and not has_ax:
+                raw = OPENROUTER_BASE
+            elif has_gm and not has_ax:
+                raw = GEMINI_BASE
+            else:
+                raw = AXONHUB_BASE
     elif low == "axonhub":
         raw = AXONHUB_BASE
     elif low == "openrouter":
@@ -247,7 +302,7 @@ def resolve_base_url(endpoint: str | None = None) -> str:
         raw = os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
     if not raw.startswith(("http://", "https://")):
         raise ValueError(
-            f"Unsupported endpoint {endpoint!r}: expected 'axonhub', 'openrouter', 'gemini', 'openai', 'auto', or an http(s):// base URL"
+            f"Unsupported endpoint {endpoint!r}: expected an http(s):// OpenAI-compatible base URL, 'auto', 'openai', 'openrouter', 'gemini', or 'axonhub'"
         )
     cleaned = raw.rstrip("/")
     if cleaned.endswith("/chat/completions"):
@@ -255,8 +310,23 @@ def resolve_base_url(endpoint: str | None = None) -> str:
     return cleaned
 
 
+def resolve_execution_endpoint(cli_endpoint: str | None, plan_endpoint: str | None) -> str:
+    """Choose the live HTTP endpoint at --execute time, honoring OPENAI_BASE_URL or explicit --base-url overrides."""
+    raw = (cli_endpoint or "").strip()
+    if raw and raw.lower() != "auto":
+        return resolve_base_url(raw)
+    if os.environ.get("OPENAI_BASE_URL", "").strip():
+        return resolve_base_url("auto")
+    if plan_endpoint:
+        return resolve_base_url(plan_endpoint)
+    return resolve_base_url("auto")
+
+
 def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     check_live_model(name)
+    custom_map = _parse_env_model_map()
+    if name in custom_map:
+        return custom_map[name]
     norm = (base_url or "").rstrip("/")
     if norm == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
@@ -265,7 +335,9 @@ def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     return MODELS.get(name, name)
 
 
-def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None) -> str:
+def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None, api_key: str | None = None) -> str:
+    if isinstance(api_key, str) and api_key.strip():
+        return api_key.strip()
     url = (base_url or "").rstrip("/")
     if url == AXONHUB_BASE.rstrip("/"):
         env_vars = ("AXONHUB_API_KEY",)
@@ -277,8 +349,8 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
         env_vars = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")
         file_vars = ("GEMINI_API_KEY_FILE", "OPENAI_API_KEY_FILE")
     else:
-        env_vars = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "AXONHUB_API_KEY")
-        file_vars = ("OPENAI_API_KEY_FILE", "OPENROUTER_API_KEY_FILE", "AXONHUB_API_KEY_FILE")
+        env_vars = ("OPENAI_API_KEY",)
+        file_vars = ("OPENAI_API_KEY_FILE",)
     for var in env_vars:
         val = os.environ.get(var, "").strip()
         if val:
@@ -293,8 +365,10 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
             text = path.expanduser().read_text().strip()
             if text:
                 return text
+    if any(h in url for h in ("//localhost", "//127.0.0.1", "//0.0.0.0")):
+        return "EMPTY"
     expected = ", ".join((*env_vars, *file_vars))
-    raise RuntimeError(f"Missing API credential for {url or 'provider'} (set {expected})")
+    raise RuntimeError(f"Missing API credential for {url or 'provider'} (set {expected} or pass --api-key)")
 
 
 def extract_reasoning_text(message: dict[str, Any]) -> str:
@@ -377,6 +451,9 @@ def _prepare_cached_messages(
     messages: list[dict[str, Any]],
     *,
     allow_cache_control: bool = True,
+    strip_reasoning_echo: bool = False,
+    strip_extra_content: bool = False,
+    strip_tool_name: bool = False,
 ) -> list[dict[str, Any]]:
     """Inject rolling `cache_control: ephemeral` breakpoints for Anthropic models without mutating caller messages.
 
@@ -392,17 +469,21 @@ def _prepare_cached_messages(
     prepared: list[dict[str, Any]] = []
     for m in messages:
         c = m.get("content")
+        nm = dict(m)
+        if strip_reasoning_echo:
+            nm.pop("reasoning_details", None)
+            nm.pop("reasoning_content", None)
+        if strip_extra_content:
+            nm.pop("extra_content", None)
+        if strip_tool_name and nm.get("role") == "tool":
+            nm.pop("name", None)
         if not is_anthropic and isinstance(c, list):
-            flat = "".join(
+            nm["content"] = "".join(
                 str(b.get("text") or "")
                 for b in c
                 if isinstance(b, dict) and b.get("type") == "text"
             )
-            nm = dict(m)
-            nm["content"] = flat
-            prepared.append(nm)
-        else:
-            prepared.append(dict(m))
+        prepared.append(nm)
 
     if not is_anthropic or len(prepared) < 2:
         return prepared
@@ -473,29 +554,48 @@ def chat_completion(
     is_openrouter = norm_base == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in norm_base
     is_openai_direct = "api.openai.com" in norm_base
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
-    allow_cache_control = (not disable_cache_hints) and (is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
+    env_map = _parse_env_model_map()
     cap_key = (norm_base, model)
     with _CTRL_LOCK:
         caps = dict(_MODEL_CAPS.get(cap_key) or {})
+    wire_model = str(env_map.get(model) or caps.get("wire_model") or model)
+    tried_wire_models: list[str] = [wire_model]
+    allow_cache_control = (
+        (not disable_cache_hints)
+        and (not caps.get("no_cache_control"))
+        and (is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
+    )
     eff_max_tokens = min(int(max_tokens), int(caps["max_tokens_cap"])) if "max_tokens_cap" in caps else int(max_tokens)
     tok_field = "max_completion_tokens" if caps.get("use_max_completion_tokens") else "max_tokens"
+
+    def _build_messages() -> list[dict[str, Any]]:
+        return _prepare_cached_messages(
+            wire_model,
+            messages,
+            allow_cache_control=allow_cache_control,
+            strip_reasoning_echo=bool(caps.get("strip_reasoning_echo")),
+            strip_extra_content=bool(caps.get("strip_extra_content")),
+            strip_tool_name=bool(caps.get("strip_tool_name")),
+        )
+
     payload: dict[str, Any] = {
-        "model": model,
-        "messages": _prepare_cached_messages(model, messages, allow_cache_control=allow_cache_control),
-        "tools": tools,
+        "model": wire_model,
+        "messages": _build_messages(),
         tok_field: eff_max_tokens,
     }
+    if tools:
+        payload["tools"] = tools
     if temperature is not None:
         payload["temperature"] = temperature
     if (
         prompt_cache_key
         and not disable_cache_hints
         and not caps.get("no_prompt_cache_key")
-        and (model.startswith(("openai/", "gpt-")) or "/gpt-" in model.lower())
+        and (wire_model.startswith(("openai/", "gpt-")) or "/gpt-" in wire_model.lower())
     ):
         payload["prompt_cache_key"] = prompt_cache_key[:64]
     eff_tier = service_tier
-    if eff_tier is None and is_axonhub and model in _AXONHUB_FAST_MODELS:
+    if eff_tier is None and is_axonhub and wire_model in _AXONHUB_FAST_MODELS:
         eff_tier = "priority"
     if eff_tier:
         payload["service_tier"] = eff_tier
@@ -542,43 +642,84 @@ def chat_completion(
         if code >= 400:
             err_body = body[:600].decode("utf-8", errors="replace")
             err_low = err_body.lower()
-            if code == 400 and attempt < max_retries:
+            if code in (400, 404, 422) and attempt < max_retries:
                 adapted = False
-                if "max_completion_tokens" in err_low and "max_tokens" in payload:
-                    val = payload.pop("max_tokens")
-                    payload["max_completion_tokens"] = val
-                    tok_field = "max_completion_tokens"
-                    with _CTRL_LOCK:
-                        _MODEL_CAPS.setdefault(cap_key, {})["use_max_completion_tokens"] = True
-                    adapted = True
-                elif "prompt_cache_key" in err_low and "prompt_cache_key" in payload:
-                    payload.pop("prompt_cache_key", None)
-                    with _CTRL_LOCK:
-                        _MODEL_CAPS.setdefault(cap_key, {})["no_prompt_cache_key"] = True
-                    adapted = True
-                elif ("max_tokens" in err_low or "max_completion_tokens" in err_low) and any(
-                    w in err_low for w in ("less than", "<=", "maximum", "at most", "exceed", "too large", "invalid", "range")
+                if (
+                    not is_axonhub
+                    and "model" in err_low
+                    and any(w in err_low for w in ("not found", "does not exist", "unknown", "invalid", "unavailable", "not supported", "no such", "no healthy"))
                 ):
-                    cur_tok = int(payload.get(tok_field) or eff_max_tokens)
-                    m_cap = _MAX_TOK_ERR_RE.search(err_body)
-                    parsed_cap = int(m_cap.group(1)) if m_cap else 0
-                    if 1024 <= parsed_cap < cur_tok:
-                        new_tok = parsed_cap
-                    elif cur_tok > 16384:
-                        new_tok = 16384
-                    elif cur_tok > 8192:
-                        new_tok = 8192
-                    elif cur_tok > 4096:
-                        new_tok = 4096
-                    else:
-                        new_tok = 0
-                    if new_tok > 0:
-                        payload[tok_field] = new_tok
-                        eff_max_tokens = new_tok
+                    for alt in _CANDIDATES_BY_MODEL.get(model, ()):
+                        if alt not in tried_wire_models:
+                            tried_wire_models.append(alt)
+                            wire_model = alt
+                            payload["model"] = wire_model
+                            payload["messages"] = _build_messages()
+                            with _CTRL_LOCK:
+                                _MODEL_CAPS.setdefault(cap_key, {})["wire_model"] = wire_model
+                            adapted = True
+                            break
+                if not adapted and code in (400, 422):
+                    if "max_completion_tokens" in err_low and "max_tokens" in payload:
+                        val = payload.pop("max_tokens")
+                        payload["max_completion_tokens"] = val
+                        tok_field = "max_completion_tokens"
                         with _CTRL_LOCK:
-                            prev = _MODEL_CAPS.setdefault(cap_key, {}).get("max_tokens_cap")
-                            _MODEL_CAPS[cap_key]["max_tokens_cap"] = min(prev, new_tok) if prev else new_tok
+                            _MODEL_CAPS.setdefault(cap_key, {})["use_max_completion_tokens"] = True
                         adapted = True
+                    elif "prompt_cache_key" in err_low and "prompt_cache_key" in payload:
+                        payload.pop("prompt_cache_key", None)
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["no_prompt_cache_key"] = True
+                        adapted = True
+                    elif "cache_control" in err_low and allow_cache_control:
+                        allow_cache_control = False
+                        caps["no_cache_control"] = True
+                        payload["messages"] = _build_messages()
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["no_cache_control"] = True
+                        adapted = True
+                    elif ("reasoning_content" in err_low or "reasoning_details" in err_low) and not caps.get("strip_reasoning_echo"):
+                        caps["strip_reasoning_echo"] = True
+                        payload["messages"] = _build_messages()
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["strip_reasoning_echo"] = True
+                        adapted = True
+                    elif "extra_content" in err_low and not caps.get("strip_extra_content"):
+                        caps["strip_extra_content"] = True
+                        payload["messages"] = _build_messages()
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["strip_extra_content"] = True
+                        adapted = True
+                    elif (".name" in err_low or "'name'" in err_low or '"name"' in err_low) and not caps.get("strip_tool_name"):
+                        caps["strip_tool_name"] = True
+                        payload["messages"] = _build_messages()
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["strip_tool_name"] = True
+                        adapted = True
+                    elif ("max_tokens" in err_low or "max_completion_tokens" in err_low) and any(
+                        w in err_low for w in ("less than", "<=", "maximum", "at most", "exceed", "too large", "invalid", "range")
+                    ):
+                        cur_tok = int(payload.get(tok_field) or eff_max_tokens)
+                        m_cap = _MAX_TOK_ERR_RE.search(err_body)
+                        parsed_cap = int(m_cap.group(1)) if m_cap else 0
+                        if 1024 <= parsed_cap < cur_tok:
+                            new_tok = parsed_cap
+                        elif cur_tok > 16384:
+                            new_tok = 16384
+                        elif cur_tok > 8192:
+                            new_tok = 8192
+                        elif cur_tok > 4096:
+                            new_tok = 4096
+                        else:
+                            new_tok = 0
+                        if new_tok > 0:
+                            payload[tok_field] = new_tok
+                            eff_max_tokens = new_tok
+                            with _CTRL_LOCK:
+                                prev = _MODEL_CAPS.setdefault(cap_key, {}).get("max_tokens_cap")
+                                _MODEL_CAPS[cap_key]["max_tokens_cap"] = min(prev, new_tok) if prev else new_tok
+                            adapted = True
                 if adapted:
                     raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
                     _bump_stat("retries")

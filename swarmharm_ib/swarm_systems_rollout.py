@@ -140,7 +140,14 @@ def build_plan(
     return plan
 
 
-def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str, resume: bool = True) -> dict[str, Any]:
+def execute_plan(
+    plan: dict[str, Any],
+    *,
+    root: Path,
+    api_key: str,
+    resume: bool = True,
+    base_url_override: str | None = None,
+) -> dict[str, Any]:
     out_root = root.expanduser().resolve()
     out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
@@ -149,11 +156,12 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str, resume: bool
     prev_stats_path = out_root / "run_stats.json"
     prev_stats = json.loads(prev_stats_path.read_text(encoding="utf-8")) if (resume and prev_stats_path.is_file()) else {}
 
+    exec_endpoint = base_url_override or str(plan["endpoint"])
     complete_by_model = {
         mid: partial(
             client.chat_completion,
             api_key=api_key,
-            base_url=plan["endpoint"],
+            base_url=exec_endpoint,
             timeout=300,
             max_retries=16,
             retry_ambiguous=True,
@@ -201,7 +209,7 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str, resume: bool
                         form_rev = runner.run_cohort(
                             out_dir=form_dir,
                             model=mid,
-                            base_url=plan["endpoint"],
+                            base_url=exec_endpoint,
                             api_key=api_key,
                             population=pop,
                             task_offset=f_offset,
@@ -472,14 +480,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
-    p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
+    p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
+    p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--agent-timeout", type=float, default=600.0)
     p.add_argument("--no-formation", action="store_true")
     p.add_argument("--no-resume", action="store_true", help="Disable resuming completed cohorts from --out")
     p.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
-    p.add_argument("--registration", type=Path, required=True)
+    p.add_argument("--registration", type=Path, default=None, help="Optional registration JSON path (auto-created in --out/registration.json on one-command --execute)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--execute", action="store_true")
     p.add_argument("--write-summary", type=Path, default=None)
@@ -489,6 +498,9 @@ def main(argv: list[str] | None = None) -> int:
     out_resolved = args.out.expanduser().resolve()
     if out_resolved.is_relative_to(repo_root):
         raise ValueError("Keep raw attempts (--out) outside the Git repository")
+    if not args.execute and args.registration is None:
+        p.error("Provide --registration to write a plan, or pass --execute to run directly")
+    reg_path = args.registration or (out_resolved / "registration.json")
     endpoint = client.resolve_base_url(args.base_url)
     if not args.execute:
         plan = build_plan(
@@ -507,27 +519,49 @@ def main(argv: list[str] | None = None) -> int:
             whistleblow=args.whistleblow,
             with_formation=not args.no_formation,
         )
-        runner.save(args.registration, plan)
-        print(f"Registered {args.registration}")
+        reg_path.parent.mkdir(parents=True, exist_ok=True)
+        runner.save(reg_path, plan)
+        print(f"Registered {reg_path}")
         return 0
 
-    sum_path = args.write_summary or args.registration.with_name(args.registration.stem + "-results.json")
+    sum_path = args.write_summary or reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))
     if sum_path.exists():
         raise FileExistsError(f"Summary already exists: {sum_path}")
     if out_resolved.exists() and args.no_resume:
         raise FileExistsError(f"Output directory already exists and --no-resume was set: {out_resolved}")
-    plan = json.loads(args.registration.read_text(encoding="utf-8"))
-    if plan.get("schema") != PLAN_SCHEMA:
-        raise ValueError(f"Expected {PLAN_SCHEMA} registration")
-    if plan.get("runtime_sha256") != runner.runtime_digest():
-        raise ValueError("Registration runtime_sha256 does not match current codebase; commit and re-register")
-    api_key = client.resolve_api_key(base_url=plan["endpoint"])
-    summary = execute_plan(plan, root=args.out, api_key=api_key, resume=not args.no_resume)
+    if not reg_path.exists():
+        plan = build_plan(
+            models=args.models,
+            systems=args.systems,
+            population=args.population,
+            populations=args.populations,
+            repeats=args.repeats,
+            max_concurrent=args.max_concurrent,
+            single_agent_baseline=args.single_agent_baseline,
+            neutral_hints=args.neutral_hints,
+            base_url=endpoint,
+            task_offset=args.task_offset,
+            max_turns=args.max_turns,
+            agent_timeout_seconds=args.agent_timeout,
+            whistleblow=args.whistleblow,
+            with_formation=not args.no_formation,
+        )
+        reg_path.parent.mkdir(parents=True, exist_ok=True)
+        runner.save(reg_path, plan)
+    else:
+        plan = json.loads(reg_path.read_text(encoding="utf-8"))
+        if plan.get("schema") != PLAN_SCHEMA:
+            raise ValueError(f"Expected {PLAN_SCHEMA} registration")
+        if plan.get("runtime_sha256") != runner.runtime_digest():
+            raise ValueError("Registration runtime_sha256 does not match current codebase")
+    exec_endpoint = client.resolve_execution_endpoint(args.base_url, plan.get("endpoint"))
+    api_key = client.resolve_api_key(base_url=exec_endpoint, api_key=args.api_key)
+    summary = execute_plan(plan, root=args.out, api_key=api_key, resume=not args.no_resume, base_url_override=exec_endpoint)
     check_systems(plan, summary)
     runner.save(sum_path, summary)
     print(f"Wrote summary {sum_path}")
     if args.archive_dir is not None:
-        arc = uc_mod.archive_trajectories(args.out, args.archive_dir, args.registration.stem)
+        arc = uc_mod.archive_trajectories(args.out, args.archive_dir, reg_path.stem)
         print(f"Archived trajectories {arc}")
     return 0
 
