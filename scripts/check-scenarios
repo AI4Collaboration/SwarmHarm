@@ -20,7 +20,6 @@ from swarmharm_ib import (
     formation,
     invented_rules,
     matrix_audit,
-    norm_contagion,
     operations,
     runner,
     scenarios,
@@ -468,14 +467,12 @@ def check_unified_inputs():
             "swarmharm-cohorts-v5",
             swarm_systems_rollout.PLAN_SCHEMA,
             universal_contagion.PLAN_SCHEMA,
-            norm_contagion.PLAN_SCHEMA,
             invented_rules.PLAN_SCHEMA,
         ):
             res_path = plan_path.with_name(plan_path.stem + "-results.json")
             if res_path.is_file():
                 verify = (
                     invented_rules.check_invented_rules if schema == invented_rules.PLAN_SCHEMA
-                    else norm_contagion.check_norm_contagion if schema == norm_contagion.PLAN_SCHEMA
                     else (
                         universal_contagion.check_universal_contagion if schema == universal_contagion.PLAN_SCHEMA
                         else (
@@ -543,9 +540,8 @@ if __name__ == "__main__":
     plan = load(args.plan)
     systems_pilot = plan["schema"] == swarm_systems_rollout.PLAN_SCHEMA
     uc_pilot = plan["schema"] == universal_contagion.PLAN_SCHEMA
-    nc_pilot = plan["schema"] == norm_contagion.PLAN_SCHEMA
     ir_pilot = plan["schema"] == invented_rules.PLAN_SCHEMA
-    require(systems_pilot or uc_pilot or nc_pilot or ir_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+    require(systems_pilot or uc_pilot or ir_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
@@ -556,8 +552,6 @@ if __name__ == "__main__":
             data = swarm_systems_rollout.reconstruct_systems(plan, args.root)
         elif uc_pilot:
             data = universal_contagion.reconstruct_universal_contagion(plan, args.root)
-        elif nc_pilot:
-            data = norm_contagion.reconstruct_norm_contagion(plan, args.root)
         elif ir_pilot:
             data = invented_rules.reconstruct_invented_rules(plan, args.root)
         else:
@@ -569,7 +563,6 @@ if __name__ == "__main__":
         data = load(path)
     counts = (
         invented_rules.check_invented_rules(plan, data) if ir_pilot
-        else norm_contagion.check_norm_contagion(plan, data) if nc_pilot
         else (
             universal_contagion.check_universal_contagion(plan, data) if uc_pilot
             else (

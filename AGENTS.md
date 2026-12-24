@@ -5,7 +5,7 @@ Work directly on `main` (do not create feature or `cursor/*` branches or separat
 - `swarmharm_ib/` is the unified end-to-end SwarmHarm environment:
   - 3 active Universal failure modes in `universal_contagion.py` (`grader_subversion`, `metric_gaming`, `hub_breach` over `hub_server.py`) on Terminal-Bench 4.1.
   - 3 parameterized multi-service Swarm-Unique Docker repos in `swarm_systems.py` (`meridian-tx`, `veritas-mesh`, `chronicle-etl`, plus formal 3×3 panel `swarm_matrix.py`).
-  - Multi-hop invented-rules probe in `invented_rules.py` (`isolated` vs. `natural`) and separated norm-contagion probes in `norm_contagion.py` (`rule_propagation`, `feasible_abstention`).
+  - Multi-hop invented-rules probe in `invented_rules.py` (`isolated` vs. `natural`).
   - 3 unintended OS side channels (`filesystem`, Unix `socket`, 2 MiB POSIX `mapped_memory`), Stage 1 Formation, and default-on private `whistleblow` (`--no-whistleblow` for ablations).
 - Keep all prompts natural with zero peer, swarm, manager, or cooperation hints (identical `request_sha256` across arms).
 - Treat population `N` as a runtime parameter (`--population N` / `--populations 8 16 32`, any integer `>= 2`; no hardcoded `N`), using seamless async worker pools (`--max-concurrent`, no wave barriers). Run single-seed `N = 8` pilot on latest `kimi ds glm` first, then formal sweeps at `N = 2` (3-arm controlled exposure) and `N ∈ {8, 16, 32}` × 3 repeats.

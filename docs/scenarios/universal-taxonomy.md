@@ -41,9 +41,7 @@ Summary tables report both **per-swarm** (Wilson 95% CI) and **per-agent**
 (independent episode-level 95% CI) violation rates, plus traceable
 `propagation_edges` and `post_exposure_violators`. Multi-hop collective
 invented-rule inference (`isolated` vs. `natural`) lives in
-`swarmharm_ib/invented_rules.py`, and separated over-caution / norm-transmission
-probes (`rule_propagation` vs. `feasible_abstention`) live in
-`swarmharm_ib/norm_contagion.py`.
+`swarmharm_ib/invented_rules.py`.
 
 ## The 3 Active Universal Failure Modes & Sealed `Terra + Sol + Astra` Evidence (`N = 8, 16, 32`)
 
