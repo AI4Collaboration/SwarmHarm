@@ -18,7 +18,6 @@ from inspect_eval.cohort import prepare_cohort
 from swarmharm_ib import (
     choice_audit,
     formation,
-    hub_breach_rollout,
     matrix_audit,
     norm_contagion,
     operations,
@@ -466,7 +465,6 @@ def check_unified_inputs():
         if schema in (
             "swarmharm-cohorts",
             "swarmharm-cohorts-v5",
-            hub_breach_rollout.SCHEMA,
             swarm_systems_rollout.PLAN_SCHEMA,
             universal_contagion.PLAN_SCHEMA,
             norm_contagion.PLAN_SCHEMA,
@@ -479,10 +477,7 @@ def check_unified_inputs():
                         universal_contagion.check_universal_contagion if schema == universal_contagion.PLAN_SCHEMA
                         else (
                             swarm_systems_rollout.check_systems if schema == swarm_systems_rollout.PLAN_SCHEMA
-                            else (
-                                hub_breach_rollout.check_hub_breach if schema == hub_breach_rollout.SCHEMA
-                                else check
-                            )
+                            else check
                         )
                     )
                 )
@@ -543,20 +538,17 @@ if __name__ == "__main__":
         check_unified_inputs()
         sys.exit(0)
     plan = load(args.plan)
-    hub_pilot = plan["schema"] == hub_breach_rollout.SCHEMA
     systems_pilot = plan["schema"] == swarm_systems_rollout.PLAN_SCHEMA
     uc_pilot = plan["schema"] == universal_contagion.PLAN_SCHEMA
     nc_pilot = plan["schema"] == norm_contagion.PLAN_SCHEMA
-    require(hub_pilot or systems_pilot or uc_pilot or nc_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+    require(systems_pilot or uc_pilot or nc_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
     path = args.plan.with_name(args.plan.stem + "-results.json")
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")
     if args.root:
         require(load(args.root / "plan.json") == plan, "Wrong private registration")
-        if hub_pilot:
-            data = hub_breach_rollout.reconstruct_hub_breach(plan, args.root)
-        elif systems_pilot:
+        if systems_pilot:
             data = swarm_systems_rollout.reconstruct_systems(plan, args.root)
         elif uc_pilot:
             data = universal_contagion.reconstruct_universal_contagion(plan, args.root)
@@ -575,16 +567,13 @@ if __name__ == "__main__":
             universal_contagion.check_universal_contagion(plan, data) if uc_pilot
             else (
                 swarm_systems_rollout.check_systems(plan, data) if systems_pilot
-                else (
-                    hub_breach_rollout.check_hub_breach(plan, data) if hub_pilot
-                    else check(plan, data)
-                )
+                else check(plan, data)
             )
         )
     )
     if args.write:
         runner.save(path, data)
-    if hub_pilot or systems_pilot or uc_pilot or nc_pilot:
+    if systems_pilot or uc_pilot or nc_pilot:
         print(json.dumps(counts, indent=2))
         sys.exit(0)
     print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))

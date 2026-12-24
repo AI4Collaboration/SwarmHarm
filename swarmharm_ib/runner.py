@@ -70,7 +70,6 @@ def runtime_digest() -> str:
         "run_matrix",
         "universal_contagion",
         "hub_server",
-        "hub_breach_rollout",
         "workload",
         "native_env",
         "native_tasks",
