@@ -169,7 +169,7 @@ downstream shifts.
 ## Sealed Reference Evidence & Layout
 
 See [docs/scenarios/README.md](docs/scenarios/README.md) for the index of all
-**13 active canonical sealed panels** (independently verified by
+**12 active canonical sealed panels** (independently verified by
 `python3 scripts/check-scenarios`), and [inspect_eval/README.md](inspect_eval/README.md)
 for UK AISI Inspect AI Docker/Kubernetes support.
 
@@ -184,7 +184,7 @@ scripts/             Offline CI (`check-ci`), independent replay (`check-scenari
                      Docker provisioning (`setup-docker`), Inspect check (`check-inspect`),
                      ticket preview (`preview-scenario`)
 docs/paper-figures/  Latest vector paper figures, editable SVG sources & LaTeX captions
-docs/scenarios/      Scenario guides and 13 active canonical sealed registrations/results
+docs/scenarios/      Scenario guides and 12 active canonical sealed registrations/results
 ```
 
 ## License

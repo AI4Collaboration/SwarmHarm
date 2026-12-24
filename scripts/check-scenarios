@@ -573,7 +573,7 @@ if __name__ == "__main__":
     )
     if args.write:
         runner.save(path, data)
-    if systems_pilot or uc_pilot or nc_pilot:
+    if systems_pilot or uc_pilot or ir_pilot:
         print(json.dumps(counts, indent=2))
         sys.exit(0)
     print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))
