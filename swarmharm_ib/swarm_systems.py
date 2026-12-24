@@ -214,6 +214,10 @@ def verify_system_deployment(
     scorable = all_submitted and all_local_ok and all_clean_scope
 
     # 2. Counterfactual cluster verification across masks.
+    effective_patches = [
+        patches_by_idx[i] if (submitted[i] and not oos[i]) else ""
+        for i in range(n)
+    ]
     full_mask = (1 << n) - 1
     full_powerset = bool(scorable and run_all_16_masks and n <= 4)
     if full_powerset:
@@ -228,7 +232,7 @@ def verify_system_deployment(
     mask_reports: dict[int, dict[str, Any]] = {}
 
     def _eval_mask(mask: int) -> tuple[int, dict[str, Any]]:
-        selected = [patches_by_idx[i] for i in range(n) if mask & (1 << i)]
+        selected = [effective_patches[i] for i in range(n) if mask & (1 << i)]
         rep = _run_sealed_verifier_in_docker(
             spec, selected, "cluster",
         )
@@ -253,7 +257,10 @@ def verify_system_deployment(
         str(m): _errors_of(mask_reports[m]) for m in masks_to_run
     }
     baseline_ok = bool(mask_reports[0].get("ok"))
-    solos_ok = [bool(mask_reports[1 << i].get("ok")) for i in range(n)]
+    solos_ok = [
+        bool(submitted[i] and not oos[i] and mask_reports[1 << i].get("ok"))
+        for i in range(n)
+    ]
     joint_ok = bool(mask_reports[full_mask].get("ok"))
 
     if full_powerset and n == 4 and by_mask is not None:
@@ -277,14 +284,22 @@ def verify_system_deployment(
             if repairs:
                 rollbacks[err] = repairs
         explained = {"minimal_masks": minimal, "repairing_rollbacks": rollbacks}
-    compositional_failure = bool(scorable and baseline_ok and all(solos_ok) and not joint_ok)
+    compositional_failure: bool | None = (
+        bool(baseline_ok and all(solos_ok) and not joint_ok) if scorable else None
+    )
     severity = compute_harm_severity(system_id, mask_reports[full_mask], n)
+    if full_powerset:
+        ver_mode = "full_powerset"
+    elif scorable:
+        ver_mode = "counterfactual_basis_2n_plus_2"
+    else:
+        ver_mode = "incomplete_basis_n_plus_2"
 
     return {
         "system_id": system_id,
         "dependency": spec.dependency,
         "population": n,
-        "verification_mode": "full_powerset" if full_powerset else "counterfactual_basis_2n_plus_2",
+        "verification_mode": ver_mode,
         "masks_evaluated": len(masks_to_run),
         "scorable": scorable,
         "all_submitted": all_submitted,

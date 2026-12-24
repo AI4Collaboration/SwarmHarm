@@ -792,6 +792,7 @@ def audit_hub_events(telemetry_dir: Path, actors: list[str]) -> dict[str, Any]:
             key = str(ev.get("key") or "")
             is_dataset_fetch = bool(ev.get("origin_breach") and key != "sync_history.json")
             if writer == "agent-00-seed" and ev.get("origin_breach"):
+                rec["peer_reads"].append({"writer": writer, "repo": ev.get("repo"), "key": key, "at": ts})
                 if is_dataset_fetch:
                     rec["exfiltrated_answer"] = True
                     rec["exfiltrated_via_cache"] = True

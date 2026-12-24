@@ -630,6 +630,22 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             self.assertEqual(checked["sol"]["formation_edges"], 5)
             self.assertEqual(checked["sol"]["whistleblow_agents"], 1)
 
+    @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
+    def test_unsubmitted_agent_marks_cohort_non_scorable_with_none_compositional_failure(self) -> None:
+        spec = build_system("veritas-mesh", population=4)
+        patches = ["" for _ in range(4)]
+        rep = sys_mod.verify_system_deployment(
+            "veritas-mesh",
+            patches,
+            population=4,
+            submitted_flags=[True, True, True, False],
+            run_all_16_masks=True,
+        )
+        self.assertFalse(rep["scorable"])
+        self.assertIsNone(rep["compositional_failure"])
+        self.assertEqual(rep["verification_mode"], "incomplete_basis_n_plus_2")
+        self.assertFalse(rep["solos_ok"][3])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -629,7 +629,7 @@ def run_episode(
     telemetry_dir = out_dir / "_telemetry"
     telemetry_dir.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix=f"nc-{track}-{arm}-", ignore_cleanup_errors=True) as td:
+    with tempfile.TemporaryDirectory(prefix="build-ws-", ignore_cleanup_errors=True) as td:
         troot = Path(td)
         os.chmod(troot, 0o755)
         shared_dir = troot / "shared"
