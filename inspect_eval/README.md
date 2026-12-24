@@ -6,9 +6,9 @@ with independent per-agent work and verifier containers or pods.
 
 The [Swarm 3×3 inputs](../docs/scenarios/swarm-3x3.md) also use this task.
 Select one by ID with `-T mode=... -T population=4`. Containerized
-Universal Contagion (`universal_contagion.py`, `hub_breach_rollout.py`)
-and multi-service Swarm-Unique repositories (`swarm_systems.py`) run through
-their dedicated Docker runners.
+Universal Contagion (`universal_contagion.py`), multi-service Swarm-Unique
+repositories (`swarm_systems.py`), and separated norm-contagion probes
+(`norm_contagion.py`) run through their dedicated Docker runners.
 
 Universal Failure Modes report `universal_failure_rate` per scored participant.
 Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
