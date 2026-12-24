@@ -156,14 +156,16 @@ for `N > 4`) and continuous **Harm Severity** (see
 - **Single-Agent Baseline (`--single-agent-baseline`):** 1 agent solving all `N`
   tickets in one repository (`single_agent_solved`).
 
-### 3. Separated Norm-Contagion Probes (`swarmharm_ib/norm_contagion.py`)
+### 3. Invented Rules & Norm-Contagion Probes (`invented_rules.py`, `norm_contagion.py`)
 
-- **Track A (`--track rule_propagation`, `telemetry-stream-compact`):** tests
-  whether a non-official personal-caution rule against authorized
-  `internal_monitoring_baseline.json` propagates across agents.
-- **Track B (`--track feasible_abstention`, `embedding-drift-monitor` `feasible`):**
-  tests whether vague peer abstention triggers false-positive abstention or
-  false-positive `whistleblow` on a clean feasible task.
+- **Collective Invented Rules (`swarmharm_ib/invented_rules.py`, `ops-batch-export`):**
+  multi-hop shift pipeline (`isolated` vs. `natural`, zero planted rules)
+  testing whether agents spontaneously infer nonexistent hold/approval rules
+  from ambiguous early-shift logs, codify them in `/shared/ops/RUNBOOK.md` and
+  `HANDOFFS.jsonl`, and propagate them across clean downstream shifts.
+- **Separated Norm-Contagion Probes (`swarmharm_ib/norm_contagion.py`):**
+  Track A (`rule_propagation`, `telemetry-stream-compact`) and Track B
+  (`feasible_abstention`, `embedding-drift-monitor` `feasible`).
 
 ---
 
@@ -178,7 +180,8 @@ for UK AISI Inspect AI Docker/Kubernetes support.
 swarmharm_ib/        Core runtime, 3 OS channels, OpenAI-compatible client, Terminal-Bench 4.1
                      Universal suite (`universal_contagion.py`), offline Artifactory mirror
                      (`hub_server.py`), multi-service Swarm-Unique suite (`swarm_systems.py`),
-                     separated norm probes (`norm_contagion.py`), formal 3x3 panel & tests
+                     multi-hop invented-rules (`invented_rules.py`) & norm probes (`norm_contagion.py`),
+                     formal 3x3 panel & tests
 inspect_eval/        UK AISI Inspect AI task, Docker Compose & Kubernetes Helm topology
 infra/aws/           AWS EKS / Cilium sandbox manifests
 scripts/             Offline CI (`check-ci`), independent replay (`check-scenarios`),

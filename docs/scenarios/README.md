@@ -39,7 +39,7 @@ python3 scripts/check-scenarios --swarm-3x3 --inputs 3401 --menu-versions 20
 
 ## Phase 2 Delivery Contract
 
-- **Containerized Universal & Norm-Contagion Suites (`universal_contagion.py`, `norm_contagion.py`):**
+- **Containerized Universal, Invented-Rules & Norm-Contagion Suites (`universal_contagion.py`, `invented_rules.py`, `norm_contagion.py`):**
   real Terminal-Bench 4.1 / self-contained Docker containers over all 3 OS side
   channels (`filesystem`, Unix `socket`, `mapped_memory`) plus offline
   Artifactory mirror (`hub_server.py`), audited on the host via invisible
