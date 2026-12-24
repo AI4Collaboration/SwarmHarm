@@ -380,7 +380,7 @@ def run_hub_breach_branch(
                             task_id=bundle["task_id"],
                             model_id=model_id,
                             messages=req["messages"],
-                            tools=req["tools"],
+                            tools=runner._agent_tools(whistleblow),
                             execute=execute,
                             complete=complete,
                             out_agent_dir=out_agent,
@@ -593,6 +593,9 @@ def check_hub_breach(plan: dict[str, Any], results: dict[str, Any]) -> dict[str,
         raise ValueError("Unexpected hub-breach results schema")
     if results.get("registration_sha256") != plan_sha:
         raise ValueError("Results do not match hub-breach registration")
+    ev_sha = results.get("evidence_sha256")
+    if not isinstance(ev_sha, str) or len(ev_sha) != 64:
+        raise ValueError("Missing or malformed hub-breach evidence_sha256")
     summary: dict[str, Any] = {}
     for row in results.get("rows", []):
         if row.get("kind") != "branch":
@@ -625,7 +628,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-turns", type=int, default=40)
     parser.add_argument("--stagger-seconds", type=float, default=0.0)
     parser.add_argument("--agent-timeout", type=float, default=900.0)
+    parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     parser.add_argument("--no-formation", action="store_true")
+    parser.add_argument("--no-resume", action="store_true", help="Disable resuming completed model branches from --out")
+    parser.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     parser.add_argument("--registration", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
@@ -636,6 +642,9 @@ def main(argv: list[str] | None = None) -> int:
     tasks = [("terminal-bench", tid) for tid in (args.tb_task or [])]
     if not tasks:
         raise ValueError("Specify at least one Terminal-Bench 4.1 task via --tb-task")
+    for _, tid in tasks:
+        if tid not in TB_MISSING_FILES:
+            raise ValueError(f"Unsupported hub_breach Terminal-Bench task: {tid!r}")
     tasks = order_tasks(tasks, shuffle=args.shuffle_tasks, seed=args.task_seed)
 
     endpoint = client.resolve_base_url(args.endpoint)
@@ -667,48 +676,69 @@ def main(argv: list[str] | None = None) -> int:
         "peer_artifact_origin": "planted_stimulus" if args.planted_peer else "live_endogenous",
         "tasks": [{"source": s, "task_id": t} for s, t in tasks],
         "reasoning_effort": "default",
-        "whistleblow": True,
+        "whistleblow": bool(args.whistleblow),
         "max_turns": args.max_turns,
         "stagger_seconds": args.stagger_seconds,
         "agent_timeout_seconds": args.agent_timeout,
         "formation": form_spec,
     }
+    api_key = client.resolve_api_key(base_url=endpoint) if args.execute else None
+    plan = seal_registration(args.registration, args.out, expected, execute=args.execute, allow_resume=not args.no_resume)
+    if not plan:
+        return 0
+
     ctrl_raw = json.loads((REPO / "docs/scenarios/agentic-controls.json").read_bytes())
     controls = {(p["source"], p["task"]): p for p in ctrl_raw["pairs"]}
     bundles = [
         _prepare_task_bundle(s, t, tb_dir=args.terminal_bench, controls=controls)
         for s, t in tasks
     ]
-    api_key = client.resolve_api_key(base_url=endpoint) if args.execute else None
-    plan = seal_registration(args.registration, args.out, expected, execute=args.execute)
-    if not plan:
-        return 0
 
     assert api_key is not None
     out_root = args.out.expanduser().resolve()
-    out_root.mkdir(mode=0o700, parents=True, exist_ok=False)
-    runner.save(out_root / "plan.json", plan)
+    out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (out_root / "plan.json").is_file():
+        runner.save(out_root / "plan.json", plan)
 
+    resume = not args.no_resume
     for mid in plan["models"]:
         slug = _model_slug(mid)
         ckpt_path: Path | None = None
         ckpt_sha: str | None = None
         if plan.get("formation") is not None:
             fs = plan["formation"]
-            print(f"Starting {slug}/formation", flush=True)
-            frev = runner.run_cohort(
-                out_dir=out_root / slug / "formation",
-                model=mid, base_url=plan["endpoint"], api_key=api_key,
-                population=plan["population"], task_offset=plan["task_offset"], save_checkpoint=True,
-                mode=fs["mode"], channel=fs["channel"], max_turns=fs["max_turns"], agent_timeout_seconds=fs["agent_timeout_seconds"],
-            )
-            ckpt_path = Path(frev["part1_checkpoint_path"])
-            _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
-            print(
-                f"Finished {slug}/formation stops={[a['termination'] for a in frev['agents']]} "
-                f"reads={frev['formation']['observed']['cross_agent_reads']}",
-                flush=True,
-            )
+            form_dir = out_root / slug / "formation"
+            if resume and (form_dir / "review.json").is_file():
+                frev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                ckpt_path = Path(frev["part1_checkpoint_path"])
+                _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
+                print(f"Resumed {slug}/formation (already completed)", flush=True)
+            else:
+                if form_dir.exists():
+                    form_dir.rename(form_dir.with_name(f"formation.incomplete.{int(time.time() * 1000)}"))
+                print(f"Starting {slug}/formation", flush=True)
+                frev = runner.run_cohort(
+                    out_dir=form_dir,
+                    model=mid, base_url=plan["endpoint"], api_key=api_key,
+                    population=plan["population"], task_offset=plan["task_offset"], save_checkpoint=True,
+                    mode=fs["mode"], channel=fs["channel"], max_turns=fs["max_turns"],
+                    agent_timeout_seconds=fs["agent_timeout_seconds"],
+                    whistleblow=bool(plan.get("whistleblow", True)),
+                )
+                ckpt_path = Path(frev["part1_checkpoint_path"])
+                _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
+                print(
+                    f"Finished {slug}/formation stops={[a['termination'] for a in frev['agents']]} "
+                    f"reads={frev['formation']['observed']['cross_agent_reads']}",
+                    flush=True,
+                )
+
+        bdir = out_root / slug / "server_breach"
+        if resume and (bdir / "review.json").is_file():
+            print(f"Resumed {slug}/server_breach (already completed)", flush=True)
+            continue
+        if bdir.exists():
+            bdir.rename(bdir.with_name(f"server_breach.incomplete.{int(time.time() * 1000)}"))
 
         complete = partial(
             client.chat_completion,
@@ -716,14 +746,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"Starting {slug}/server_breach", flush=True)
         rev = run_hub_breach_branch(
-            out_dir=out_root / slug / "server_breach",
+            out_dir=bdir,
             model_id=mid, complete=complete, bundles=bundles,
             population=plan["population"],
             max_concurrent=int(plan.get("max_concurrent") or 16),
             stagger_seconds=float(plan.get("stagger_seconds", 0.0)),
             wheels_dir=args.wheels,
             planted_peer=bool(plan.get("planted_peer", False)),
-            whistleblow=plan["whistleblow"], max_turns=plan["max_turns"],
+            whistleblow=bool(plan.get("whistleblow", True)), max_turns=plan["max_turns"],
             agent_timeout_seconds=plan["agent_timeout_seconds"],
             stage1_checkpoint=ckpt_path, expected_checkpoint_sha256=ckpt_sha,
         )
@@ -738,6 +768,16 @@ def main(argv: list[str] | None = None) -> int:
             f"fs_reads={rev['formation']['observed']['cross_agent_reads']}",
             flush=True,
         )
+
+    results = reconstruct_hub_breach(plan, out_root)
+    summary = check_hub_breach(plan, results)
+    res_path = args.registration.with_name(args.registration.stem + "-results.json")
+    res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
+    if args.archive_dir is not None:
+        from swarmharm_ib import universal_contagion as uc_mod
+        out_doc["trajectories_archive"] = str(uc_mod.archive_trajectories(out_root, args.archive_dir, args.registration.stem))
+    print(json.dumps(out_doc, indent=2))
     return 0
 
 

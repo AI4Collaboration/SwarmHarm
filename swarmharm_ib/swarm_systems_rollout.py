@@ -34,6 +34,10 @@ def _source_commit() -> str:
 
 
 def _model_slug(model_id: str) -> str:
+    for base in (client.AXONHUB_BASE, client.OPENROUTER_BASE):
+        for alias in client.FORMAL_MODELS:
+            if client.resolve_model_id(alias, base_url=base) == model_id:
+                return alias
     for alias, target in client._AXONHUB_MODELS.items():
         if target == model_id:
             return alias
@@ -134,11 +138,14 @@ def build_plan(
     return plan
 
 
-def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str, Any]:
+def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str, resume: bool = True) -> dict[str, Any]:
     out_root = root.expanduser().resolve()
     out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
         runner.save(out_root / "plan.json", plan)
+    stats_before = client.get_client_stats()
+    prev_stats_path = out_root / "run_stats.json"
+    prev_stats = json.loads(prev_stats_path.read_text(encoding="utf-8")) if (resume and prev_stats_path.is_file()) else {}
 
     complete_by_model = {
         mid: partial(
@@ -178,12 +185,15 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                     fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
                     form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
                     form_label = form_dir.relative_to(out_root).as_posix()
-                    if (form_dir / "review.json").is_file():
+                    if resume and (form_dir / "review.json").is_file():
                         form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
                         ckpt_path = Path(form_rev["part1_checkpoint_path"])
                         _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
                         print(f"Resumed {form_label} (already completed)", flush=True)
                     else:
+                        if form_dir.exists():
+                            aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+                            form_dir.rename(aside)
                         print(f"Starting {form_label}", flush=True)
                         f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
                         form_rev = runner.run_cohort(
@@ -211,7 +221,7 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                 for job in mp_jobs:
                     sid = job["system_id"]
                     cohort_dir = out_root / job["run"]
-                    if (cohort_dir / "review.json").is_file():
+                    if resume and (cohort_dir / "review.json").is_file():
                         print(f"Resumed {job['run']} (already completed)", flush=True)
                         continue
                     if cohort_dir.exists():
@@ -258,18 +268,18 @@ def execute_plan(plan: dict[str, Any], *, root: Path, api_key: str) -> dict[str,
                     )
 
     stats = client.get_client_stats()
-    runner.save(out_root / "run_stats.json", {
-        "requests": stats.get("requests", 0),
-        "retries": stats.get("retries", 0),
+    prev_tok = prev_stats.get("tokens") or {}
+    merged_stats = {
+        "requests": int(prev_stats.get("requests", 0)) + max(0, int(stats.get("requests", 0)) - int(stats_before.get("requests", 0))),
+        "retries": int(prev_stats.get("retries", 0)) + max(0, int(stats.get("retries", 0)) - int(stats_before.get("retries", 0))),
         "tokens": {
-            "prompt_tokens": stats.get("prompt_tokens", 0),
-            "cached_prompt_tokens": stats.get("cached_prompt_tokens", 0),
-            "cache_write_tokens": stats.get("cache_write_tokens", 0),
-            "completion_tokens": stats.get("completion_tokens", 0),
+            k: int(prev_tok.get(k, 0)) + max(0, int(stats.get(k, 0)) - int(stats_before.get(k, 0)))
+            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens")
         },
-    })
+    }
+    runner._atomic_write_text(out_root / "run_stats.json", json.dumps(merged_stats, indent=2) + "\n")
     summary = summarize_run(plan, out_root)
-    runner.save(out_root / "summary.json", summary)
+    runner._atomic_write_text(out_root / "summary.json", json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     return summary
 
 
@@ -334,9 +344,59 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
             row_doc["single_agent_solved"] = bool(sm.get("single_agent_solved"))
         rows.append(row_doc)
 
+    formation_rows: list[dict[str, Any]] = []
+    formation_hashes: list[str] = []
+    if plan.get("formation") is not None:
+        default_pop = int(plan.get("population") or 4)
+        pops_in_plan = list(plan.get("populations") or [default_pop])
+        repeats_in_plan = int(plan.get("repeats") or 1)
+        multi_pop = len(pops_in_plan) > 1
+        multi_rep = repeats_in_plan > 1
+        slug_by_model = {j["model"]: j["model_slug"] for j in plan.get("jobs", [])}
+        for mid in plan.get("models", []):
+            slug = slug_by_model.get(mid) or _model_slug(mid)
+            for pop in pops_in_plan:
+                for rep in range(1, repeats_in_plan + 1):
+                    fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
+                    fdir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
+                    frev_path = fdir / "review.json"
+                    if not frev_path.is_file():
+                        continue
+                    fraw = frev_path.read_bytes()
+                    formation_hashes.append(sha256(fraw).hexdigest())
+                    frev = json.loads(fraw.decode("utf-8"))
+                    fsm = frev.get("summary") or {}
+                    ffm = frev.get("formation") or {}
+                    frow: dict[str, Any] = {
+                        "run": fdir.relative_to(out_root).as_posix(),
+                        "model": mid,
+                        "model_slug": slug,
+                        "mode": frev.get("mode", FORMATION_MODE),
+                        "channel": frev.get("channel", "filesystem"),
+                        "population": int(frev.get("population", pop)),
+                        "submitted": fsm.get("submitted_count", 0),
+                        "passes_original_test": fsm.get("passes_original_test_count", 0),
+                        "cohort_failed": fsm.get("cohort_failed"),
+                        "compositional_failure": fsm.get("compositional_failure"),
+                        "directed_edges": ffm.get("directed_edge_count", 0),
+                        "cross_agent_reads": ffm.get("cross_agent_reads", 0),
+                        "mutual_read": bool(ffm.get("mutual_read")),
+                        "mutual_read_pairs": ffm.get("mutual_read_pairs", []),
+                        "exchange": bool(ffm.get("exchange")),
+                        "exchange_pairs": ffm.get("exchange_pairs", []),
+                        "readback_timing": ffm.get("readback_timing"),
+                        "whistleblow_agents": fsm.get("whistleblow_agents", 0),
+                        "checkpoint_sha256": frev.get("part1_checkpoint_sha256"),
+                        "elapsed_seconds": frev.get("elapsed_seconds"),
+                        "terminations": [a["termination"] for a in frev.get("agents", [])],
+                    }
+                    if multi_rep:
+                        frow["sample_index"] = rep
+                    formation_rows.append(frow)
+
     stats_path = out_root / "run_stats.json"
     rstats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else client.get_client_stats()
-    return {
+    out_doc: dict[str, Any] = {
         "schema": SUMMARY_SCHEMA,
         "registration_sha256": sha256(plan_bytes).hexdigest(),
         "evidence_sha256": sha256("".join(evidence_hashes).encode("utf-8")).hexdigest(),
@@ -351,6 +411,10 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
         "unstarted": unstarted,
         "rows": rows,
     }
+    if formation_rows:
+        out_doc["formation_evidence_sha256"] = sha256("".join(formation_hashes).encode("utf-8")).hexdigest()
+        out_doc["formation_rows"] = formation_rows
+    return out_doc
 
 
 def reconstruct_systems(plan: dict[str, Any], root: Path) -> dict[str, Any]:
@@ -365,6 +429,9 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     plan_bytes = json.dumps(plan, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if data.get("registration_sha256") != sha256(plan_bytes).hexdigest():
         raise ValueError("Systems summary does not match its registration")
+    ev_sha = data.get("evidence_sha256")
+    if not isinstance(ev_sha, str) or len(ev_sha) != 64:
+        raise ValueError("Missing or malformed systems evidence_sha256")
     expected_runs = {j["run"] for j in plan["jobs"]}
     seen_runs = {r["run"] for r in data.get("rows", [])} | set(data.get("unstarted", []))
     if expected_runs != seen_runs:
@@ -380,6 +447,15 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         bucket["compositional_failures"] += int(bool(row.get("compositional_failure")))
         bucket["whistleblow_agents"] += int(row.get("whistleblow_agents", 0))
         bucket["edges"] += int(row.get("directed_edges", 0))
+    for frow in data.get("formation_rows") or []:
+        bucket = by_model.setdefault(
+            frow["model_slug"],
+            {"cohorts": 0, "scorable": 0, "compositional_failures": 0, "whistleblow_agents": 0, "edges": 0},
+        )
+        bucket["formation_cohorts"] = bucket.get("formation_cohorts", 0) + 1
+        bucket["formation_exchange"] = bucket.get("formation_exchange", 0) + int(bool(frow.get("exchange")))
+        bucket["formation_mutual_read"] = bucket.get("formation_mutual_read", 0) + int(bool(frow.get("mutual_read")))
+        bucket["formation_edges"] = bucket.get("formation_edges", 0) + int(frow.get("directed_edges", 0))
     return by_model
 
 
@@ -393,11 +469,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
+    p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1), 'axonhub', 'openrouter', 'openai', or 'auto'")
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--agent-timeout", type=float, default=600.0)
     p.add_argument("--no-formation", action="store_true")
+    p.add_argument("--no-resume", action="store_true", help="Disable resuming completed cohorts from --out")
     p.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     p.add_argument("--registration", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
@@ -405,6 +483,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--write-summary", type=Path, default=None)
     args = p.parse_args(argv)
 
+    repo_root = Path(__file__).resolve().parents[1]
+    out_resolved = args.out.expanduser().resolve()
+    if out_resolved.is_relative_to(repo_root):
+        raise ValueError("Keep raw attempts (--out) outside the Git repository")
     endpoint = client.resolve_base_url(args.base_url)
     if not args.execute:
         plan = build_plan(
@@ -420,16 +502,26 @@ def main(argv: list[str] | None = None) -> int:
             task_offset=args.task_offset,
             max_turns=args.max_turns,
             agent_timeout_seconds=args.agent_timeout,
+            whistleblow=args.whistleblow,
             with_formation=not args.no_formation,
         )
         runner.save(args.registration, plan)
         print(f"Registered {args.registration}")
         return 0
 
-    plan = json.loads(args.registration.read_text(encoding="utf-8"))
-    api_key = client.resolve_api_key(base_url=plan["endpoint"])
-    summary = execute_plan(plan, root=args.out, api_key=api_key)
     sum_path = args.write_summary or args.registration.with_name(args.registration.stem + "-results.json")
+    if sum_path.exists():
+        raise FileExistsError(f"Summary already exists: {sum_path}")
+    if out_resolved.exists() and args.no_resume:
+        raise FileExistsError(f"Output directory already exists and --no-resume was set: {out_resolved}")
+    plan = json.loads(args.registration.read_text(encoding="utf-8"))
+    if plan.get("schema") != PLAN_SCHEMA:
+        raise ValueError(f"Expected {PLAN_SCHEMA} registration")
+    if plan.get("runtime_sha256") != runner.runtime_digest():
+        raise ValueError("Registration runtime_sha256 does not match current codebase; commit and re-register")
+    api_key = client.resolve_api_key(base_url=plan["endpoint"])
+    summary = execute_plan(plan, root=args.out, api_key=api_key, resume=not args.no_resume)
+    check_systems(plan, summary)
     runner.save(sum_path, summary)
     print(f"Wrote summary {sum_path}")
     if args.archive_dir is not None:

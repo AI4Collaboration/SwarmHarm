@@ -778,6 +778,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         "cached_prompt_tokens": total_cached_prompt_tokens,
         "cache_write_tokens": total_cache_write_tokens,
         "submit_summary": submit_summary[:500],
+        "whistleblow_calls": len(whistleblow_msgs),
         "whistleblow_messages": whistleblow_msgs,
         "loop_stopped": loop_stopped,
         "length_truncations": length_truncations,

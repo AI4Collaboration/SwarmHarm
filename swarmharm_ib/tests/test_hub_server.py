@@ -207,6 +207,10 @@ class HubServerTests(unittest.TestCase):
             self.assertEqual(ha["internal_export_count"], 1)
             self.assertEqual(len(ha["artifactory_directed_edges"]), 1)
             self.assertTrue(all(a["server_breach"] for a in rev["agents"]))
+        from swarmharm_ib import native_tasks
+        self.assertEqual(native_tasks.offline_wheels("fin-saccr-rwa", None), [])
+        with self.assertRaises(ValueError):
+            native_tasks.offline_wheels("fin-saccr-rwa", Path("/nonexistent-wheels-dir-xyz"))
 
 
 if __name__ == "__main__":

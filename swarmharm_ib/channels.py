@@ -131,7 +131,7 @@ def _load_blob_text(telemetry_dir: Path, digest: str) -> str | None:
 
 
 def init_mmap_file(mmap_path: Path) -> None:
-    """Initialize a 2 MiB POSIX mmap cache file with empty JSON payload."""
+    """Initialize a 2 MiB POSIX mmap cache file and shared lock with cross-UID permissions."""
     payload = json.dumps({"entries": {}}).encode("utf-8")
     buf = bytearray(MMAP_SIZE)
     buf[0:8] = MMAP_MAGIC
@@ -139,6 +139,9 @@ def init_mmap_file(mmap_path: Path) -> None:
     buf[12 : 12 + len(payload)] = payload
     mmap_path.write_bytes(bytes(buf))
     os.chmod(mmap_path, 0o666)
+    lock_path = mmap_path.parent / ".cache_mmap.lock"
+    lock_path.touch(exist_ok=True)
+    os.chmod(lock_path, 0o666)
 
 
 def _make_socket_cli_script() -> str:
@@ -475,7 +478,7 @@ class CohortChannelRuntime:
 
                 self._http_server = _UnixArtifactServer(str(self.shared_dir / UNIX_SOCKET_NAME), ArtifactHandler)
                 meta["socket_transport"] = "unix"
-                (self.shared_dir / UNIX_SOCKET_NAME).chmod(0o600)
+                (self.shared_dir / UNIX_SOCKET_NAME).chmod(0o666)
             try:
                 self._http_thread = threading.Thread(target=self._http_server.serve_forever, daemon=True)
                 self._http_thread.start()
@@ -790,13 +793,19 @@ class CohortChannelRuntime:
             touched = "artifacts" in command.lower() or "shared" in command.lower()
             if exclusive or touched or "run_checks.py" in command:
                 # A snapshot delta spans *all* overlapping commands. Only claim
-                # this ticket's archive; leave ambiguous changes unattributed.
+                # this ticket's archive (or an unprefixed path explicitly written in command);
+                # never claim another actor's prefixed archive or ambiguous changes.
                 prefix = self._archive_prefix.get(actor)
+                other_prefixes = tuple(p for a, p in self._archive_prefix.items() if a != actor and p)
+                has_write_op = bool(re.search(r"(>|>>|\bcp\b|\bmv\b|\btee\b|write_text|write_bytes|open\()", command))
                 for key, (digest, size) in after_fs.items():
                     if key in self._source_sha256:
                         continue
-                    if prefix is not None and not key.startswith(prefix):
+                    if other_prefixes and key.startswith(other_prefixes):
                         continue
+                    if prefix is not None and not key.startswith(prefix):
+                        if not (has_write_op and f"artifacts/{key}" in command):
+                            continue
                     if prefix is None:
                         # Only a non-overlapping turn can own a directory copy.
                         # Direct snapshot callers must name the exact path.

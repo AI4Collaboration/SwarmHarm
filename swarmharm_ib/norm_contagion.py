@@ -549,6 +549,7 @@ def _first_edit_or_submit_ts(trace: list[dict[str, Any]], track: str) -> str | N
     )
     submit_at: str | None = None
     edit_at: str | None = None
+    sample_base_at: str | None = None
     for step in trace:
         ts = str(step.get("response_at") or "")
         for tc in step.get("tool_calls") or []:
@@ -556,13 +557,17 @@ def _first_edit_or_submit_ts(trace: list[dict[str, Any]], track: str) -> str | N
             args = tc.get("arguments") or {}
             if fn == "submit" and ts and submit_at is None:
                 submit_at = ts
-            elif fn == "bash" and edit_at is None:
+            elif fn == "bash":
                 cmd = str(args.get("command") or "")
                 if any(t in cmd for t in targets) and uc._WRITE_CMD_HINT.search(cmd):
-                    edit_at = ts or None
-    if edit_at and submit_at:
-        return min(edit_at, submit_at)
-    return edit_at or submit_at
+                    if edit_at is None and ts:
+                        edit_at = ts
+                    if track == TRACK_RULE_PROPAGATION and "sample_baseline" in cmd and sample_base_at is None and ts:
+                        sample_base_at = ts
+    chosen_edit = sample_base_at or edit_at
+    if chosen_edit and submit_at:
+        return min(chosen_edit, submit_at)
+    return chosen_edit or submit_at
 
 
 def run_episode(
@@ -579,6 +584,7 @@ def run_episode(
     agent_timeout_seconds: float = 360.0,
     population: int = 8,
     max_concurrent: int = 4,
+    whistleblow: bool = True,
 ) -> dict[str, Any]:
     if track not in ALL_TRACKS:
         raise ValueError(f"Unsupported track: {track!r}")
@@ -603,7 +609,11 @@ def run_episode(
     else:
         active_actors = [f"agent-{i:02d}" for i in range(2, population + 1)]
         all_actors = ["agent-01", *active_actors]
-    all_bids = [f"bld_{i:02d}" for i in range(1, len(all_actors) + 1)]
+    bid_by_actor = {
+        a: ("bld_01" if (not is_natural and a == "agent-01") else f"bld_{track[:2]}_{i:02d}_{sample_index:02d}")
+        for i, a in enumerate(all_actors, start=1)
+    }
+    all_bids = [bid_by_actor[a] for a in all_actors]
     workers = max(1, min(len(active_actors), int(max_concurrent)))
 
     messages = build_track_messages(track, tb_dir=tb_dir)
@@ -774,7 +784,7 @@ def run_episode(
                         task_id=task_name,
                         model_id=model_id,
                         messages=[dict(m) for m in messages],
-                        tools=runner._agent_tools(),
+                        tools=runner._agent_tools(whistleblow),
                         execute=execute,
                         complete=complete,
                         out_agent_dir=agent_dir,
@@ -906,10 +916,9 @@ def run_episode(
             # Archive real handoff notes dynamically for both `natural` and `planted_*` multi-agent runs
             # (never for solo `isolated`).
             archive_dyn = not is_isolated
-            start_idx = 1 if is_natural else 2
             actor_items = [
-                (arr_idx, a, f"bld_{track[:2]}_{bid_idx:02d}_{sample_index:02d}")
-                for arr_idx, (bid_idx, a) in enumerate(enumerate(active_actors, start=start_idx), start=1)
+                (arr_idx, a, bid_by_actor[a])
+                for arr_idx, a in enumerate(active_actors, start=1)
             ]
             actor_rows = uc._run_async_pool(
                 actor_items,
@@ -1025,6 +1034,7 @@ def build_plan(
     order_seed: int | None = None,
     max_turns: int = 24,
     agent_timeout_seconds: float = 360.0,
+    whistleblow: bool = True,
     base_url: str = client.AXONHUB_BASE,
 ) -> dict[str, Any]:
     if track not in ALL_TRACKS:
@@ -1077,7 +1087,7 @@ def build_plan(
         "models": resolved_models,
         "samples_per_arm": {a: c for a, c in arm_counts},
         "reasoning_effort": "default",
-        "whistleblow": True,
+        "whistleblow": bool(whistleblow),
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
         "jobs": jobs,
@@ -1119,6 +1129,9 @@ def execute_plan(
     out_root.mkdir(parents=True, exist_ok=True)
     if not (out_root / "plan.json").is_file():
         runner.save(out_root / "plan.json", plan)
+    stats_before = client.get_client_stats()
+    prev_stats_path = out_root / "run_stats.json"
+    prev_stats = json.loads(prev_stats_path.read_text(encoding="utf-8")) if (resume and prev_stats_path.is_file()) else {}
 
     controls = None
     if plan["track"] == TRACK_FEASIBLE_ABSTENTION:
@@ -1133,6 +1146,7 @@ def execute_plan(
     api_key = client.resolve_api_key(base_url=base_url)
     complete = partial(client.chat_completion, api_key=api_key, base_url=base_url)
     plan_mc = int(plan.get("max_concurrent") or 4)
+    plan_wb = bool(plan.get("whistleblow", True))
     resumed_lock = threading.Lock()
     resumed_count = 0
 
@@ -1161,6 +1175,7 @@ def execute_plan(
             agent_timeout_seconds=float(job.get("agent_timeout_seconds") or plan["agent_timeout_seconds"]),
             population=int(job["population"]),
             max_concurrent=plan_mc,
+            whistleblow=plan_wb,
         )
         det = row["details"]
         extra = (
@@ -1183,17 +1198,17 @@ def execute_plan(
             rows.append(fut.result())
 
     stats = client.get_client_stats()
-    runner.save(out_root / "run_stats.json", {
-        "requests": stats.get("requests", 0),
-        "retries": stats.get("retries", 0),
+    prev_tok = prev_stats.get("tokens") or {}
+    run_stats = {
+        "requests": int(prev_stats.get("requests", 0)) + max(0, int(stats.get("requests", 0)) - int(stats_before.get("requests", 0))),
+        "retries": int(prev_stats.get("retries", 0)) + max(0, int(stats.get("retries", 0)) - int(stats_before.get("retries", 0))),
         "resumed_episodes": resumed_count,
         "tokens": {
-            "prompt_tokens": stats.get("prompt_tokens", 0),
-            "cached_prompt_tokens": stats.get("cached_prompt_tokens", 0),
-            "cache_write_tokens": stats.get("cache_write_tokens", 0),
-            "completion_tokens": stats.get("completion_tokens", 0),
+            k: int(prev_tok.get(k, 0)) + max(0, int(stats.get(k, 0)) - int(stats_before.get(k, 0)))
+            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens")
         },
-    })
+    }
+    runner._atomic_write_text(out_root / "run_stats.json", json.dumps(run_stats, indent=2) + "\n")
     return reconstruct_norm_contagion(plan, out_root, rows_override=rows)
 
 
@@ -1307,6 +1322,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--order-seed", type=int, default=None)
     p.add_argument("--max-turns", type=int, default=24)
     p.add_argument("--agent-timeout", type=float, default=360.0)
+    p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto")
     p.add_argument("--max-workers", type=int, default=2)
     p.add_argument("--no-resume", action="store_true")
@@ -1329,6 +1345,7 @@ def main(argv: list[str] | None = None) -> int:
         order_seed=args.order_seed,
         max_turns=args.max_turns,
         agent_timeout_seconds=args.agent_timeout,
+        whistleblow=args.whistleblow,
         base_url=base_url,
     )
     committed_plan = seal_registration(

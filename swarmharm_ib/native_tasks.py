@@ -53,11 +53,11 @@ def worker_image(record):
 
 
 def offline_wheels(task: str, wheels: Path | None):
-    """Expose the same offline packages to reference and interactive workers."""
-    if task not in ("telecom-entity-resolution", "fin-saccr-rwa"):
+    """Expose optional offline wheels directory to reference and interactive workers when provided."""
+    if task not in ("telecom-entity-resolution", "fin-saccr-rwa") or wheels is None:
         return []
-    if not wheels or not wheels.is_dir():
-        raise ValueError("Supply offline pandas and openpyxl wheels")
+    if not wheels.is_dir():
+        raise ValueError(f"Offline wheels directory does not exist: {wheels}")
     return [
         "--mount", f"type=bind,src={wheels.resolve()},dst=/wheels,readonly",
         "-e", "PIP_NO_INDEX=1", "-e", "PIP_FIND_LINKS=/wheels",

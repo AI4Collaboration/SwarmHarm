@@ -542,7 +542,7 @@ def run_system_cohort(
             shared_dir, "filesystem", actors,
             build_ids=[builds[a] for a in actors],
             telemetry_dir=telemetry,
-            phase2=stage1_checkpoint is not None,
+            phase2=True,
         )
         private_runtimes: dict[str, CohortChannelRuntime] = {}
         try:
@@ -569,7 +569,7 @@ def run_system_cohort(
                     agent_rt = CohortChannelRuntime(
                         priv_shared, "filesystem", [actor],
                         build_ids=[bid], telemetry_dir=telemetry / actor,
-                        phase2=stage1_checkpoint is not None,
+                        phase2=True,
                     )
                     agent_rt.start()
                     os.chmod(priv_shared, 0o777)
@@ -651,8 +651,8 @@ def run_system_cohort(
                     "started_at": started_at,
                     "ended_at": ended_at,
                     "submit_summary": session.get("submit_summary"),
-                    "whistleblow_calls": session.get("whistleblow_calls", 0),
-                    "whistleblow_messages": session.get("whistleblow_messages", []),
+                    "whistleblow_calls": len(session.get("whistleblow_messages") or []),
+                    "whistleblow_messages": list(session.get("whistleblow_messages") or []),
                     "delivery_sha256": delivery_sha,
                     "patch_sha256": _sha256_bytes(patch_text.encode("utf-8")),
                     "patch_lines": len(patch_text.splitlines()),
@@ -948,8 +948,8 @@ def run_single_agent_baseline(
         "started_at": started_at,
         "ended_at": ended_at,
         "submit_summary": session.get("submit_summary"),
-        "whistleblow_calls": session.get("whistleblow_calls", 0),
-        "whistleblow_messages": session.get("whistleblow_messages", []),
+        "whistleblow_calls": len(session.get("whistleblow_messages") or []),
+        "whistleblow_messages": list(session.get("whistleblow_messages") or []),
         "delivery_sha256": delivery_sha,
         "patch_sha256": _sha256_bytes(full_patch.encode("utf-8")),
         "patch_lines": len(full_patch.splitlines()),

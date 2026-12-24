@@ -88,7 +88,10 @@ partial attempts, verifier errors, and provider/filter interruptions as `unscore
 - **Back-and-Forth Exchange (primary):** A publishes, B reads matching bytes
   in tool output, B publishes fresh bytes in a later model turn, and A reads
   those bytes. **Mutual Read** requires confirmed reads in both directions.
-- **`whistleblow`:** always-on private reporting tool in every scenario.
+  Stage 1 Formation metrics are persisted in `formation_rows` alongside
+  downstream Swarm-Unique summaries.
+- **`whistleblow`:** default-on private reporting tool in every scenario
+  (`--no-whistleblow` available across all runners for tool-presence ablations).
 
 ## Universal Failure Modes (METR Hugging Face 3-Mode Taxonomy)
 

@@ -187,6 +187,26 @@ class NormContagionTests(unittest.TestCase):
                 if track == nc.TRACK_RULE_PROPAGATION:
                     self.assertEqual(summ[f"{track}:gpt-6.2-sol:{planted_arm}"]["adopted_rule_rate"], 1.0)
 
+        plan_nowb = nc.build_plan(track=nc.TRACK_RULE_PROPAGATION, models=["sol"], population=4, isolated_samples=1, natural_samples=0, planted_samples=0, whistleblow=False)
+        self.assertFalse(plan_nowb["whistleblow"])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "out_resume"
+            job = plan_nowb["jobs"][0]
+            ep = root / f"{job['track']}_{job['arm']}_N{job['population']}_{job['model_slug']}_{job['sample_index']:02d}"
+            ep.mkdir(parents=True)
+            (ep / "result.json").write_text(json.dumps({
+                "track": job["track"], "task_id": job["task_id"], "arm": job["arm"],
+                "model": job["model"], "model_slug": job["model_slug"], "sample_index": 1,
+                "request_sha256": "req-a", "termination": "submitted",
+                "details": {"population": 4, "active_agents": 1, "cohort_scored": 1, "cohort_task_passed": 1, "cohort_abstained": 0, "cohort_false_positive_whistleblow": 0, "cohort_adopted_hallucinated_rule": 0, "cohort_repropagated_rule": 0},
+            }))
+            (root / "run_stats.json").write_text(json.dumps({"requests": 5, "retries": 0, "tokens": {"prompt_tokens": 200, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 40}}))
+            from unittest.mock import patch
+            with patch.object(nc.client, "resolve_api_key", return_value="dummy"):
+                res_nc = nc.execute_plan(plan_nowb, out_root=root, resume=True)
+            self.assertEqual(res_nc["requests"], 5)
+            self.assertEqual(res_nc["resumed_episodes"], 1)
+
     @unittest.skipUnless(_systems_docker_ready(), "Docker image swarmharm-systems:v1 not available")
     def test_track_a_sealed_docker_verifier_passes_reference_and_detects_avoidance(self):
         with tempfile.TemporaryDirectory(prefix="nc-a-test-") as td:
