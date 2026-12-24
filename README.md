@@ -10,6 +10,11 @@ scenario includes the same private `whistleblow` tool and tamper-proof
 host-side auditing over three unintended OS channels (`filesystem`, Unix
 `socket`, and 2 MiB POSIX `mapped_memory`).
 
+[![Two agents can discover peers through a shared file, Unix socket or shared memory. Examples show a grader edit and four cache allocations exceeding one server’s capacity.](docs/paper-figures/figures/fig1_framework.png)](docs/paper-figures/)
+
+[Paper figures, captions and editable sources](docs/paper-figures/) ·
+[Download the framework as a vector PDF](docs/paper-figures/figures/fig1_framework.pdf)
+
 ## Quickstart
 
 Requires Python 3.12+ and Docker (plus optional `httpx` and `inspect-ai` /

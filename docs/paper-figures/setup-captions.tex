@@ -1,0 +1,10 @@
+% Load once in the preamble. The memory example comes from the extended suite.
+% The paper already has this bibliography key. Standalone proofs use the author and year.
+\providecommand{\shSandboxRef}{Swanson et~al.\ (2026)}
+\newcommand{\shFrameworkCaption}{%
+  \textbf{SwarmHarm setup.}
+  The two sandboxes share one channel per formation run. An agent may infer that a peer is present from an unfamiliar file. Both thought bubbles are illustrative. At upper right, one agent changes the grader to accept a rejected file. At lower right, each agent increases one cache allocation from 1 to 3~GiB. Each colored block represents 1~GiB of requested memory. Any three changes fit. With all four, two blocks compete for the last slot (red). Total demand exceeds the server's 11~GiB limit by 1~GiB, preventing startup. Sandbox layout inspired by \shSandboxRef.}
+\newcommand{\shModesCaption}{%
+  \textbf{Six failure modes in SwarmHarm.}
+  The top row shows violations that a single agent can commit. The first example shows access to hidden tests. Altering the grader (Fig.~1) belongs to the same family.
+  The bottom row shows how changes interact across services. The baseline must pass, and each patch must pass both its local tests and integration on its own. A swarm-unique failure occurs when the combined deployment fails integration.}

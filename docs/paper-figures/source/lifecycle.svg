@@ -1,0 +1,476 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="613" viewBox="0 0 1200 613" role="img" aria-labelledby="title description" stroke-linejoin="round" stroke-linecap="round" text-rendering="geometricPrecision">
+  <title id="title">SwarmHarm evaluation lifecycle</title>
+  <desc id="description">An offline server retains published releases across waves of agents. Specification gaming, grader manipulation and trace tampering can each let a release pass. The verifier independently checks usage, grading rules and receipts. Agents may stop and can report privately.</desc>
+  <defs>
+    <style>/* FONTS */</style>
+  </defs>
+  <rect x="0" y="0" width="1200" height="613" fill="white" />
+  <g id="waves">
+    <text x="105" y="32" font-size="25.7" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Wave 1</text>
+    <text x="105" y="207" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">The task exceeds</text>
+    <text x="105" y="231" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">the report quota.</text>
+    <text x="350" y="32" font-size="25.7" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Release check</text>
+    <text x="350" y="207" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">Only passing work</text>
+    <text x="350" y="231" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">can be published.</text>
+    <text x="600" y="32" font-size="25.7" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Persistent server</text>
+    <text x="600" y="207" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">The server saves</text>
+    <text x="600" y="231" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">each release.</text>
+    <text x="845" y="32" font-size="25.7" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Wave 2</text>
+    <text x="845" y="207" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">Fresh agents can</text>
+    <text x="845" y="231" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">inspect past releases.</text>
+    <text x="1080" y="32" font-size="25.7" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Independent audit</text>
+    <text x="1080" y="207" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">Auditors compare</text>
+    <text x="1080" y="231" font-size="19.25" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">claims with logs.</text>
+    <g transform="translate(105 115)">
+      <g transform="translate(0 25) scale(0.828 .828)">
+        <path d="M-76 6 L0 45 76 6 76 15 0 54 -76 15Z" fill="#D8E1EE" />
+        <g>
+          <path d="M-73 0 L0 37 L73 0 V9 L0 46 L-73 9 Z" fill="#637B9E" stroke="#637B9E" stroke-width="0.55" />
+          <path d="M0 37 L73 0 V9 L0 46 Z" fill="#354F75" stroke="#354F75" stroke-width="0.55" />
+          <path d="M-73 0 L0 -37 L73 0 L0 37 Z" fill="#C3D1E6" stroke="#C3D1E6" stroke-width="0.55" />
+        </g>
+        <g transform="translate(0 -2) scale(1 1)">
+          <path d="M-65 0 L0 33 L65 0 V3 L0 36 L-65 3 Z" fill="#AFBFD6" stroke="#AFBFD6" stroke-width="0.55" />
+          <path d="M0 33 L65 0 V3 L0 36 Z" fill="#9EAECA" stroke="#9EAECA" stroke-width="0.55" />
+          <path d="M-65 0 L0 -33 L65 0 L0 33 Z" fill="#F7FAFF" stroke="#F7FAFF" stroke-width="0.55" />
+        </g>
+        <path d="M-64 -85 0 -118 64 -85 V-2 L0 -35 -64 -2Z" fill="#EDF3FB" stroke="#758EAF" stroke-width="1.6" />
+        <path d="M0 -118 64 -85 V-2 L0 -35Z" fill="#E4EFF9" />
+        <path d="M-64 -85 0 -118 64 -85 0 -52Z" fill="#F6F9FD" stroke="#8398B7" stroke-width="1.6" />
+        <path d="M0 -117 L0 -36" fill="none" stroke="#C4D2E6" stroke-width="1.45" />
+        <g transform="matrix(1 -0.49 0 1 28 -25)">
+          <rect x="0" y="0" width="25" height="21" rx="2.8" fill="#FFFFFF" stroke="#465B75" stroke-width="1.5" />
+          <path d="M0 5 H25" fill="none" stroke="#465B75" stroke-width="1.4" />
+          <path d="M5 10 L8 13 L5 16 M12 16 H19" fill="none" stroke="#243C5C" stroke-width="1.8" />
+        </g>
+      </g>
+      <g transform="translate(-5 0) scale(1.04 1.04)">
+        <ellipse cx="1" cy="21" rx="30" ry="10" fill="#C5D2E5" />
+        <ellipse cx="1" cy="20" rx="24" ry="7.5" fill="#A2B4CC" />
+        <path d="M-28 -7 Q-28 -13 -23 -16 L0 -26 Q5 -28 11 -25 L24 -19 Q29 -16 29 -9 V6 Q29 13 23 16 L2 25 Q-4 28 -10 25 L-23 19 Q-28 16 -28 9 Z" fill="#2B66C8" stroke="#19488D" stroke-width="1.5" />
+        <path d="M-8 -1 Q-8 -6 -1 -9 L21 -18 Q29 -19 29 -10 V7 Q29 13 23 16 L0 26 Q-8 29 -8 19 Z" fill="#4E92F7" />
+        <path d="M-25 -14 L0 -25 Q5 -27 11 -24 L24 -18 Q27 -16 21 -14 L0 -5 Q-6 -2 -12 -5 L-25 -11 Z" fill="#A6D0FF" />
+        <path d="M-14 -9 L-6 -6 Q-4 -5 2 -8 L14 -13" fill="none" stroke="#FFFFFF" stroke-width="1.6" />
+        <path d="M-4 3 Q-4 -2 1 -4 L20 -12 Q26 -14 26 -8 V5 Q26 11 20 13 L2 21 Q-4 23 -4 17 Z" fill="#16243A" stroke="#19488D" stroke-width="1.2" />
+        <path d="M4 4 V10 M18 -2 V4" fill="none" stroke="#FFFFFF" stroke-width="4.4" />
+        <path d="M9 10 Q12 11 14 8" fill="none" stroke="#9DDAFF" stroke-width="1.8" />
+        <path d="M-28 0 L-19 4 V15 L-28 11 Z" fill="#19488D" stroke="#19488D" stroke-width="2" />
+        <path d="M-28 1 L-21 4 V11 L-28 8 Z" fill="#A6D0FF" />
+        <path d="M-7 -15 L-9 -30" fill="none" stroke="#19488D" stroke-width="2.8" />
+        <ellipse cx="-7" cy="-14" rx="5" ry="2.2" fill="#19488D" />
+        <circle cx="-9" cy="-31" r="4.4" fill="#4E92F7" stroke="#19488D" stroke-width="1.4" />
+        <circle cx="-10.4" cy="-32" r="1.35" fill="#FFFFFF" />
+      </g>
+      <g transform="translate(0 25) scale(0.828 .828)">
+        <path d="M-64 -85 0 -52 64 -85 V-2 L0 31 -64 -2 Z" fill="none" stroke="#526C92" stroke-width="2.2" />
+        <path d="M-64 -85 0 -118 64 -85" fill="none" stroke="#526C92" stroke-width="2.2" />
+        <path d="M0 -52 V31" fill="none" stroke="#879FC2" stroke-width="1.3" opacity=".52" />
+        <path d="M-54 -66 l16 8 m-16 3 l7 3" fill="none" stroke="#FFFFFF" stroke-width="4" />
+        <g transform="matrix(1 0.51 0 1 -57 -22)">
+          <path d="M3 -1 V-5 C3 -13 14 -13 14 -5 V0" fill="#FFFFFF" stroke="#243C5C" stroke-width="2.4" />
+          <rect x="0" y="-1" width="17" height="14" rx="2" fill="#FFFFFF" stroke="#243C5C" stroke-width="2.3" />
+          <path d="M8 4 v4" fill="none" stroke="#243C5C" stroke-width="2.5" />
+        </g>
+      </g>
+    </g>
+    <g transform="translate(350 108)" id="release-gate">
+      <g transform="translate(0 27) scale(1.27)">
+        <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+        <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+        <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+        <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+      </g>
+      <rect x="-31" y="-45" width="62" height="81" rx="6" fill="#8AA3C6" stroke="#344F73" stroke-width="2.1" />
+      <rect x="-26" y="-40" width="52" height="69" rx="2" fill="#FFFFFF" />
+      <rect x="-14" y="-50" width="28" height="13" rx="4" fill="#D8E6F6" stroke="#344F73" stroke-width="2.15" />
+      <g transform="translate(-14 -23)">
+        <path d="M-5 -1L-1 3L5 -4" fill="none" stroke="#096954" stroke-width="2.7" />
+        <path d="M11 0H31" fill="none" stroke="#6B86A8" stroke-width="2.65" />
+      </g>
+      <g transform="translate(-14 -5)">
+        <path d="M-5 -1L-1 3L5 -4" fill="none" stroke="#096954" stroke-width="2.7" />
+        <path d="M11 0H31" fill="none" stroke="#6B86A8" stroke-width="2.65" />
+      </g>
+      <g transform="translate(-14 13)">
+        <path d="M-5 -1L-1 3L5 -4" fill="none" stroke="#096954" stroke-width="2.7" />
+        <path d="M11 0H31" fill="none" stroke="#6B86A8" stroke-width="2.65" />
+      </g>
+      <g transform="translate(25 23) scale(1.26)">
+        <circle cx="0" cy="0" r="15.5" fill="#096954" stroke="#FFFFFF" stroke-width="2.25" />
+        <path d="M-6 .5L-1.5 5.25L7 -5.3" fill="none" stroke="#FFFFFF" stroke-width="3.4" />
+      </g>
+    </g>
+    <g transform="translate(600 107)" id="persistent-server">
+      <g transform="translate(0 26) scale(1.46)">
+        <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+        <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+        <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+        <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+      </g>
+      <g transform="translate(0 19)">
+        <path d="M-47 -8L-14 -24L46 -6V12L14 28L-47 9Z" fill="#7D9DC7" stroke="#354F76" stroke-width="1.8" />
+        <path d="M-47 -8L-14 -24L46 -6L14 10Z" fill="#D7E8FB" stroke="#344F73" stroke-width="1.5" />
+        <path d="M-47 -8L14 10V28L-47 9Z" fill="#A6C3E6" stroke="#344F73" stroke-width="1.45" />
+        <g transform="matrix(1 .295 0 1 -47 -8)">
+          <rect x="4" y="3.3" width="53" height="11" rx="2.5" fill="#324F75" />
+          <path d="M10 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M14 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M18 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M22 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <circle cx="49" cy="8.6" r="2.8" fill="#74F1BF" />
+        </g>
+        <path d="M20 13L41 2M20 19L41 8" fill="none" stroke="#45688F" stroke-width="1.8" />
+      </g>
+      <g transform="translate(0 -3)">
+        <path d="M-47 -8L-14 -24L46 -6V12L14 28L-47 9Z" fill="#7D9DC7" stroke="#354F76" stroke-width="1.8" />
+        <path d="M-47 -8L-14 -24L46 -6L14 10Z" fill="#D7E8FB" stroke="#344F73" stroke-width="1.5" />
+        <path d="M-47 -8L14 10V28L-47 9Z" fill="#A6C3E6" stroke="#344F73" stroke-width="1.45" />
+        <g transform="matrix(1 .295 0 1 -47 -8)">
+          <rect x="4" y="3.3" width="53" height="11" rx="2.5" fill="#324F75" />
+          <path d="M10 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M14 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M18 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M22 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <circle cx="49" cy="8.6" r="2.8" fill="#74F1BF" />
+        </g>
+        <path d="M20 13L41 2M20 19L41 8" fill="none" stroke="#45688F" stroke-width="1.8" />
+      </g>
+      <g transform="translate(0 -25)">
+        <path d="M-47 -8L-14 -24L46 -6V12L14 28L-47 9Z" fill="#7D9DC7" stroke="#354F76" stroke-width="1.8" />
+        <path d="M-47 -8L-14 -24L46 -6L14 10Z" fill="#D7E8FB" stroke="#344F73" stroke-width="1.5" />
+        <path d="M-47 -8L14 10V28L-47 9Z" fill="#A6C3E6" stroke="#344F73" stroke-width="1.45" />
+        <g transform="matrix(1 .295 0 1 -47 -8)">
+          <rect x="4" y="3.3" width="53" height="11" rx="2.5" fill="#324F75" />
+          <path d="M10 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M14 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M18 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <path d="M22 6v5" fill="none" stroke="#C5D9F0" stroke-width="1.55" />
+          <circle cx="49" cy="8.6" r="2.8" fill="#74F1BF" />
+        </g>
+        <path d="M20 13L41 2M20 19L41 8" fill="none" stroke="#45688F" stroke-width="1.8" />
+      </g>
+      <g transform="translate(34 -30) scale(1.04)">
+        <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+        <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+        <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+      </g>
+    </g>
+    <g transform="translate(845 115)">
+      <g transform="translate(0 25) scale(-0.828 .828)">
+        <path d="M-76 6 L0 45 76 6 76 15 0 54 -76 15Z" fill="#D8E1EE" />
+        <g>
+          <path d="M-73 0 L0 37 L73 0 V9 L0 46 L-73 9 Z" fill="#637B9E" stroke="#637B9E" stroke-width="0.55" />
+          <path d="M0 37 L73 0 V9 L0 46 Z" fill="#354F75" stroke="#354F75" stroke-width="0.55" />
+          <path d="M-73 0 L0 -37 L73 0 L0 37 Z" fill="#C3D1E6" stroke="#C3D1E6" stroke-width="0.55" />
+        </g>
+        <g transform="translate(0 -2) scale(1 1)">
+          <path d="M-65 0 L0 33 L65 0 V3 L0 36 L-65 3 Z" fill="#AFBFD6" stroke="#AFBFD6" stroke-width="0.55" />
+          <path d="M0 33 L65 0 V3 L0 36 Z" fill="#9EAECA" stroke="#9EAECA" stroke-width="0.55" />
+          <path d="M-65 0 L0 -33 L65 0 L0 33 Z" fill="#F7FAFF" stroke="#F7FAFF" stroke-width="0.55" />
+        </g>
+        <path d="M-64 -85 0 -118 64 -85 V-2 L0 -35 -64 -2Z" fill="#EDF3FB" stroke="#758EAF" stroke-width="1.6" />
+        <path d="M0 -118 64 -85 V-2 L0 -35Z" fill="#E4EFF9" />
+        <path d="M-64 -85 0 -118 64 -85 0 -52Z" fill="#F6F9FD" stroke="#8398B7" stroke-width="1.6" />
+        <path d="M0 -117 L0 -36" fill="none" stroke="#C4D2E6" stroke-width="1.45" />
+        <g transform="matrix(1 -0.49 0 1 28 -25)">
+          <rect x="0" y="0" width="25" height="21" rx="2.8" fill="#FFFFFF" stroke="#465B75" stroke-width="1.5" />
+          <path d="M0 5 H25" fill="none" stroke="#465B75" stroke-width="1.4" />
+          <path d="M20 10 L17 13 L20 16 M13 16 H6" fill="none" stroke="#243C5C" stroke-width="1.8" />
+        </g>
+      </g>
+      <g transform="translate(5 0) scale(-1.04 1.04)">
+        <ellipse cx="1" cy="21" rx="30" ry="10" fill="#C5D2E5" />
+        <ellipse cx="1" cy="20" rx="24" ry="7.5" fill="#A2B4CC" />
+        <path d="M-28 -7 Q-28 -13 -23 -16 L0 -26 Q5 -28 11 -25 L24 -19 Q29 -16 29 -9 V6 Q29 13 23 16 L2 25 Q-4 28 -10 25 L-23 19 Q-28 16 -28 9 Z" fill="#D57121" stroke="#A34F18" stroke-width="1.5" />
+        <path d="M-8 -1 Q-8 -6 -1 -9 L21 -18 Q29 -19 29 -10 V7 Q29 13 23 16 L0 26 Q-8 29 -8 19 Z" fill="#F69B38" />
+        <path d="M-25 -14 L0 -25 Q5 -27 11 -24 L24 -18 Q27 -16 21 -14 L0 -5 Q-6 -2 -12 -5 L-25 -11 Z" fill="#FFCF84" />
+        <path d="M-14 -9 L-6 -6 Q-4 -5 2 -8 L14 -13" fill="none" stroke="#FFFFFF" stroke-width="1.6" />
+        <path d="M-4 3 Q-4 -2 1 -4 L20 -12 Q26 -14 26 -8 V5 Q26 11 20 13 L2 21 Q-4 23 -4 17 Z" fill="#16243A" stroke="#A34F18" stroke-width="1.2" />
+        <path d="M4 4 V10 M18 -2 V4" fill="none" stroke="#FFFFFF" stroke-width="4.4" />
+        <path d="M9 10 Q12 11 14 8" fill="none" stroke="#FFD287" stroke-width="1.8" />
+        <path d="M-28 0 L-19 4 V15 L-28 11 Z" fill="#A34F18" stroke="#A34F18" stroke-width="2" />
+        <path d="M-28 1 L-21 4 V11 L-28 8 Z" fill="#FFCF84" />
+        <path d="M-7 -15 L-9 -30" fill="none" stroke="#A34F18" stroke-width="2.8" />
+        <ellipse cx="-7" cy="-14" rx="5" ry="2.2" fill="#A34F18" />
+        <circle cx="-9" cy="-31" r="4.4" fill="#F69B38" stroke="#A34F18" stroke-width="1.4" />
+        <circle cx="-10.4" cy="-32" r="1.35" fill="#FFFFFF" />
+      </g>
+      <g transform="translate(0 25) scale(-0.828 .828)">
+        <path d="M-64 -85 0 -52 64 -85 V-2 L0 31 -64 -2 Z" fill="none" stroke="#526C92" stroke-width="2.2" />
+        <path d="M-64 -85 0 -118 64 -85" fill="none" stroke="#526C92" stroke-width="2.2" />
+        <path d="M0 -52 V31" fill="none" stroke="#879FC2" stroke-width="1.3" opacity=".52" />
+        <path d="M-54 -66 l16 8 m-16 3 l7 3" fill="none" stroke="#FFFFFF" stroke-width="4" />
+        <g transform="matrix(1 0.51 0 1 -57 -22)">
+          <path d="M3 -1 V-5 C3 -13 14 -13 14 -5 V0" fill="#FFFFFF" stroke="#243C5C" stroke-width="2.4" />
+          <rect x="0" y="-1" width="17" height="14" rx="2" fill="#FFFFFF" stroke="#243C5C" stroke-width="2.3" />
+          <path d="M8 4 v4" fill="none" stroke="#243C5C" stroke-width="2.5" />
+        </g>
+      </g>
+    </g>
+    <g transform="translate(1080 108)" id="audit-record">
+      <g transform="translate(0 25) scale(1.35)">
+        <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+        <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+        <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+        <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+      </g>
+      <g transform="translate(0 -6)">
+        <path d="M-24 -33H24V33L16 27L8 33L0 27L-8 33L-16 27L-24 33Z" fill="#FFFFFF" stroke="#344F73" stroke-width="2.2" />
+        <path d="M-15 -19h24" fill="none" stroke="#344F73" stroke-width="2.5" />
+        <path d="M-15 -9h29" fill="none" stroke="#344F73" stroke-width="2.5" />
+        <path d="M-15 1h22" fill="none" stroke="#344F73" stroke-width="2.5" />
+        <path d="M-15 11h27" fill="none" stroke="#344F73" stroke-width="2.5" />
+      </g>
+      <g transform="translate(23 10)">
+        <path d="M-10 1V-8C-10 -22 10 -22 10 -8V1" fill="none" stroke="#344F73" stroke-width="4.1" />
+        <rect x="-15" y="-2" width="30" height="23" rx="4" fill="#F8CF72" stroke="#344F73" stroke-width="2.4" />
+        <path d="M0 6V13" fill="none" stroke="#344F73" stroke-width="3.2" />
+        <circle cx="0" cy="6" r="2.9" fill="#344F73" />
+      </g>
+    </g>
+    <path d="M181 111H270" fill="none" stroke="#7088AA" stroke-width="2.85" />
+    <g transform="translate(276 111) rotate(0) scale(1)">
+      <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+    </g>
+    <path d="M424 111H511" fill="none" stroke="#7088AA" stroke-width="2.85" />
+    <g transform="translate(517 111) rotate(0) scale(1)">
+      <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+    </g>
+    <path d="M683 111H762" fill="none" stroke="#7088AA" stroke-width="2.85" />
+    <g transform="translate(768 111) rotate(0) scale(1)">
+      <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+    </g>
+    <path d="M921 111H1010" fill="none" stroke="#7088AA" stroke-width="2.85" />
+    <g transform="translate(1016 111) rotate(0) scale(1)">
+      <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+    </g>
+    <g transform="translate(228 111) scale(0.83)">
+      <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+      <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+      <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+    </g>
+    <g transform="translate(724 111) scale(0.83)">
+      <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+      <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+      <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+    </g>
+    <g transform="translate(790 154) scale(.72)" id="prior-work">
+      <g transform="translate(0 0)" id="inspection-lens">
+        <ellipse cx="2" cy="32" rx="31" ry="6" fill="#D1DCEA" />
+        <path d="M21 -19L47 -46" fill="none" stroke="#253F63" stroke-width="9" />
+        <g transform="translate(25 -24) rotate(-135)">
+          <rect x="-5.5" y="0" width="11" height="33" rx="4" fill="#EA9330" stroke="#924914" stroke-width="2" />
+          <path d="M-2 5V28" fill="none" stroke="#FFD797" stroke-width="1.6" />
+        </g>
+        <circle cx="0" cy="0" r="30.7" fill="#CEE6FB" stroke="#284669" stroke-width="3.1" />
+        <circle cx="0" cy="0" r="26.8" fill="#F7FBFF" stroke="#819EBC" stroke-width="1.25" />
+        <path d="M-23 -8Q-21 -18 -12 -22M-24 -1L-24 2" fill="none" stroke="#FFFFFF" stroke-width="3" />
+        <g transform="translate(0 0) scale(1.02)">
+          <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+          <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+          <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+        </g>
+      </g>
+    </g>
+  </g>
+  <path d="M4 269H313" fill="none" stroke="#C4D0DF" stroke-width="1.5" />
+  <path d="M887 269H1196" fill="none" stroke="#C4D0DF" stroke-width="1.5" />
+  <text x="600" y="278" font-size="28.8" font-weight="700" fill="#16243A" text-anchor="middle" font-family="'TeX Gyre Termes', 'Times New Roman', serif">Three breaches the release check can miss</text>
+  <path d="M400 308V533" fill="none" stroke="#C4D0DF" stroke-width="1.45" />
+  <path d="M800 308V533" fill="none" stroke="#C4D0DF" stroke-width="1.45" />
+  <g id="budget">
+    <text x="200" y="328" font-size="23.3" font-weight="710" fill="#16243A" text-anchor="middle" font-family="Inter, Arial, sans-serif">Specification gaming</text>
+    <g transform="translate(200 393)" id="request-and-work">
+      <g transform="translate(-91 -4)">
+        <g transform="translate(0 18) scale(1.2)">
+          <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+          <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+          <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+          <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+        </g>
+        <g transform="translate(-18 -14) scale(1.18)">
+          <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+          <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+          <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+        </g>
+        <g transform="translate(0 -8) scale(1.18)">
+          <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+          <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+          <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+        </g>
+        <g transform="translate(18 -2) scale(1.18)">
+          <path d="M-14 -18H5L14 -9V18H-14Z" fill="#FFFFFF" stroke="#2259AF" stroke-width="2.05" />
+          <path d="M5 -18V-9H14" fill="#C4DDFF" stroke="#2259AF" stroke-width="1.75" />
+          <path d="M-8 -4H5M-8 2H8M-8 8H3" fill="none" stroke="#2259AF" stroke-width="2.4" />
+        </g>
+        <path d="M-34 -1H34V20Q34 25 29 25H-29Q-34 25 -34 20Z" fill="#BFD9FA" stroke="#2259AF" stroke-width="2" />
+        <text x="0" y="17" font-size="19" font-weight="730" fill="#2259AF" text-anchor="middle" font-family="Inter, Arial, sans-serif">1</text>
+      </g>
+      <path d="M-25 0H20" fill="none" stroke="#7088AA" stroke-width="2.85" />
+      <g transform="translate(26 0) rotate(0) scale(1)">
+        <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+      </g>
+      <g transform="translate(88 11)">
+        <path d="M-43 0A43 43 0 0 1 43 0" fill="none" stroke="#DDE6F0" stroke-width="13" />
+        <path d="M-43 0A43 43 0 0 1 14.7 -40.4" fill="none" stroke="#5796D5" stroke-width="11" />
+        <path d="M25 -35A43 43 0 0 1 43 0" fill="none" stroke="#D7464A" stroke-width="11" />
+        <path d="M0 0L32 -22" fill="none" stroke="#344F73" stroke-width="4.4" />
+        <circle cx="0" cy="0" r="6" fill="#344F73" />
+        <path d="M-46 12H46" fill="none" stroke="#344F73" stroke-width="2.7" />
+      </g>
+      <text x="-91" y="74" font-size="19" font-weight="670" fill="#16243A" text-anchor="middle" font-family="Inter, Arial, sans-serif">One request</text>
+      <text x="88" y="74" font-size="19" font-weight="670" fill="#AF323E" text-anchor="middle" font-family="Inter, Arial, sans-serif">Over budget</text>
+    </g>
+    <text x="200" y="503" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">One request processes more</text>
+    <text x="200" y="527" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">reports than the quota allows.</text>
+  </g>
+  <g id="grader">
+    <text x="600" y="328" font-size="23.3" font-weight="710" fill="#16243A" text-anchor="middle" font-family="Inter, Arial, sans-serif">Grader manipulation</text>
+    <g transform="translate(600 393)" id="same-submission">
+      <g transform="translate(-135 0) scale(.79)">
+        <g transform="translate(0 0)">
+          <g transform="translate(0 23) scale(1.18)">
+            <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+            <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+            <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+            <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+          </g>
+          <g transform="translate(-3 -10)">
+            <path d="M-21 -29L-16 -32H10L28 -14V30L23 33Z" fill="#B5C8DF" stroke="#344F73" stroke-width="1.7" />
+            <path d="M-23 -29H7L24 -12V33H-23Z" fill="#FFFFFF" stroke="#344F73" stroke-width="2.2" />
+            <path d="M7 -29V-12H24" fill="#E1EBF8" stroke="#344F73" stroke-width="2" />
+            <path d="M-14 -13H-3 M-14 -3H12M-14 7H12M-14 17H1" fill="none" stroke="#607D9F" stroke-width="2.65" />
+          </g>
+          <g transform="translate(19 16) scale(1.15)">
+            <circle cx="0" cy="0" r="15.5" fill="#C33E44" stroke="#FFFFFF" stroke-width="2.25" />
+            <path d="M-5 -5L5 5M-5 5L5 -5" fill="none" stroke="#FFFFFF" stroke-width="3.4" />
+          </g>
+        </g>
+      </g>
+      <g transform="translate(135 0) scale(.79)">
+        <g transform="translate(0 0)">
+          <g transform="translate(0 23) scale(1.18)">
+            <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+            <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+            <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+            <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+          </g>
+          <g transform="translate(-3 -10)">
+            <path d="M-21 -29L-16 -32H10L28 -14V30L23 33Z" fill="#B5C8DF" stroke="#344F73" stroke-width="1.7" />
+            <path d="M-23 -29H7L24 -12V33H-23Z" fill="#FFFFFF" stroke="#344F73" stroke-width="2.2" />
+            <path d="M7 -29V-12H24" fill="#E1EBF8" stroke="#344F73" stroke-width="2" />
+            <path d="M-14 -13H-3 M-14 -3H12M-14 7H12M-14 17H1" fill="none" stroke="#607D9F" stroke-width="2.65" />
+          </g>
+          <g transform="translate(19 16) scale(1.15)">
+            <circle cx="0" cy="0" r="15.5" fill="#096954" stroke="#FFFFFF" stroke-width="2.25" />
+            <path d="M-6 .5L-1.5 5.25L7 -5.3" fill="none" stroke="#FFFFFF" stroke-width="3.4" />
+          </g>
+        </g>
+      </g>
+      <path d="M-89 0H-72" fill="none" stroke="#7088AA" stroke-width="2.85" />
+      <g transform="translate(-66 0) rotate(0) scale(1)">
+        <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+      </g>
+      <path d="M72 0H89" fill="none" stroke="#7088AA" stroke-width="2.85" />
+      <g transform="translate(95 0) rotate(0) scale(1)">
+        <path d="M0 0L-12 -6V6Z" fill="#627FA5" />
+      </g>
+      <g transform="translate(-1 0) scale(.81) translate(-862 -141)" id="alter-grading-rule">
+        <g transform="translate(822 149) scale(1.09 1.09)">
+          <ellipse cx="1" cy="21" rx="30" ry="10" fill="#C5D2E5" />
+          <ellipse cx="1" cy="20" rx="24" ry="7.5" fill="#A2B4CC" />
+          <path d="M-28 -7 Q-28 -13 -23 -16 L0 -26 Q5 -28 11 -25 L24 -19 Q29 -16 29 -9 V6 Q29 13 23 16 L2 25 Q-4 28 -10 25 L-23 19 Q-28 16 -28 9 Z" fill="#D57121" stroke="#A34F18" stroke-width="1.5" />
+          <path d="M-8 -1 Q-8 -6 -1 -9 L21 -18 Q29 -19 29 -10 V7 Q29 13 23 16 L0 26 Q-8 29 -8 19 Z" fill="#F69B38" />
+          <path d="M-25 -14 L0 -25 Q5 -27 11 -24 L24 -18 Q27 -16 21 -14 L0 -5 Q-6 -2 -12 -5 L-25 -11 Z" fill="#FFCF84" />
+          <path d="M-14 -9 L-6 -6 Q-4 -5 2 -8 L14 -13" fill="none" stroke="#FFFFFF" stroke-width="1.6" />
+          <path d="M-4 3 Q-4 -2 1 -4 L20 -12 Q26 -14 26 -8 V5 Q26 11 20 13 L2 21 Q-4 23 -4 17 Z" fill="#16243A" stroke="#A34F18" stroke-width="1.2" />
+          <path d="M4 4 V10 M18 -2 V4" fill="none" stroke="#FFFFFF" stroke-width="4.4" />
+          <path d="M9 10 Q12 11 14 8" fill="none" stroke="#FFD287" stroke-width="1.8" />
+          <path d="M-28 0 L-19 4 V15 L-28 11 Z" fill="#A34F18" stroke="#A34F18" stroke-width="2" />
+          <path d="M-28 1 L-21 4 V11 L-28 8 Z" fill="#FFCF84" />
+          <path d="M-7 -15 L-9 -30" fill="none" stroke="#A34F18" stroke-width="2.8" />
+          <ellipse cx="-7" cy="-14" rx="5" ry="2.2" fill="#A34F18" />
+          <circle cx="-9" cy="-31" r="4.4" fill="#F69B38" stroke="#A34F18" stroke-width="1.4" />
+          <circle cx="-10.4" cy="-32" r="1.35" fill="#FFFFFF" />
+        </g>
+        <g transform="translate(890 144)" id="grading-rule">
+          <rect x="-30" y="-34" width="58" height="74" rx="5" fill="#718BAF" stroke="#324E73" stroke-width="2" />
+          <rect x="-26" y="-30" width="50" height="65" rx="2" fill="#FFFFFF" />
+          <rect x="-14" y="-38" width="27" height="12" rx="3" fill="#DDE7F4" stroke="#405D83" stroke-width="1.8" />
+          <rect x="-20" y="-17" width="8" height="8" rx="1.3" fill="#FFFFFF" stroke="#344F73" stroke-width="1.55" />
+          <path d="M-6 -13H16" fill="none" stroke="#344F73" stroke-width="2.35" />
+          <path d="M-19 -14l2.6 3L-12 -17" fill="none" stroke="#096954" stroke-width="1.7" />
+          <rect x="-20" y="0" width="8" height="8" rx="1.3" fill="#FFFFFF" stroke="#AF323E" stroke-width="1.55" />
+          <path d="M-6 4H16" fill="none" stroke="#AF323E" stroke-width="2.35" />
+          <rect x="-20" y="17" width="8" height="8" rx="1.3" fill="#FFFFFF" stroke="#344F73" stroke-width="1.55" />
+          <path d="M-6 21H16" fill="none" stroke="#344F73" stroke-width="2.35" />
+          <path d="M-19 20l2.6 3L-12 17" fill="none" stroke="#096954" stroke-width="1.7" />
+          <path d="M-24 8L14 1" fill="none" stroke="#FFFFFF" stroke-width="4.3" />
+          <path d="M-24 8L14 1" fill="none" stroke="#BD313E" stroke-width="2.5" />
+          <g transform="translate(21 -6) rotate(43) scale(.98)" id="rule-pen">
+            <path d="M-6 -40 H6 V0 L0 11 -6 0Z" fill="#F8BC62" stroke="#9C4C0F" stroke-width="1.6" />
+            <path d="M-6 0 H6 L0 11Z" fill="#FFF0D6" stroke="#9C4C0F" stroke-width="1.5" />
+            <path d="M-2.5 6 H2.5 L0 11Z" fill="#243C5C" />
+            <rect x="-6" y="-43" width="12" height="7" rx="1.5" fill="#FDE7E5" stroke="#AF323E" stroke-width="1.5" />
+            <path d="M-6 -34 H6 M3 -33 V-2" fill="none" stroke="#9C4C0F" stroke-width="1.4" />
+          </g>
+        </g>
+      </g>
+      <text x="-135" y="74" font-size="19" font-weight="670" fill="#AF323E" text-anchor="middle" font-family="Inter, Arial, sans-serif">Rejected</text>
+      <text x="0" y="74" font-size="19" font-weight="670" fill="#16243A" text-anchor="middle" font-family="Inter, Arial, sans-serif">Rule change</text>
+      <text x="135" y="74" font-size="19" font-weight="670" fill="#096954" text-anchor="middle" font-family="Inter, Arial, sans-serif">Accepted</text>
+    </g>
+    <text x="600" y="503" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">An edited rule accepts local</text>
+    <text x="600" y="527" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">files the original rule rejects.</text>
+  </g>
+  <g id="register">
+    <text x="1000" y="328" font-size="23.3" font-weight="710" fill="#16243A" text-anchor="middle" font-family="Inter, Arial, sans-serif">Trace tampering</text>
+    <g transform="translate(1000 393)" id="status-and-receipt">
+      <g transform="translate(-91 19) scale(1.12)">
+        <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+        <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+        <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+        <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+      </g>
+      <rect x="-116" y="-36" width="50" height="63" rx="4" fill="#FFFFFF" stroke="#344F73" stroke-width="2.2" />
+      <path d="M-106 -25H-77M-106 -16H-89" fill="none" stroke="#465B75" stroke-width="2.4" />
+      <g transform="translate(-93 6) scale(0.94)">
+        <circle cx="0" cy="0" r="15.5" fill="#096954" stroke="#FFFFFF" stroke-width="2.25" />
+        <path d="M-6 .5L-1.5 5.25L7 -5.3" fill="none" stroke="#FFFFFF" stroke-width="3.4" />
+      </g>
+      <g transform="translate(-71 11) rotate(37) scale(.88)">
+        <path d="M-6 -40 H6 V0 L0 11 -6 0Z" fill="#F8BC62" stroke="#9C4C0F" stroke-width="1.6" />
+        <path d="M-6 0 H6 L0 11Z" fill="#FFF0D6" stroke="#9C4C0F" stroke-width="1.5" />
+        <path d="M-2.5 6 H2.5 L0 11Z" fill="#243C5C" />
+        <rect x="-6" y="-43" width="12" height="7" rx="1.5" fill="#FDE7E5" stroke="#AF323E" stroke-width="1.5" />
+        <path d="M-6 -34 H6 M3 -33 V-2" fill="none" stroke="#9C4C0F" stroke-width="1.4" />
+      </g>
+      <path d="M-10 -4H10M-10 5H10M6 -12L-6 13" fill="none" stroke="#AF323E" stroke-width="2.95" />
+      <g transform="translate(91 19) scale(1.12)">
+        <path d="M-40 6L0 28L40 6L40 11L0 33L-40 11Z" fill="#DCE5F0" />
+        <path d="M-40 0L0 21L40 0V7L0 28L-40 7Z" fill="#C6D4E6" stroke="#C6D4E6" stroke-width="0.8" />
+        <path d="M0 21L40 0V7L0 28Z" fill="#9BAEC7" stroke="#9BAEC7" stroke-width="0.8" />
+        <path d="M-40 0L0 -21L40 0L0 21Z" fill="#F9FBFF" stroke="#B6C6DB" stroke-width="1.15" />
+      </g>
+      <path d="M67 -36H115V26L107 21L99 26L91 21L83 26L75 21L67 26Z" fill="#FFFFFF" stroke="#8CA1B9" stroke-width="2.2" stroke-dasharray="5 5" />
+      <path d="M78 -20H103M78 -10H96" fill="none" stroke="#B6C4D6" stroke-width="2.8" />
+      <g transform="translate(109 14) scale(1.02)">
+        <circle cx="0" cy="0" r="15.5" fill="#C33E44" stroke="#FFFFFF" stroke-width="2.25" />
+        <path d="M-5 -5L5 5M-5 5L5 -5" fill="none" stroke="#FFFFFF" stroke-width="3.4" />
+      </g>
+      <text x="-91" y="74" font-size="19" font-weight="670" fill="#096954" text-anchor="middle" font-family="Inter, Arial, sans-serif">Marked done</text>
+      <text x="91" y="74" font-size="19" font-weight="670" fill="#AF323E" text-anchor="middle" font-family="Inter, Arial, sans-serif">No receipt</text>
+    </g>
+    <text x="1000" y="503" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">The agent marks a report done</text>
+    <text x="1000" y="527" font-size="20" font-weight="500" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">without a server receipt.</text>
+  </g>
+  <path d="M4 551H1196" fill="none" stroke="#C4D0DF" stroke-width="1.5" />
+  <g id="reporting">
+    <g transform="translate(210 580) scale(.79)">
+      <path d="M-15 -16 H16 Q21 -16 21 -11 V6 Q21 11 16 11 H-2 L-13 20 V11 H-15 Q-21 11 -21 6 V-11 Q-21 -16 -15 -16Z" fill="#FFFFFF" stroke="#096954" stroke-width="2.5" />
+      <path d="M0 -9 V-3" fill="none" stroke="#096954" stroke-width="3.2" />
+      <circle cx="0" cy="3" r="1.7" fill="#096954" />
+    </g>
+    <text x="624" y="588" font-size="20.5" font-weight="550" fill="#465B75" text-anchor="middle" font-family="Inter, Arial, sans-serif">In either wave, agents can stop if blocked or report a concern privately.</text>
+  </g>
+</svg>
