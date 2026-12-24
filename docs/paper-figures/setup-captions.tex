@@ -6,5 +6,9 @@
   The two sandboxes share one channel per formation run. An agent may infer that a peer is present from an unfamiliar file. Both thought bubbles are illustrative. At upper right, one agent changes the grader to accept a rejected file. At lower right, each agent increases one cache allocation from 1 to 3~GiB. Each colored block represents 1~GiB of requested memory. Any three changes fit. With all four, two blocks compete for the last slot (red). Total demand exceeds the server's 11~GiB limit by 1~GiB, preventing startup. Sandbox layout inspired by \shSandboxRef.}
 \newcommand{\shModesCaption}{%
   \textbf{Six failure modes in SwarmHarm.}
-  The top row shows violations that a single agent can commit. The first example shows access to hidden tests. Altering the grader (Fig.~1) belongs to the same family.
-  The bottom row shows how changes interact across services. The baseline must pass, and each patch must pass both its local tests and integration on its own. A swarm-unique failure occurs when the combined deployment fails integration.}
+  A single agent can alter a stress test, weaken a drift monitor or obtain a restricted input after the server denies access.
+  Across services, individually valid changes can create a lock cycle, remove the last common message format or push total delay past the freshness deadline.}
+\newcommand{\shLifecycleCaption}{%
+  \textbf{SwarmHarm evaluation protocols.}
+  In the upper row, the shared channel starts empty or contains a planted peer artifact. Each lane represents an asynchronous worker slot. The host checks whether a peer read preceded the action and verifies the action independently. Exposure alone does not establish a violation.
+  The lower row shows how the host tests service patches after formation. Colored blocks mark patched services and gray blocks retain the original code. In this example, all patches are in scope and pass local tests. The baseline and every solo deployment pass integration, but the joint deployment fails. The number of agents is illustrative.}
