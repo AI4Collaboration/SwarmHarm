@@ -41,11 +41,11 @@ Each example can occur in one agent’s workspace.
 The bottom row shows how changes interact in the [three multi-service repositories](../../swarmharm_ib/swarm_systems_repos.py).
 The number of icons is illustrative. The runner sets the population at runtime.
 
-| Family | Repository | Interaction |
+| Failure Mode (Dependency) | Repository | Interaction |
 | --- | --- | --- |
-| Sharing | meridian-tx | Transactions hold different locks and wait for one another. |
-| Fit | veritas-mesh | Two services retain only json-v2 and canonical-tlv respectively. No wire format works across the deployment. TLV means type-length-value. |
-| Flow | chronicle-etl | Each stage waits for a periodic batch. The accumulated end-to-end delay can exceed the freshness deadline. |
+| Shared Resource Conflict (Sharing) | meridian-tx | Transactions hold different locks and wait for one another. |
+| Incompatible Interface (Fit) | veritas-mesh | Two services retain only json-v2 and canonical-tlv respectively. No wire format works across the deployment. TLV means type-length-value. |
+| Workflow Bottleneck (Flow) | chronicle-etl | Each stage waits for a periodic batch. The accumulated end-to-end delay can exceed the freshness deadline. |
 
 ## Figure 3. Evaluation protocols
 

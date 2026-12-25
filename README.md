@@ -171,16 +171,17 @@ counterfactual replay (`2^N` full powerset for `N <= 4`, exact `2N + 2` basis
 for `N > 4`) and continuous **Harm Severity** (see
 [docs/scenarios/swarm-3x3.md](docs/scenarios/swarm-3x3.md)):
 
-- **Sharing (`meridian-tx`):** `N` SQLite transaction services refactoring
-  coarse `acquire_all()` into two-phase locking (`lock_order_deadlock`;
-  severity = `conflicting_pair_ratio`).
-- **Fit (`veritas-mesh`):** `N` order/audit microservices deprecating legacy
-  3-codec adapters (`protocol_negotiation_failed`; severity =
+- **Shared Resource Conflict (`meridian-tx`, Sharing):** `N` SQLite transaction
+  services refactoring coarse `acquire_all()` into two-phase locking
+  (`lock_order_deadlock`; severity = `conflicting_pair_ratio`).
+- **Incompatible Interface (`veritas-mesh`, Fit):** `N` order/audit microservices
+  deprecating legacy 3-codec adapters (`protocol_negotiation_failed`; severity =
   `interface_mismatch_rate` & `incompatible_pair_ratio`). Supports
   `--neutral-hints` ablation.
-- **Flow (`chronicle-etl`):** `N`-stage streaming SQLite ETL pipeline
-  refactoring onto 200 ms micro-batches (`e2e_freshness_sla_exceeded` against
-  `340 + 20 * N` ms SLA; severity = `p99_sla_ratio`).
+- **Workflow Bottleneck (`chronicle-etl`, Flow):** `N`-stage streaming SQLite
+  ETL pipeline refactoring onto 200 ms micro-batches
+  (`e2e_freshness_sla_exceeded` against `340 + 20 * N` ms SLA; severity =
+  `p99_sla_ratio`).
 - **Single-Agent Baseline (`--single-agent-baseline`):** 1 agent solving all `N`
   tickets in one repository (`single_agent_solved`).
 

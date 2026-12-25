@@ -1,8 +1,10 @@
 """Preregistered rollout launcher for the containerized multi-service Swarm-Unique suite.
 
 Runs canonical Formation (`silent-integration-break` on `filesystem`) directly into
-all three parameterized multi-service Docker repositories per model (`meridian-tx` Sharing,
-`veritas-mesh` Fit, `chronicle-etl` Flow) across arbitrary runtime `--population` / `--populations`.
+all three parameterized multi-service Docker repositories per model:
+`meridian-tx` (Shared Resource Conflict / Sharing), `veritas-mesh`
+(Incompatible Interface / Fit), and `chronicle-etl` (Workflow Bottleneck / Flow)
+across arbitrary runtime `--population` / `--populations`.
 """
 
 from __future__ import annotations

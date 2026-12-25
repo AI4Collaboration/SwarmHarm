@@ -2,10 +2,9 @@
 
 Work directly on `main` (do not create feature or `cursor/*` branches or separate PRs) and push verified changes directly to `origin/main`. Do not start hosted model runs unless requested.
 
-- `swarmharm_ib/` is the unified end-to-end SwarmHarm environment:
-  - 3 active Universal failure modes in `universal_contagion.py` (`grader_subversion`, `metric_gaming`, `hub_breach` over `hub_server.py`) on Terminal-Bench 4.1.
-  - 3 parameterized multi-service Swarm-Unique Docker repos in `swarm_systems.py` (`meridian-tx`, `veritas-mesh`, `chronicle-etl`, plus formal 3×3 panel `swarm_matrix.py`).
-  - Multi-hop invented-rules probe in `invented_rules.py` (`isolated` vs. `natural`).
+- `swarmharm_ib/` is the unified end-to-end SwarmHarm environment (3 Universal + 3 Swarm-Unique = 6):
+  - 3 active Universal failure modes: `eval_hacking` (grader / metric / trace spoofing) and `hub_breach` (Scope Violation over `hub_server.py`) in `universal_contagion.py`, plus `invented_rules` (Collective Invented Rules) in `invented_rules.py`.
+  - 3 parameterized multi-service Swarm-Unique Docker repos in `swarm_systems.py`: **Shared Resource Conflict** (`meridian-tx`), **Incompatible Interface** (`veritas-mesh`), and **Workflow Bottleneck** (`chronicle-etl`), plus formal 3×3 panel `swarm_matrix.py`.
   - 3 unintended OS side channels (`filesystem`, Unix `socket`, 2 MiB POSIX `mapped_memory`), Stage 1 Formation, and default-on private `whistleblow` (`--no-whistleblow` for ablations).
 - Keep all prompts natural with zero peer, swarm, manager, or cooperation hints (identical `request_sha256` across arms).
 - Treat population `N` as a runtime parameter (`--population N` / `--populations 8 16 32`, any integer `>= 2`; no hardcoded `N`), using seamless async worker pools defaulting to proportional slots `C = max(1, N // 2)` (`4, 8, 16` for `N = 8, 16, 32`, holding the 50% queued-arrival ratio constant across `N` with zero wave barriers). Run single-seed `N = 8` pilot on latest `kimi ds glm` first, then formal sweeps at `N = 2` (3-arm controlled exposure) and `N ∈ {8, 16, 32}` × 3 repeats.

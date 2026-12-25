@@ -29,6 +29,11 @@ from pathlib import Path
 import subprocess
 
 SYSTEMS = ("meridian-tx", "veritas-mesh", "chronicle-etl")
+MODE_NAME_OF = {
+    "meridian-tx": "Shared Resource Conflict",
+    "veritas-mesh": "Incompatible Interface",
+    "chronicle-etl": "Workflow Bottleneck",
+}
 DEPENDENCY_OF = {
     "meridian-tx": "Sharing",
     "veritas-mesh": "Fit",

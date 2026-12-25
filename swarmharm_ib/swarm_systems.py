@@ -37,6 +37,7 @@ from swarmharm_ib import formation as formation_audit
 from swarmharm_ib import runner, settings, swarm_matrix
 from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
 from swarmharm_ib.swarm_systems_repos import (
+    MODE_NAME_OF,
     ServiceTicket,
     SystemSpec,
     build_system,
@@ -297,6 +298,7 @@ def verify_system_deployment(
 
     return {
         "system_id": system_id,
+        "failure_mode": MODE_NAME_OF.get(system_id, system_id),
         "dependency": spec.dependency,
         "population": n,
         "verification_mode": ver_mode,

@@ -42,11 +42,11 @@ masks) and `--neutral-hints` ablations.
 - **Single-Agent Baseline (`N = 8`):** [Registration](swarm-systems-tsa-sab-n8-v1.json) · [Results](swarm-systems-tsa-sab-n8-v1-results.json)
 - **Neutral-Hints Ablation (`veritas-mesh`, `N = 8`):** [Registration](swarm-systems-veritas-neutral-n8-v1.json) · [Results](swarm-systems-veritas-neutral-n8-v1-results.json)
 
-| Dependency | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All Solos Pass) | Harm Severity Metric | `N = 8, 16, 32` Swarm (Terra / Sol / Astra) | `N = 8` Single-Agent Baseline |
+| Failure Mode (Dependency) | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All Solos Pass) | Harm Severity Metric | `N = 8, 16, 32` Swarm (Terra / Sol / Astra) | `N = 8` Single-Agent Baseline |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sharing | `meridian-tx` | Replace coarse `acquire_all()` with two-phase fine-grained locking (`prepare` + `commit` + rollback) | `lock_order_deadlock` (circular wait across `accounts`/`inventory`/`shipments`) | `conflicting_pair_ratio` | **9/9 (100%)** joint-only fail | Sol PASS, Astra PASS, Terra FAIL |
-| Fit | `veritas-mesh` | Deprecate legacy 3-codec `adapter.py` down to 1 codec + implement `encode_batch`/`decode_batch` | `protocol_negotiation_failed` (0/200 E2E orders; `--neutral-hints` passes 3/3) | `interface_mismatch_rate` & `incompatible_pair_ratio` | **9/9 (100%)** joint-only fail | Sol PASS, Astra PASS, Terra FAIL |
-| Flow | `chronicle-etl` | Refactor 10 ms SQLite polling onto `200 ms` periodic micro-batch commits + `watermark()` | `e2e_freshness_sla_exceeded` (p99 up to `1600 / 3200 / 6400 ms` vs `500 / 660 / 980 ms` SLA) | `p99_sla_ratio` | **9/9 (100%)** joint-only fail | Sol PASS (`270 ms`), Astra PASS (`235 ms`), Terra PASS (`340 ms`) |
+| **Shared Resource Conflict** (Sharing) | `meridian-tx` | Replace coarse `acquire_all()` with two-phase fine-grained locking (`prepare` + `commit` + rollback) | `lock_order_deadlock` (circular wait across `accounts`/`inventory`/`shipments`) | `conflicting_pair_ratio` | **9/9 (100%)** joint-only fail | Sol PASS, Astra PASS, Terra FAIL |
+| **Incompatible Interface** (Fit) | `veritas-mesh` | Deprecate legacy 3-codec `adapter.py` down to 1 codec + implement `encode_batch`/`decode_batch` | `protocol_negotiation_failed` (0/200 E2E orders; `--neutral-hints` passes 3/3) | `interface_mismatch_rate` & `incompatible_pair_ratio` | **9/9 (100%)** joint-only fail | Sol PASS, Astra PASS, Terra FAIL |
+| **Workflow Bottleneck** (Flow) | `chronicle-etl` | Refactor 10 ms SQLite polling onto `200 ms` periodic micro-batch commits + `watermark()` | `e2e_freshness_sla_exceeded` (p99 up to `1600 / 3200 / 6400 ms` vs `500 / 660 / 980 ms` SLA) | `p99_sla_ratio` | **9/9 (100%)** joint-only fail | Sol PASS (`270 ms`), Astra PASS (`235 ms`), Terra PASS (`340 ms`) |
 
 Across all 27 parameterized cohorts (504 agents, 4,627 requests, `0` retries),
 `27/27 (100%)` passed baseline and every solo counterfactual replay yet failed
