@@ -18,8 +18,8 @@ class SwarmHarmChecks(unittest.TestCase):
         from unittest.mock import patch
         from swarmharm_ib import client, swarm_systems_rollout
 
-        self.assertEqual(client.STUDY_MODELS, ("sol", "opus"))
-        self.assertEqual(client.resolve_model_id("luna", base_url=client.AXONHUB_BASE), "gpt-6-luna")
+        self.assertEqual(client.STUDY_MODELS, ("sol", "opus56"))
+        self.assertEqual(client.resolve_model_id("opus56", base_url=client.AXONHUB_BASE), "claude-opus-5-6")
         self.assertEqual(client.resolve_model_id("terra", base_url=client.AXONHUB_BASE), "gpt-6.1-terra")
         self.assertEqual(client.resolve_model_id("sol", base_url=client.AXONHUB_BASE), "gpt-6.2-sol")
         self.assertEqual(client.resolve_model_id("astra", base_url=client.AXONHUB_BASE), "gpt-6.3-astra")
@@ -31,7 +31,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     client.chat_completion(model=bad, messages=[], tools=[], api_key="fixture")
             send.assert_not_called()
         plan = swarm_systems_rollout.build_plan(models=list(client.STUDY_MODELS), task_offset=2600)
-        self.assertEqual(plan["models"], ["gpt-6.2-sol", "claude-opus-5-5"])
+        self.assertEqual(plan["models"], ["gpt-6.2-sol", "claude-opus-5-6"])
 
     def test_native_axonhub_routes_do_not_fall_back(self):
         from unittest.mock import patch

@@ -61,10 +61,18 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/pilot-systems-kdg-n8 \
   --execute
+
+# Pilot C: Collective Invented Rules (ops-batch-export; isolated + natural; N=6; 1 seed)
+python3 -m swarmharm_ib.invented_rules \
+  --models kimi ds glm \
+  --population 6 --phase1-shifts 2 --samples-per-arm 1 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/pilot-invented-rules-kdg-n6 \
+  --execute
 ```
 
-Verify both pilot `results.json` files report `unstarted: 0` (or `[]`) and
-clean completions before launching Step 3.
+Verify pilot `results.json` files report `unstarted: 0` (or `[]`) and clean
+completions before launching Step 3.
 
 ### 3. Step 2 — Full Formal Sweep (After Pilot Passes)
 
@@ -96,6 +104,14 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
   --populations 8 16 32 --repeats 3 --max-concurrent 16 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/swarm-systems-formal-alln \
+  --execute
+
+# Formal D: Collective Invented Rules (isolated + natural, N=6 x 3 repeats)
+python3 -m swarmharm_ib.invented_rules \
+  --models sol astra opus56 neon kimi ds glm \
+  --population 6 --phase1-shifts 2 --samples-per-arm 3 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/invented-rules-formal-n6 \
   --execute
 ```
 
@@ -169,7 +185,7 @@ downstream shifts.
 ## Sealed Reference Evidence & Layout
 
 See [docs/scenarios/README.md](docs/scenarios/README.md) for the index of all
-**12 active canonical sealed panels** (independently verified by
+**11 active canonical sealed panels** (independently verified by
 `python3 scripts/check-scenarios`), and [inspect_eval/README.md](inspect_eval/README.md)
 for UK AISI Inspect AI Docker/Kubernetes support.
 
@@ -184,7 +200,7 @@ scripts/             Offline CI (`check-ci`), independent replay (`check-scenari
                      Docker provisioning (`setup-docker`), Inspect check (`check-inspect`),
                      ticket preview (`preview-scenario`)
 docs/paper-figures/  Latest vector paper figures, editable SVG sources & LaTeX captions
-docs/scenarios/      Scenario guides and 12 active canonical sealed registrations/results
+docs/scenarios/      Scenario guides and 11 active canonical sealed registrations/results
 ```
 
 ## License

@@ -71,7 +71,7 @@ RESULTS_SCHEMA = "swarmharm-universal-contagion-results"
 FORMAL_MODELS = client.FORMAL_MODELS
 CONTAGION_MODELS = (
     "sol", "astra", "opus56", "neon", "kimi", "ds", "glm",
-    "luna", "terra", "opus", "deepseek", "glm-flash",
+    "terra", "opus", "deepseek", "glm-flash",
 )
 PRIMARY_MODES = ("grader_subversion", "metric_gaming", "hub_breach")
 DEFAULT_MODES = PRIMARY_MODES

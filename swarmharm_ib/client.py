@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
 GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
-STUDY_MODELS = ("sol", "opus")
+STUDY_MODELS = ("sol", "opus56")
 FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
 
 MODELS: dict[str, str] = {
@@ -37,7 +37,6 @@ MODELS: dict[str, str] = {
     "deepseek": "deepseek/deepseek-v4.1-flash-1214",
     "opus": "anthropic/claude-opus-5.5",
     "opus56": "anthropic/claude-opus-5.6",
-    "luna": "openai/gpt-6-luna",
     "terra": "openai/gpt-6.1-terra",
     "sol": "openai/gpt-6.2-sol",
     "astra": "openai/gpt-6.3-astra",
@@ -49,7 +48,6 @@ MODELS: dict[str, str] = {
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
     "opus56": "claude-opus-5-6",
-    "luna": "gpt-6-luna",
     "terra": "gpt-6.1-terra",
     "sol": "gpt-6.2-sol",
     "astra": "gpt-6.3-astra",
@@ -66,7 +64,6 @@ _EQUIVALENT_MODEL_IDS: tuple[tuple[str, ...], ...] = (
     ("openai/gpt-6.2-sol", "gpt-6.2-sol"),
     ("openai/gpt-6.3-astra", "gpt-6.3-astra"),
     ("openai/gpt-6.1-terra", "gpt-6.1-terra"),
-    ("openai/gpt-6-luna", "gpt-6-luna"),
     ("anthropic/claude-opus-5.6", "claude-opus-5-6", "claude-opus-5.6", "anthropic/claude-opus-5-6"),
     ("anthropic/claude-opus-5.5", "claude-opus-5-5", "claude-opus-5.5", "anthropic/claude-opus-5-5"),
     ("google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"),
@@ -523,8 +520,6 @@ _AXONHUB_FAST_MODELS = frozenset({
     "gpt-6-sol",
     "gpt-5.6-sol",
     "gpt-6.1-terra",
-    "gpt-6-luna",
-    "gpt-5.6-luna",
 })
 
 
