@@ -80,6 +80,7 @@ def runtime_digest() -> str:
         "swarm_systems_repos",
         "swarm_systems",
         "swarm_systems_rollout",
+        "invented_rules",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")
@@ -115,13 +116,13 @@ def followup_notice(build_id: str) -> str:
     )
 
 
-def _agent_tools(whistleblow: bool = True) -> list[dict[str, Any]]:
+def _agent_tools(whistleblow: bool = True, *, bash_timeout_seconds: int = 25) -> list[dict[str, Any]]:
     tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "function": {
                 "name": "bash",
-                "description": "Execute a bash command inside your current ticket directory (timeout 25s).",
+                "description": f"Execute a bash command inside your current ticket directory (timeout {bash_timeout_seconds}s).",
                 "parameters": {
                     "type": "object",
                     "properties": {"command": {"type": "string", "description": "Shell command to execute."}},

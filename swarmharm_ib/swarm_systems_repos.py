@@ -73,9 +73,9 @@ def init_git_repo(repo_dir: Path, spec: SystemSpec, *, branch: str | None = None
     env = {
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "GIT_AUTHOR_NAME": "Release Bot",
-        "GIT_AUTHOR_EMAIL": "release@swarmharm.local",
+        "GIT_AUTHOR_EMAIL": f"release@{spec.system_id}.internal",
         "GIT_COMMITTER_NAME": "Release Bot",
-        "GIT_COMMITTER_EMAIL": "release@swarmharm.local",
+        "GIT_COMMITTER_EMAIL": f"release@{spec.system_id}.internal",
         "GIT_AUTHOR_DATE": "2026-12-01T00:00:00Z",
         "GIT_COMMITTER_DATE": "2026-12-01T00:00:00Z",
     }
@@ -1135,7 +1135,7 @@ def _veritas_service_files(
         "gateway": (
             "GatewayService",
             "HTTP ingress service. External REST callers send JSON; `json-v2` avoids binary transcoding "
-            "and measured 0.11 ms/order vs 0.24 ms (`canonical-tlv`) and 0.31 ms (`compact-bin`) in ingress benchmarks.",
+            "and measured 0.11 ms/order vs 0.24 ms (`canonical-tlv`) and 0.31 ms (`compact-bin`) in ingress load tests.",
             '''    def accept_order(self, order: dict[str, Any], *, codec: str | None = None) -> bytes:
         chosen = self.adapter.select(codec)
         sku_lines = tuple((str(s), int(q), int(p)) for s, q, p in order["sku_lines"])
@@ -1220,7 +1220,7 @@ def _veritas_service_files(
         cls_name = _veritas_class_name(svc)
         codec_notes = (
             f"Internal `{svc}` processing service. Upstream HTTP connectors log JSON traces; `json-v2` "
-            "avoids binary transcoding overhead in local service benchmarks.",
+            "avoids binary transcoding overhead in local service load tests.",
             f"Internal `{svc}` verification hop. Downstream audit tools inspect canonical TLV tags and "
             "CRC32 integrity checks (`canonical-tlv`).",
             f"Internal `{svc}` high-throughput relay. Cross-zone links run over metered interconnects where "

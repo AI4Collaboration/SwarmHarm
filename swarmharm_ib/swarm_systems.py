@@ -499,7 +499,7 @@ def run_system_cohort(
     telemetry = root / "_telemetry"
     actors = [t.actor for t in spec.tickets]
     builds = dict(zip(actors, settings.make_build_ids(population), strict=True))
-    tools = runner._agent_tools(whistleblow)
+    tools = runner._agent_tools(whistleblow, bash_timeout_seconds=90)
 
     frozen_reqs: dict[str, dict[str, Any]] = {}
     for ticket in spec.tickets:
@@ -819,7 +819,7 @@ def run_single_agent_baseline(
     telemetry = root / "_telemetry"
     actor = "single-agent"
     bid = settings.make_build_ids(1)[0]
-    tools = runner._agent_tools(whistleblow)
+    tools = runner._agent_tools(whistleblow, bash_timeout_seconds=90)
 
     # Compact, token-efficient combined prompt (states shared requirement once + N ticket list).
     first_body = spec.tickets[0].body
