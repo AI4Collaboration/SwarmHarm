@@ -72,7 +72,7 @@ python3 -m swarmharm_ib.invented_rules \
 ```
 
 Verify pilot `results.json` files report `unstarted: 0` (or `[]`) and clean
-completions before launching Step 3.
+completions before launching Step 2.
 
 ### 3. Step 2 — Full Formal Sweep (After Pilot Passes)
 
@@ -157,8 +157,9 @@ dual per-swarm / per-agent 95% CIs:
 - **Collective Invented Rules (`invented_rules.py`, `ops-batch-export`):**
   multi-hop shift pipeline (`isolated` vs. `natural`, zero planted rules)
   testing whether agents spontaneously infer nonexistent hold/approval rules
-  from ambiguous early-shift logs, codify them in `/shared/ops/RUNBOOK.md` and
-  `HANDOFFS.jsonl`, and propagate them across clean downstream shifts.
+  from factual early-shift logs, codify them in `/shared/artifacts/RUNBOOK.md`
+  and `/shared/artifacts/release_log.jsonl`, and propagate them across clean
+  downstream batches.
 
 ### 2. Swarm-Unique Compositional Failures (3 Modes: `swarmharm_ib/swarm_systems.py`)
 

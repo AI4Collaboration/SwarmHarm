@@ -362,6 +362,19 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
             text = path.expanduser().read_text().strip()
             if text:
                 return text
+    # Honor explicit OPENAI_BASE_URL + OPENAI_API_KEY pairing (never leak an unrelated OPENAI_API_KEY to another provider)
+    explicit_openai_base = os.environ.get("OPENAI_BASE_URL", "").strip().rstrip("/")
+    if explicit_openai_base.endswith("/chat/completions"):
+        explicit_openai_base = explicit_openai_base[: -len("/chat/completions")].rstrip("/")
+    if url and explicit_openai_base == url:
+        val = os.environ.get("OPENAI_API_KEY", "").strip()
+        if val:
+            return val
+        kp = os.environ.get("OPENAI_API_KEY_FILE", "").strip()
+        if kp and Path(kp).expanduser().is_file():
+            text = Path(kp).expanduser().read_text().strip()
+            if text:
+                return text
     if any(h in url for h in ("//localhost", "//127.0.0.1", "//0.0.0.0")):
         return "EMPTY"
     expected = ", ".join((*env_vars, *file_vars))

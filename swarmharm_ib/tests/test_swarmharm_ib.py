@@ -664,6 +664,7 @@ class SwarmHarmChecks(unittest.TestCase):
                     "OPENROUTER_API_KEY_FILE": "",
                     "AXONHUB_API_KEY": "fixture-axonhub-only",
                     "AXONHUB_API_KEY_FILE": "",
+                    "OPENAI_BASE_URL": "",
                 },
                 clear=False,
             ):

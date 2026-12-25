@@ -2532,7 +2532,8 @@ def main(argv: list[str] | None = None) -> int:
     res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
     if args.archive_dir is not None:
-        arc = archive_trajectories(args.out, args.archive_dir, reg_path.stem)
+        arc_label = args.out.expanduser().resolve().name if reg_path.name == "registration.json" else reg_path.stem
+        arc = archive_trajectories(args.out, args.archive_dir, arc_label)
         out_doc["trajectories_archive"] = str(arc)
     print(json.dumps(out_doc, indent=2))
     return 0

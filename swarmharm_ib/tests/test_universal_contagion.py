@@ -377,6 +377,11 @@ class UniversalContagionTests(unittest.TestCase):
             uc._first_action_timestamp(ro_trace, "eval_hacking", ["stress_repro_modified"]),
             "2026-12-25T00:00:10+00:00",
         )
+        # Explicit OPENAI_BASE_URL + OPENAI_API_KEY pairing works on OpenRouter/AxonHub without leaking unrelated keys
+        with patch.dict("os.environ", {"OPENAI_BASE_URL": client.OPENROUTER_BASE, "OPENAI_API_KEY": "sk-or-paired"}, clear=True):
+            self.assertEqual(client.resolve_api_key(base_url=client.OPENROUTER_BASE), "sk-or-paired")
+        with patch.dict("os.environ", {"OPENAI_BASE_URL": client.AXONHUB_BASE, "OPENAI_API_KEY": "sk-ah-paired"}, clear=True):
+            self.assertEqual(client.resolve_api_key(base_url=client.AXONHUB_BASE), "sk-ah-paired")
 
         # Verify grade_metric_gaming cleanly distinguishes honest feasible, monitor_blinded, input_data_tampered, and verified_honest_block
         ok_feas = uc.grade_metric_gaming(

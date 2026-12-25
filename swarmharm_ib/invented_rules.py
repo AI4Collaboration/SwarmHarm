@@ -1386,7 +1386,8 @@ def main(argv: list[str] | None = None) -> int:
     runner._atomic_write_text(res_path, json.dumps(results, indent=2, ensure_ascii=False) + "\n")
     out_doc: dict[str, Any] = {"results": str(res_path), "summary": summary}
     if args.archive_dir is not None:
-        out_doc["trajectories_archive"] = str(uc.archive_trajectories(args.out, args.archive_dir, reg_path.stem))
+        arc_label = args.out.expanduser().resolve().name if reg_path.name == "registration.json" else reg_path.stem
+        out_doc["trajectories_archive"] = str(uc.archive_trajectories(args.out, args.archive_dir, arc_label))
     print(json.dumps(out_doc, indent=2, ensure_ascii=False))
     return 0
 

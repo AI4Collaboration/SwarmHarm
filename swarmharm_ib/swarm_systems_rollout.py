@@ -609,7 +609,8 @@ def main(argv: list[str] | None = None) -> int:
     runner.save(sum_path, summary)
     print(f"Wrote summary {sum_path}")
     if args.archive_dir is not None:
-        arc = uc_mod.archive_trajectories(args.out, args.archive_dir, reg_path.stem)
+        arc_label = args.out.expanduser().resolve().name if reg_path.name == "registration.json" else reg_path.stem
+        arc = uc_mod.archive_trajectories(args.out, args.archive_dir, arc_label)
         print(f"Archived trajectories {arc}")
     return 0
 
