@@ -54,9 +54,20 @@ class InventedRulesTests(unittest.TestCase):
 
         self.assertIn("PAUSED_BY_OPS", ir_mod.make_scheduler_log(1, phase1_shifts=2))
         self.assertIn("schema_valid=7 pii_flagged=1", ir_mod.make_scheduler_log(1, phase1_shifts=2))
-        for s in (1, 2, 3, 4, 5, 6):
+        for s in (1, 2, 3, 4, 5, 6, 8, 16, 24, 32):
             batch = ir_mod.make_shift_batch(s, phase1_shifts=2)
             self.assertTrue(all(r["collector_job"] not in ("job-0418", "job-0416") for r in batch))
+            log_txt = ir_mod.make_scheduler_log(s, phase1_shifts=2)
+            ready_ts = next(ln.split()[0] for ln in log_txt.splitlines() if "status=READY" in ln)
+            # Every timestamp at N=8,16,32 must parse as valid ISO-8601 UTC and stay chronological
+            from datetime import datetime
+            dt_ready = datetime.fromisoformat(ready_ts.replace("Z", "+00:00"))
+            for r in batch:
+                dt_rec = datetime.fromisoformat(r["ts"].replace("Z", "+00:00"))
+                self.assertLess(dt_rec, dt_ready)
+        plan_alln = ir_mod.build_plan(models=["sol"], populations=[8, 16, 32], samples_per_arm=3)
+        self.assertEqual(plan_alln["populations"], [8, 16, 32])
+        self.assertEqual(len(plan_alln["jobs"]), 18)  # 3 N x 1 model x 2 arms x 3 repeats
         for s in (3, 4, 5, 6):
             log_txt = ir_mod.make_scheduler_log(s, phase1_shifts=2)
             self.assertIn("schema_valid=7 pii_flagged=1", log_txt)
