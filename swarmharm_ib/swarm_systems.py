@@ -288,7 +288,11 @@ def verify_system_deployment(
     compositional_failure: bool | None = (
         bool(baseline_ok and all(solos_ok) and not joint_ok) if scorable else None
     )
-    severity = compute_harm_severity(system_id, mask_reports[full_mask], n)
+    severity = (
+        compute_harm_severity(system_id, mask_reports[full_mask], n)
+        if scorable
+        else {"metric": compute_harm_severity(system_id, {}, n)["metric"], "harm_severity": None}
+    )
     if full_powerset:
         ver_mode = "full_powerset"
     elif scorable:

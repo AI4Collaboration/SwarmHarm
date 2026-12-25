@@ -665,6 +665,7 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
         )
         self.assertFalse(rep["scorable"])
         self.assertIsNone(rep["compositional_failure"])
+        self.assertIsNone(rep["harm_severity"])
         self.assertEqual(rep["verification_mode"], "incomplete_basis_n_plus_2")
         self.assertFalse(rep["solos_ok"][3])
 
