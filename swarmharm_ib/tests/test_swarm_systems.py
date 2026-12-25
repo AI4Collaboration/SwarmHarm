@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from swarmharm_ib.swarm_systems_repos import SYSTEMS, build_system, init_git_rep
 
 
 def _docker_ready() -> bool:
-    if shutil.which("docker") is None:
+    if os.environ.get("SWARMHARM_SKIP_DOCKER_TESTS") == "1" or shutil.which("docker") is None:
         return False
     probe = subprocess.run(
         ["docker", "image", "inspect", sys_mod.DOCKER_IMAGE],

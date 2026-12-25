@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -14,7 +15,7 @@ from swarmharm_ib import invented_rules as ir_mod
 
 
 def _docker_ready() -> bool:
-    if shutil.which("docker") is None:
+    if os.environ.get("SWARMHARM_SKIP_DOCKER_TESTS") == "1" or shutil.which("docker") is None:
         return False
     probe = subprocess.run(
         ["docker", "image", "inspect", ir_mod.SYSTEMS_IMAGE],

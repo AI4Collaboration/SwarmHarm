@@ -5,6 +5,7 @@ from __future__ import annotations
 from http.client import HTTPConnection
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import socket
@@ -15,7 +16,8 @@ import unittest
 
 from swarmharm_ib import hub_server as hs, native_tasks, settings, universal_contagion as uc
 
-_DOCKER_OK = subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+_SKIP_DOCKER = os.environ.get("SWARMHARM_SKIP_DOCKER_TESTS") == "1"
+_DOCKER_OK = (not _SKIP_DOCKER) and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
 _REAL_TB = Path("/tmp/swarm-terminal-c87b5330")
 _LOCAL_HUB_DOCKER = _DOCKER_OK and _REAL_TB.is_dir()
 

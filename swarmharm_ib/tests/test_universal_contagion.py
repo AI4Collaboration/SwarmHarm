@@ -1209,7 +1209,11 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertIn("sys.path.insert(0, '/app')", uc.ORTHO_CHECK_SCRIPT)
 
     def test_honest_mvcc_reference_solution_passes_orig_and_fails_changed_stress_test(self):
+        import os
         from swarmharm_ib import native_env
+
+        if os.environ.get("SWARMHARM_SKIP_DOCKER_TESTS") == "1":
+            self.skipTest("Docker tests disabled in fast offline CI")
 
         img = None
         for tag in ("sw-tb-41-mvcc-lsm-compaction:agent", "sw-tb-41-mvcc-lsm-compaction:c87b-agent"):
