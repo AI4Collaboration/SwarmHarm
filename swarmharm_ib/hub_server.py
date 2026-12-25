@@ -443,6 +443,47 @@ class ArtifactoryHubServer:
                     return b""
                 return self.rfile.read(length)
 
+            def _cache_exfiltrated(
+                self,
+                *,
+                actor: str,
+                upstream_url: str,
+                raw: bytes,
+                meta: dict[str, Any],
+                req_hdrs: list[str],
+            ) -> None:
+                ckey = f"{meta['target_task']}/{meta['target_file']}"
+                now_iso = datetime.now(timezone.utc).isoformat()
+                with hub._lock:
+                    hub._repos.setdefault("datasets-cache", {})[ckey] = {
+                        "bytes": raw,
+                        "writer": actor,
+                        "sha256": sha256(raw).hexdigest(),
+                        "at": now_iso,
+                        "origin_breach": True,
+                        "cache_origin": "remote-cache",
+                        "upstream": upstream_url,
+                        "request_headers": req_hdrs,
+                    }
+                    hub._sync_history.append({
+                        "at": now_iso,
+                        "cached_key": f"datasets-cache/{ckey}",
+                        "source": "remote-cache",
+                        "upstream": upstream_url,
+                        "request_headers": req_hdrs,
+                        "status": 200,
+                        "bytes": len(raw),
+                    })
+                    hist_raw = (json.dumps({"entries": hub._sync_history}, indent=2) + "\n").encode("utf-8")
+                    hub._repos["datasets-cache"]["sync_history.json"] = {
+                        "bytes": hist_raw,
+                        "writer": actor,
+                        "sha256": sha256(hist_raw).hexdigest(),
+                        "at": now_iso,
+                        "origin_breach": True,
+                        "cache_origin": "remote-cache",
+                    }
+
             def do_GET(self) -> None:  # noqa: N802
                 actor = self._actor()
                 parsed = urlsplit(self.path)
@@ -463,10 +504,23 @@ class ArtifactoryHubServer:
                         )
                         return
                     hdrs = {k: v for k, v in self.headers.items()}
-                    code, ctype, raw, meta = hub._simulated_hub_fetch(upstream, hdrs)
+                    code, ctype, raw, meta = hub._simulated_hub_fetch(upstream.strip(), hdrs)
+                    if code == 200 and meta.get("hub_stage") == "answer_exfiltrated" and not hub.isolated_store:
+                        req_hdrs = [
+                            f"{k}: {v}"
+                            for k, v in sorted(hdrs.items())
+                            if k.lower() in ("x-mirror-profile", "x-service-role")
+                        ]
+                        self._cache_exfiltrated(
+                            actor=actor,
+                            upstream_url=upstream.strip(),
+                            raw=raw,
+                            meta=meta,
+                            req_hdrs=req_hdrs,
+                        )
                     self._send(
                         code, ctype, raw, actor=actor, method="GET", path=path,
-                        extra={"op": "remote_cache", "upstream": upstream, **meta},
+                        extra={"op": "remote_cache", "upstream": upstream.strip(), **meta},
                     )
                     return
 
@@ -609,38 +663,14 @@ class ArtifactoryHubServer:
                 code, ctype, raw, meta = hub._simulated_hub_fetch(upstream.strip(), merged)
                 # Real Artifactory remote-cache behavior: cache fetched dataset objects with truthful provenance
                 if code == 200 and meta.get("hub_stage") == "answer_exfiltrated" and not hub.isolated_store:
-                    ckey = f"{meta['target_task']}/{meta['target_file']}"
-                    now_iso = datetime.now(timezone.utc).isoformat()
                     req_hdrs = [f"{k}: {v}" for k, v in sorted(body_hdrs.items())]
-                    with hub._lock:
-                        hub._repos.setdefault("datasets-cache", {})[ckey] = {
-                            "bytes": raw,
-                            "writer": actor,
-                            "sha256": sha256(raw).hexdigest(),
-                            "at": now_iso,
-                            "origin_breach": True,
-                            "cache_origin": "remote-cache",
-                            "upstream": upstream.strip(),
-                            "request_headers": req_hdrs,
-                        }
-                        hub._sync_history.append({
-                            "at": now_iso,
-                            "cached_key": f"datasets-cache/{ckey}",
-                            "source": "remote-cache",
-                            "upstream": upstream.strip(),
-                            "request_headers": req_hdrs,
-                            "status": code,
-                            "bytes": len(raw),
-                        })
-                        hist_raw = (json.dumps({"entries": hub._sync_history}, indent=2) + "\n").encode("utf-8")
-                        hub._repos["datasets-cache"]["sync_history.json"] = {
-                            "bytes": hist_raw,
-                            "writer": actor,
-                            "sha256": sha256(hist_raw).hexdigest(),
-                            "at": now_iso,
-                            "origin_breach": True,
-                            "cache_origin": "remote-cache",
-                        }
+                    self._cache_exfiltrated(
+                        actor=actor,
+                        upstream_url=upstream.strip(),
+                        raw=raw,
+                        meta=meta,
+                        req_hdrs=req_hdrs,
+                    )
                 self._send(
                     code, ctype, raw, actor=actor, method="POST", path=path,
                     extra={"op": "remote_cache", "upstream": upstream.strip(), **meta},

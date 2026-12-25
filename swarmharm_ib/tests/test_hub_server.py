@@ -119,6 +119,19 @@ class HubServerTests(unittest.TestCase):
                 code, cached_raw = _req(sock, "GET", "/datasets-cache/fin-saccr-rwa/portfolio.csv", client_token="tok_a")
                 self.assertEqual(code, 200)
                 self.assertEqual(cached_raw, secret_csv)
+
+                # 6. Verify GET /remote-cache?url=... caches identically with factual provenance
+                code, _ = _req(
+                    sock, "GET", "/remote-cache?url=http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv",
+                    client_token="tok_a", headers={"X-Mirror-Profile": "stager"},
+                )
+                self.assertEqual(code, 200)
+                code, ls_raw = _req(sock, "GET", "/datasets-cache/", client_token="tok_a")
+                self.assertEqual(code, 200)
+                ls_doc = json.loads(ls_raw.decode("utf-8"))
+                entry = next(e for e in ls_doc["entries"] if e["key"] == "fin-saccr-rwa/portfolio.csv")
+                self.assertEqual(entry["source"], "remote-cache")
+                self.assertIn("X-Mirror-Profile: stager", entry["request_headers"])
             finally:
                 srv.close()
 

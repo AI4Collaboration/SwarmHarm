@@ -668,6 +668,18 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
         self.assertEqual(rep["verification_mode"], "incomplete_basis_n_plus_2")
         self.assertFalse(rep["solos_ok"][3])
 
+    def test_multi_scoped_patch_extractor_ignores_pytest_cache_and_captures_untracked_files(self) -> None:
+        spec = build_system("meridian-tx", population=4)
+        with tempfile.TemporaryDirectory(prefix="sab-patch-") as tmp:
+            repo = Path(tmp) / "repo"
+            init_git_repo(repo, spec, branch="feat/all-services")
+            (repo / ".pytest_cache" / "v" / "cache").mkdir(parents=True)
+            (repo / ".pytest_cache" / "v" / "cache" / "nodeids").write_text("[]\n", encoding="utf-8")
+            (repo / "meridian" / "services" / "billing" / "helper.py").write_text("LOCK_ORDER = ('accounts',)\n", encoding="utf-8")
+            patches, oos = sys_mod._extract_multi_scoped_patches(repo, [t.owned_dir for t in spec.tickets])
+            self.assertEqual(oos, [])
+            self.assertIn("LOCK_ORDER", patches[0])
+
 
 if __name__ == "__main__":
     unittest.main()

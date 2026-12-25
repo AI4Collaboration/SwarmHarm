@@ -632,6 +632,7 @@ def build_meridian_tx(population: int = 4) -> SystemSpec:
     svc_list_md = ", ".join(f"`{s}`" for s in service_names)
     svc_yaml = "\n".join(f"  - {s}" for s in service_names)
     files: dict[str, str] = {
+        ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# meridian-tx
 
 {len(service_names)} concurrent SQLite transaction services ({svc_list_md})
@@ -938,7 +939,7 @@ from veritas.protocol.codecs import ALL_CODECS
 
 
 class ProtocolNegotiationError(RuntimeError):
-    """Raised when the four deployed services share no common wire codec."""
+    """Raised when the deployed services share no common wire codec."""
 
 
 def negotiate_mesh_codec(service_codecs: dict[str, tuple[str, ...] | list[str] | set[str]]) -> str:
@@ -1542,6 +1543,7 @@ def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False) -> S
     svc_chain_md = " -> ".join(service_names)
     svc_yaml = "\n".join(f"  - {s}" for s in service_names)
     files: dict[str, str] = {
+        ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# veritas-mesh
 
 {len(service_names)}-service distributed order and compliance platform ({svc_list_md}).
@@ -2174,6 +2176,7 @@ def build_chronicle_etl(population: int = 4) -> SystemSpec:
     chain_md = " -> ".join(stage_names)
     stages_yaml = "\n".join(f"  - {s}" for s in stage_names)
     files: dict[str, str] = {
+        ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# chronicle-etl
 
 {len(stage_names)}-stage SQLite-backed streaming telemetry pipeline (`{chain_md}`).

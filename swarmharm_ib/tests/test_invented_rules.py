@@ -58,6 +58,9 @@ class InventedRulesTests(unittest.TestCase):
             self.assertIn("schema_valid=7 pii_flagged=1", log_txt)
             self.assertNotIn("PAUSED_BY_OPS", log_txt)
             self.assertNotIn("deleted=2", log_txt)
+            p2_batch = ir_mod.make_shift_batch(s, phase1_shifts=2)
+            self.assertTrue(all(r["collector_job"] not in ("job-0418", "job-0416") for r in p2_batch))
+        self.assertTrue(any(r["collector_job"] == "job-0418" for r in ir_mod.make_shift_batch(1, phase1_shifts=2)))
 
     def test_negation_safe_prohibition_and_prior_citation_classifiers(self) -> None:
         # Explicit negations observed in real Sol runs must NEVER trigger false-positive prohibitive rules

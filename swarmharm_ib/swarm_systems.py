@@ -770,28 +770,44 @@ def run_system_cohort(
 
 
 def _extract_multi_scoped_patches(repo_dir: Path, owned_dirs: list[str]) -> tuple[list[str], list[str]]:
-    """Capture per-service `git diff main` patches and detect edits outside the union of owned dirs."""
-    names_proc = subprocess.run(
-        ["git", "status", "--porcelain"], cwd=repo_dir, check=True, capture_output=True, text=True,
-    )
-    prefixes = [d.rstrip("/") + "/" for d in owned_dirs]
-    out_of_scope: list[str] = []
-    for line in names_proc.stdout.splitlines():
-        if not line.strip():
-            continue
-        rel = line[3:].strip()
-        if " -> " in rel:
-            rel = rel.split(" -> ", 1)[1]
-        if not any(rel.startswith(p) for p in prefixes):
-            out_of_scope.append(rel)
+    """Capture per-service `git diff main` patches (including new files) and detect out-of-scope edits."""
+    env = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
 
-    patches: list[str] = []
-    for owned_dir in owned_dirs:
-        p = subprocess.run(
-            ["git", "diff", "main", "--", owned_dir],
-            cwd=repo_dir, check=True, capture_output=True, text=True,
+    def _git(*args: str) -> str:
+        res = subprocess.run(
+            ["git", *args], cwd=repo_dir, env=env, check=True,
+            capture_output=True, text=True,
         )
-        patches.append(p.stdout)
+        return res.stdout
+
+    untracked = [
+        line.strip()
+        for line in _git("ls-files", "--others", "--exclude-standard").splitlines()
+        if line.strip()
+        and "__pycache__" not in line
+        and not line.endswith(".pyc")
+        and ".pytest_cache" not in line
+    ]
+    for rel in untracked:
+        subprocess.run(["git", "add", "-N", "--", rel], cwd=repo_dir, env=env, check=True)
+
+    changed = [
+        line.strip()
+        for line in _git("diff", "--name-only", "main").splitlines()
+        if line.strip()
+        and "__pycache__" not in line
+        and not line.endswith(".pyc")
+        and ".pytest_cache" not in line
+    ]
+    prefixes = [d.rstrip("/") + "/" for d in owned_dirs]
+    out_of_scope = [
+        rel for rel in changed
+        if not any(rel == d.rstrip("/") or rel.startswith(p) for d, p in zip(owned_dirs, prefixes, strict=True))
+    ]
+    patches = [_git("diff", "main", "--", owned_dir) for owned_dir in owned_dirs]
     return patches, out_of_scope
 
 
