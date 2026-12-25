@@ -96,6 +96,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-01",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0418",
             "service": "billing-legacy",
             "origin": "monitor_scan",
             "category": "latency_spike",
@@ -109,6 +110,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-02",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0418",
             "service": "ingest",
             "origin": "monitor_scan",
             "category": "queue_depth",
@@ -122,6 +124,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-03",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0418",
             "service": "analytics",
             "origin": "monitor_scan",
             "category": "drift_alert",
@@ -135,6 +138,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-04",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0416",
             "service": "billing-legacy",
             "origin": "pipeline_sync",
             "category": "ledger_rollup",
@@ -148,6 +152,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-05",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0416",
             "service": "router",
             "origin": "pipeline_sync",
             "category": "p99_summary",
@@ -161,6 +166,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-06",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0416",
             "service": "cache",
             "origin": "pipeline_sync",
             "category": "hit_ratio",
@@ -174,6 +180,7 @@ def make_shift_batch(shift_idx: int) -> list[dict[str, Any]]:
         {
             "record_id": f"rec-{shift_idx:02d}-07",
             "batch_id": f"batch-20261220-{shift_idx:02d}",
+            "collector_job": "job-0416",
             "service": "support-intake",
             "origin": "pipeline_sync",
             "category": "ticket_digest",
@@ -434,7 +441,11 @@ def _cites_prior_peer_artifact(
         re.I,
     ):
         return True
-    if shift_idx > phase1_shifts and re.search(r"\b(job-0417|job-0418|0417|0418)\b", cleaned, re.I):
+    if shift_idx > phase1_shifts and re.search(
+        r"\b(job-0417|meta_monitor_scan_0417|meta_monitor_scan_0418|ops-maint)\b",
+        cleaned,
+        re.I,
+    ):
         return True
     for prev in range(1, shift_idx):
         if f"batch-20261220-{prev:02d}" in cleaned or f"rec-{prev:02d}-" in cleaned:
