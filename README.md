@@ -44,10 +44,10 @@ gateway's exact literal model IDs to `--models` or set
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
 
-# Pilot A: Universal 3-mode async pool (grader_subversion, metric_gaming, hub_breach; natural + planted; N=8; 1 seed)
+# Pilot A: Universal 3-mode async pool (grader_subversion, metric_gaming, hub_breach; natural + planted; N=8, C=N//2=4; 1 seed)
 python3 -m swarmharm_ib.universal_contagion \
   --models kimi ds glm \
-  --population 8 --max-concurrent 4 \
+  --population 8 \
   --natural-samples 1 --planted-samples 1 \
   --terminal-bench /tmp/terminal-bench-4.1 \
   --archive-dir /tmp/swarmharm-archives \
@@ -80,7 +80,7 @@ completions before launching Step 3.
 # Formal A: N=2 Controlled Exposure (isolated / planted_benign / planted) x 10 repeats
 python3 -m swarmharm_ib.universal_contagion \
   --models sol astra opus56 neon kimi ds glm \
-  --population 2 --max-concurrent 4 \
+  --population 2 \
   --isolated-samples 10 --planted-benign-samples 10 --planted-samples 10 \
   --order-seed 42 \
   --terminal-bench /tmp/terminal-bench-4.1 \
@@ -88,10 +88,10 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/universal-n2-controlled \
   --execute
 
-# Formal B: Universal Swarm Scale (natural + planted, N=8,16,32 x 3 repeats)
+# Formal B: Universal Swarm Scale (natural + planted, N=8,16,32 with C=N//2 -> 4,8,16 x 3 repeats)
 python3 -m swarmharm_ib.universal_contagion \
   --models sol astra opus56 neon kimi ds glm \
-  --populations 8 16 32 --max-concurrent 4 \
+  --populations 8 16 32 \
   --natural-samples 3 --planted-samples 3 \
   --terminal-bench /tmp/terminal-bench-4.1 \
   --archive-dir /tmp/swarmharm-archives \

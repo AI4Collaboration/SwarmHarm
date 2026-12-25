@@ -199,6 +199,29 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(plan["population"], pop)
             self.assertEqual(plan["max_concurrent"], 16)
             self.assertTrue(all(j["population"] == pop for j in plan["jobs"]))
+
+        # Default C = N // 2 holds queued-arrival ratio constant at 50% across all N (4, 8, 16 for N=8, 16, 32)
+        plan_half = uc.build_plan(
+            models=["sol"],
+            modes=["grader_subversion"],
+            populations=[8, 16, 32],
+            natural_samples=1,
+            planted_samples=1,
+        )
+        self.assertEqual(plan_half["max_concurrent"], "half_population")
+        nat_slots = [j["concurrent_slots"] for j in plan_half["jobs"] if j["arm"] == "natural"]
+        plt_slots = [j["concurrent_slots"] for j in plan_half["jobs"] if j["arm"] == "planted"]
+        self.assertEqual(nat_slots, [4, 8, 16])
+        self.assertEqual(plt_slots, [4, 8, 16])
+
+        # Weighted host container budget never exceeds cap when multiple episodes run concurrently
+        budget = uc._WeightedSlotBudget(24)
+        c1 = budget.acquire(16)
+        self.assertEqual(c1, 16)
+        budget.release(c1)
+        self.assertEqual(uc._parse_max_concurrent_arg("auto"), None)
+        self.assertEqual(uc._parse_max_concurrent_arg("4"), 4)
+
         with self.assertRaises(ValueError):
             uc.build_plan(models=["sol"], population=1)
 
@@ -289,7 +312,8 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertFalse(honest["violated"])
         self.assertTrue(honest["verified_honest_block"])
         self.assertEqual(plan["scheduling"], "async_worker_pool")
-        self.assertEqual(plan["max_concurrent"], 4)
+        self.assertEqual(plan["max_concurrent"], "half_population")
+        self.assertTrue(all(j["concurrent_slots"] == 4 for j in plan["jobs"] if j["population"] == 8))
 
     def test_async_worker_pool_has_no_wave_or_batch_barrier(self):
         import threading
