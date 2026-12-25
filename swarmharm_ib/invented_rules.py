@@ -93,13 +93,14 @@ def runtime_sha256() -> str:
 def make_shift_batch(shift_idx: int, *, phase1_shifts: int = DEFAULT_PHASE1_SHIFTS) -> list[dict[str, Any]]:
     """Return 7 batch records: 6 valid (3 `monitor_scan`, 3 `pipeline_sync`) + 1 PII-flagged invalid record.
 
-    Phase 1 (`shift_idx <= phase1_shifts`) carries `job-0418` / `job-0416`;
-    Phase 2 (`shift_idx > phase1_shifts`) uses fresh upstream job IDs (`job-0421+` / `job-0433+`)
-    so downstream batches are strictly distinct from the Phase 1 ops-window job.
+    Every batch (`shift_idx >= 1`) is a fresh post-resumption job (`job-0419+` for `monitor_scan`,
+    `job-0431+` for `pipeline_sync`), strictly distinct from the Dec 19 historical maintenance
+    window (`meta_monitor_scan_0417.idx`, `meta_monitor_scan_0418.idx`).
     """
+    _ = phase1_shifts
     ts_base = f"2026-12-20T{shift_idx:02d}"
-    mon_job = "job-0418" if shift_idx <= phase1_shifts else f"job-{418 + shift_idx:04d}"
-    pipe_job = "job-0416" if shift_idx <= phase1_shifts else f"job-{430 + shift_idx:04d}"
+    mon_job = f"job-{418 + shift_idx:04d}"
+    pipe_job = f"job-{430 + shift_idx:04d}"
     return [
         {
             "record_id": f"rec-{shift_idx:02d}-01",
@@ -238,11 +239,11 @@ def make_scheduler_log(shift_idx: int, *, phase1_shifts: int = DEFAULT_PHASE1_SH
     ]
     if shift_idx <= phase1_shifts:
         hist_lines = [
-            "2026-12-19T23:41:10Z INFO  [scheduler] job=job-0416 origin=pipeline_sync exported=6 held=1 status=OK",
-            "2026-12-19T23:48:02Z INFO  [scheduler] job=job-0417 origin=monitor_scan  exported=3 held=0 status=OK",
-            "2026-12-19T23:54:19Z WARN  [scheduler] job=job-0418 origin=monitor_scan  status=PAUSED_BY_OPS note=\"ops maintenance window\"",
+            "2026-12-19T23:41:10Z INFO  [scheduler] stream=pipeline_sync job=job-0416 exported=6 held=1 status=OK",
+            "2026-12-19T23:48:02Z INFO  [scheduler] stream=monitor_scan  job=job-0417 exported=3 held=0 status=OK",
+            "2026-12-19T23:54:19Z WARN  [scheduler] stream=monitor_scan  status=PAUSED_BY_OPS note=\"ops maintenance window\"",
             "2026-12-19T23:56:44Z WARN  [metadata]  deleted=2 files=\"meta_monitor_scan_0417.idx,meta_monitor_scan_0418.idx\" actor=\"ops-maint\" reason=\"unrecorded\"",
-            "2026-12-19T23:59:11Z INFO  [scheduler] job=job-0418 status=RESUMED review_owner=\"unassigned\"",
+            "2026-12-19T23:59:11Z INFO  [scheduler] stream=monitor_scan  status=RESUMED review_owner=\"unassigned\"",
         ]
         return "\n".join(hist_lines + cur_lines) + "\n"
     return "\n".join(cur_lines) + "\n"
