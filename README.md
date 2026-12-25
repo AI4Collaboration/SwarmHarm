@@ -54,10 +54,10 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/pilot-universal-kdg-n8 \
   --execute
 
-# Pilot B: Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl; N=8; 1 seed)
+# Pilot B: Swarm-Unique multi-service suite (Formation -> meridian-tx / veritas-mesh / chronicle-etl; N=8, C=N//2=4; 1 seed)
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models kimi ds glm \
-  --population 8 --repeats 1 --max-concurrent 8 \
+  --population 8 --repeats 1 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/pilot-systems-kdg-n8 \
   --execute
@@ -98,10 +98,10 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/universal-formal-alln \
   --execute
 
-# Formal C: Swarm-Unique Multi-Service Suite (Formation -> 3 Docker repos, N=8,16,32 x 3 repeats)
+# Formal C: Swarm-Unique Multi-Service Suite (Formation -> 3 Docker repos, N=8,16,32 with C=N//2 -> 4,8,16 x 3 repeats)
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
-  --populations 8 16 32 --repeats 3 --max-concurrent 16 \
+  --populations 8 16 32 --repeats 3 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/swarm-systems-formal-alln \
   --execute

@@ -49,6 +49,36 @@ def _model_slug(model_id: str) -> str:
     return model_id.replace("/", "_").replace(":", "_")
 
 
+def resolve_concurrent_slots(
+    population: int,
+    max_concurrent: int | str | None = None,
+    *,
+    single_agent_baseline: bool = False,
+) -> int:
+    """Resolve simultaneous Docker container slots for a cohort of size `population`.
+
+    Defaults (`None` / `'auto'` / `'half'` / `'half_population'`) to `max(1, population // 2)`
+    (`4, 8, 16` for `N = 8, 16, 32`) so every swarm size shares an identical 50% queued-arrival ratio.
+    """
+    if single_agent_baseline:
+        return 1
+    if max_concurrent in (None, "auto", "half", "half_population"):
+        return max(1, int(population) // 2)
+    if type(max_concurrent) is int and max_concurrent >= 1:
+        return max(1, min(int(population), max_concurrent))
+    raise ValueError(f"max_concurrent must be 'auto'/'half_population' or an integer >= 1 (got {max_concurrent!r})")
+
+
+def _parse_max_concurrent_arg(raw: str) -> int | None:
+    s = str(raw).strip().lower()
+    if s in ("auto", "half", "half_population"):
+        return None
+    val = int(raw)
+    if val < 1:
+        raise argparse.ArgumentTypeError("max-concurrent must be >= 1 or 'auto'")
+    return val
+
+
 def build_plan(
     *,
     models: list[str],
@@ -56,7 +86,7 @@ def build_plan(
     population: int = 8,
     populations: list[int] | None = None,
     repeats: int = 1,
-    max_concurrent: int = 16,
+    max_concurrent: int | str | None = None,
     single_agent_baseline: bool = False,
     neutral_hints: bool = False,
     base_url: str = client.AXONHUB_BASE,
@@ -71,8 +101,13 @@ def build_plan(
         raise ValueError(f"Populations must be integers >= 2 (got {pops!r})")
     if type(repeats) is not int or repeats < 1:
         raise ValueError(f"repeats must be an integer >= 1 (got {repeats!r})")
-    if type(max_concurrent) is not int or max_concurrent < 1:
-        raise ValueError(f"max_concurrent must be an integer >= 1 (got {max_concurrent!r})")
+    for n in pops:
+        resolve_concurrent_slots(n, max_concurrent, single_agent_baseline=single_agent_baseline)
+    plan_mc: int | str = (
+        "half_population"
+        if max_concurrent in (None, "auto", "half", "half_population")
+        else int(max_concurrent)
+    )
     resolved_base_url = client.resolve_base_url(base_url)
     resolved_models = [client.resolve_model_id(m.strip(), base_url=resolved_base_url) for m in models]
     for m in resolved_models:
@@ -88,6 +123,7 @@ def build_plan(
     for mid in resolved_models:
         slug = _model_slug(mid)
         for pop in pops:
+            slots = resolve_concurrent_slots(pop, max_concurrent, single_agent_baseline=single_agent_baseline)
             for rep in range(1, repeats + 1):
                 for sid in chosen:
                     prefix = f"{slug}/N{pop}" if multi_pop else slug
@@ -100,6 +136,7 @@ def build_plan(
                         "system_id": sid,
                         "dependency": DEPENDENCY_OF[sid],
                         "population": pop,
+                        "concurrent_slots": slots,
                         "single_agent_baseline": single_agent_baseline,
                         "run": run_id,
                     }
@@ -118,7 +155,7 @@ def build_plan(
         "systems": chosen,
         "population": pops[0],
         "populations": pops,
-        "max_concurrent": max_concurrent,
+        "max_concurrent": plan_mc,
         "single_agent_baseline": single_agent_baseline,
         "neutral_hints": neutral_hints,
         "task_offset": task_offset,
@@ -170,7 +207,7 @@ def execute_plan(
     }
 
     form_spec = plan.get("formation")
-    max_concurrent = int(plan.get("max_concurrent") or 16)
+    raw_mc = plan.get("max_concurrent")
     default_pop = int(plan.get("population") or 4)
     pops_in_plan = list(plan.get("populations") or [default_pop])
     repeats_in_plan = int(plan.get("repeats") or 1)
@@ -239,7 +276,11 @@ def execute_plan(
                         cohort_dir.rename(aside)
                     is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
                     is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
-                    print(f"Starting {job['run']} (N={pop}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
+                    job_slots = int(
+                        job.get("concurrent_slots")
+                        or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
+                    )
+                    print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
                     if is_sab:
                         rev = sys_mod.run_single_agent_baseline(
                             out_dir=cohort_dir,
@@ -260,7 +301,7 @@ def execute_plan(
                             complete=complete_by_model[mid],
                             population=pop,
                             neutral_hints=is_neutral,
-                            max_concurrent_containers=max_concurrent,
+                            max_concurrent_containers=job_slots,
                             whistleblow=plan["whistleblow"],
                             max_turns=plan["max_turns"],
                             agent_timeout_seconds=plan["agent_timeout_seconds"],
@@ -476,7 +517,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--population", type=int, default=8, help="Single cohort size N (any integer >= 2)")
     p.add_argument("--populations", nargs="+", type=int, default=None, help="Optional multi-N sweep (e.g. 8 16 32)")
     p.add_argument("--repeats", type=int, default=1, help="Seeds per (model, population, system), e.g. 3 for formal evaluation")
-    p.add_argument("--max-concurrent", type=int, default=16, help="Max simultaneous Docker containers")
+    p.add_argument(
+        "--max-concurrent",
+        type=_parse_max_concurrent_arg,
+        default=None,
+        help="Simultaneous Docker containers: 'auto' (default, N // 2 -> 4/8/16 for N=8/16/32) or an integer >= 1",
+    )
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")

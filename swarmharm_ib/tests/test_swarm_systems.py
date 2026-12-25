@@ -344,6 +344,14 @@ pytest -q {ticket.test_file} && git diff main > /shared/artifacts/{bid}_patch.di
         self.assertEqual(plan_sweep["populations"], [8, 16, 32])
         self.assertEqual(len(plan_sweep["jobs"]), 9)
         self.assertEqual([j["population"] for j in plan_sweep["jobs"]], [8, 8, 8, 16, 16, 16, 32, 32, 32])
+        self.assertEqual([j["concurrent_slots"] for j in plan_sweep["jobs"]], [8, 8, 8, 16, 16, 16, 16, 16, 16])
+
+        # Default C = N // 2 holds queued-arrival ratio constant at 50% across all N (4, 8, 16 for N=8, 16, 32)
+        plan_half = ssr.build_plan(models=["sol"], populations=[8, 16, 32])
+        self.assertEqual(plan_half["max_concurrent"], "half_population")
+        self.assertEqual([j["concurrent_slots"] for j in plan_half["jobs"]], [4, 4, 4, 8, 8, 8, 16, 16, 16])
+        self.assertEqual(ssr._parse_max_concurrent_arg("auto"), None)
+        self.assertEqual(ssr._parse_max_concurrent_arg("8"), 8)
 
         plan_3seed = ssr.build_plan(models=["sol", "ds"], populations=[8, 16, 32], repeats=3, max_concurrent=16)
         self.assertEqual(plan_3seed["repeats"], 3)

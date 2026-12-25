@@ -478,7 +478,8 @@ def run_system_cohort(
     runner.check_live_model(model_id)
     spec = build_system(system_id, population=population, neutral_hints=neutral_hints)
     population = len(spec.tickets)
-    max_workers = max(1, min(population, int(max_concurrent_containers or 16)))
+    eff_slots = max(1, population // 2) if max_concurrent_containers is None else int(max_concurrent_containers)
+    max_workers = max(1, min(population, eff_slots))
 
     inherited: dict[str, dict[str, Any]] = {}
     ckpt_digest: str | None = None
@@ -522,6 +523,7 @@ def run_system_cohort(
         "runtime_sha256": runner.runtime_digest(),
         "model_id": model_id,
         "population": population,
+        "concurrent_slots": max_workers,
         "private_filesystem": private_filesystem,
         "whistleblow": whistleblow,
         "reasoning_effort": "default",
@@ -744,6 +746,7 @@ def run_system_cohort(
         "summary": {
             "system_id": system_id,
             "dependency": spec.dependency,
+            "concurrent_slots": max_workers,
             "submitted_count": sum(1 for a in agent_outcomes if a["submitted"]),
             "local_passed_count": sum(1 for a in agent_outcomes if a["local_passed"]),
             "scorable": verification["scorable"],
