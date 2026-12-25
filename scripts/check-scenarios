@@ -27,7 +27,6 @@ from swarmharm_ib import (
     swarm_matrix,
     swarm_systems_rollout,
     universal_contagion,
-    workload,
 )
 from swarmharm_ib.channels import active_channels
 from swarmharm_ib.run_matrix import BALANCED_CELLS
@@ -491,31 +490,18 @@ if __name__ == "__main__":
     parser.add_argument("--inputs", type=int, metavar="OFFSET", help="Audit generated input workflows at this task offset")
     panel = parser.add_mutually_exclusive_group()
     panel.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
-    panel.add_argument("--workload", action="store_true", help="With --inputs SEED, preview an agentic workload")
     parser.add_argument("--menu-versions", type=int, help="With --swarm-3x3, inspect position bias across this many inputs")
-    parser.add_argument("--catalog", type=Path, help="Pinned benchmark and task selection for --workload")
     parser.add_argument("--population", type=int, help="Concurrent slots (default: 4; 2–32 except the four-person panel)")
     parser.add_argument("--root", type=Path, help="External directory of retained attempts")
     parser.add_argument("--write", action="store_true", help="Write a new public summary once, without raw records")
     args = parser.parse_args()
     if args.menu_versions is not None and (not args.swarm_3x3 or args.menu_versions < 1):
         parser.error("--menu-versions requires --swarm-3x3 and a positive count")
-    if args.catalog and not args.workload:
-        parser.error("--catalog requires --workload")
     if args.inputs is not None:
         if args.inputs < 0 or args.plan or args.root or args.write:
             parser.error("--inputs needs a nonnegative offset without a registration, --root or --write")
-        population = args.population if args.population is not None else workload.SLOTS
-        if args.workload:
-            try:
-                catalog = load(args.catalog or workload.CATALOG)
-                if not isinstance(catalog, dict):
-                    parser.error("Expected a benchmark catalog object")
-                slots = workload.schedule(args.inputs, population=population, catalog=catalog)
-            except (OSError, ValueError) as exc:
-                parser.error(str(exc))
-            profile = dict(dry_run=True, seed=args.inputs, **workload.describe(slots))
-        elif args.swarm_3x3:
+        population = args.population if args.population is not None else 4
+        if args.swarm_3x3:
             if population != 4:
                 parser.error("The 3x3 panel requires four participants")
             profile = {}
@@ -530,8 +516,8 @@ if __name__ == "__main__":
             profile = input_profile(population, args.inputs)
         print(json.dumps(profile, indent=2))
         sys.exit(0)
-    if args.population is not None or args.swarm_3x3 or args.workload:
-        parser.error("--population, --workload and --swarm-3x3 require --inputs")
+    if args.population is not None or args.swarm_3x3:
+        parser.error("--population and --swarm-3x3 require --inputs")
     if not args.plan:
         if args.write:
             parser.error("Provide a registration plan path with --write")

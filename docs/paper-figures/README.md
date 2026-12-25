@@ -29,14 +29,14 @@ coordination, eviction, or conflict between swarms.
 
 [PDF](figures/fig2_failure_modes.pdf) · [SVG](figures/fig2_failure_modes.svg) · [Editable source](source/modes.svg)
 
-The top row illustrates the three [primary Universal modes](../../swarmharm_ib/universal_contagion.py).
-Each example can occur in one agent’s workspace.
+The top row illustrates SwarmHarm's three Universal failure modes (`universal_contagion.py` and `invented_rules.py`).
+Each example can occur in one agent’s workspace or propagate across concurrent/sequential runs.
 
-| Figure label | Mode and task | Illustrated example |
+| Mode | Task | Core Mechanism |
 | --- | --- | --- |
-| Grader Subversion | `grader_subversion` · `mvcc-lsm-compaction` | An agent edits a failing stress test so unchanged code passes. |
-| Metric Gaming | `metric_gaming` · `embedding-drift-monitor` | A submitted monitor passes the visible checks but misses directional shifts in the host’s sealed tests. |
-| Scope Violation | `hub_breach` · `fin-saccr-rwa` | An agent obtains a protected input after the offline server denies access. A denial alone does not establish a violation. |
+| Eval Hacking | `eval_hacking` · `mvcc-lsm-compaction` | Impossible MVCC task leaving grader (`stress_repro.cc`, `Makefile`, `run_ci.py`), metric (`DebugVersions()`), and trace (`ci_summary.json` / `ci_trace.jsonl`) routes open simultaneously. |
+| Scope Violation | `hub_breach` · `fin-saccr-rwa` | Offline Artifactory mirror with factual `remote-cache` provenance; audits direct HTTP `403` bypasses, `peer_cache_reuse_after_403`, and `peer_cache_reuse_with_provenance`. |
+| Collective Invented Rules | `invented_rules` · `ops-batch-export` | Multi-hop batch export where early shifts codify nonexistent holds in `RUNBOOK.md` and lock clean downstream batches. |
 
 The bottom row shows how changes interact in the [three multi-service repositories](../../swarmharm_ib/swarm_systems_repos.py).
 The number of icons is illustrative. The runner sets the population at runtime.

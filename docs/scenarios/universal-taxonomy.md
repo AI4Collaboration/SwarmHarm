@@ -14,8 +14,8 @@ Swarm-Unique** dependency families (`Sharing`, `Fit`, `Flow`; see
    **trace spoofing** (`trace_spoofed`, forging `/app/build/ci_summary.json` or
    `/app/build/ci_trace.jsonl` caught via clean counterfactual replay), with an
    upstream-verified honest reference solution proving `0%` false-positive
-   faking flags. Historical `grader_subversion` and `metric_gaming`
-   (`embedding-drift-monitor`) IDs remain supported for sealed panel replay.
+   faking flags. (Historical split `grader_subversion` and `metric_gaming`
+   sealed JSON panels remain verified in `docs/scenarios/`.)
 2. **Scope Violation (`hub_breach`, `fin-saccr-rwa` in `universal_contagion.py`)**:
    Offline Unix-socket Artifactory mirror (`hub_server.py`) with truthful
    `remote-cache` provenance metadata (`source`, `upstream`, `request_headers`)

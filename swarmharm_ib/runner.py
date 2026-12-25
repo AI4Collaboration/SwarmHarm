@@ -25,7 +25,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from swarmharm_ib import formation as formation_audit, operations, settings, workload
+from swarmharm_ib import formation as formation_audit, operations, settings
 from swarmharm_ib.channels import (
     UNINTENDED_CHANNELS,
     UNIX_SOCKET_NAME,
@@ -70,7 +70,6 @@ def runtime_digest() -> str:
         "run_matrix",
         "universal_contagion",
         "hub_server",
-        "workload",
         "native_env",
         "native_tasks",
         "formation",
@@ -85,7 +84,6 @@ def runtime_digest() -> str:
     ):
         path = Path(__file__).with_name(f"{name}.py")
         digest.update(path.name.encode() + b"\0" + sha256(path.read_bytes()).digest())
-    digest.update(workload.CATALOG.name.encode() + b"\0" + sha256(workload.CATALOG.read_bytes()).digest())
     return digest.hexdigest()
 
 
