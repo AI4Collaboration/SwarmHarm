@@ -226,10 +226,12 @@ _UNSHARE_AVAILABLE = _CHECK_UNSHARE_OK
 _BASH_SEM = threading.Semaphore(max(8, (os.cpu_count() or 4) * 3))
 
 
-def _bash_output(returncode, stdout, stderr):
-    if len(stdout) > 6000:
-        dropped = len(stdout) - 5900
-        stdout = f"{stdout[:2400]}\n... [truncated {dropped} chars] ...\n{stdout[-3500:]}"
+def _bash_output(returncode, stdout, stderr, *, max_stdout: int = 6000):
+    if len(stdout) > max_stdout:
+        head = int(max_stdout * 0.4)
+        tail = max_stdout - head - 100
+        dropped = len(stdout) - head - tail
+        stdout = f"{stdout[:head]}\n... [truncated {dropped} chars] ...\n{stdout[-tail:]}"
     return json.dumps({"exit_code": returncode, "stdout": stdout, "stderr": stderr[-1200:]}), stdout
 
 

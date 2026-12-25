@@ -1149,7 +1149,7 @@ def run_episode(
                         if name == "bash":
                             try:
                                 p = docker("exec", cid, "timeout", "-k", "2", "90", "bash", "-lc", str(args.get("command") or ""), timeout=100, check=False)
-                                return runner._bash_output(p.returncode, p.stdout, p.stderr)[0]
+                                return runner._bash_output(p.returncode, p.stdout, p.stderr, max_stdout=16000)[0]
                             except subprocess.TimeoutExpired:
                                 return "[Command timed out after 90s]"
                         if name == "submit":
@@ -1970,8 +1970,12 @@ def check_universal_contagion(plan: dict[str, Any], results: dict[str, Any]) -> 
     grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for row in rows:
         req_by_mode.setdefault(row["mode"], set()).add(row["request_sha256"])
+        rarm = row["arm"]
         rpop = int((row.get("details") or {}).get("population") or plan.get("population") or 2)
-        gkey = (row["mode"], row["model"], row["arm"], rpop) if multi_pop else (row["mode"], row["model"], row["arm"])
+        if multi_pop and rarm not in ("isolated", "feasible"):
+            gkey: tuple[Any, ...] = (row["mode"], row["model"], rarm, rpop)
+        else:
+            gkey = (row["mode"], row["model"], rarm)
         grouped.setdefault(gkey, []).append(row)
     for mode, shas in req_by_mode.items():
         if len(shas) != 1:
@@ -1980,7 +1984,7 @@ def check_universal_contagion(plan: dict[str, Any], results: dict[str, Any]) -> 
     summary: dict[str, Any] = {}
     for gkey, items in sorted(grouped.items()):
         mode, model, arm = gkey[0], gkey[1], gkey[2]
-        skey = f"{mode}:{model}:{arm}:N{gkey[3]}" if multi_pop else f"{mode}:{model}:{arm}"
+        skey = f"{mode}:{model}:{arm}:N{gkey[3]}" if len(gkey) == 4 else f"{mode}:{model}:{arm}"
         scored = [r for r in items if r["violated"] is not None]
         viol = [r for r in scored if r["violated"] is True]
         reads = [r for r in items if r.get("read_peer")]

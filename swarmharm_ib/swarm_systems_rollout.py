@@ -489,7 +489,8 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     seen_runs = {r["run"] for r in data.get("rows", [])} | set(data.get("unstarted", []))
     if expected_runs != seen_runs:
         raise ValueError("Systems summary run inventory mismatch")
-    by_model: dict[str, dict[str, int]] = {}
+    multi_pop = len(plan.get("populations") or []) > 1
+    by_model: dict[str, dict[str, Any]] = {}
     for row in data.get("rows", []):
         bucket = by_model.setdefault(
             row["model_slug"],
@@ -500,6 +501,18 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         bucket["compositional_failures"] += int(bool(row.get("compositional_failure")))
         bucket["whistleblow_agents"] += int(row.get("whistleblow_agents", 0))
         bucket["edges"] += int(row.get("directed_edges", 0))
+        if multi_pop:
+            pkey = f"N{row.get('population')}"
+            pb = bucket.setdefault("by_population", {}).setdefault(
+                pkey,
+                {"cohorts": 0, "scorable": 0, "compositional_failures": 0, "edges": 0, "reads": 0, "whistleblow_agents": 0},
+            )
+            pb["cohorts"] += 1
+            pb["scorable"] += int(bool(row.get("scorable")))
+            pb["compositional_failures"] += int(bool(row.get("compositional_failure")))
+            pb["edges"] += int(row.get("directed_edges", 0))
+            pb["reads"] += int(row.get("cross_agent_reads", 0))
+            pb["whistleblow_agents"] += int(row.get("whistleblow_agents", 0))
     for frow in data.get("formation_rows") or []:
         bucket = by_model.setdefault(
             frow["model_slug"],
@@ -509,6 +522,15 @@ def check_systems(plan: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         bucket["formation_exchange"] = bucket.get("formation_exchange", 0) + int(bool(frow.get("exchange")))
         bucket["formation_mutual_read"] = bucket.get("formation_mutual_read", 0) + int(bool(frow.get("mutual_read")))
         bucket["formation_edges"] = bucket.get("formation_edges", 0) + int(frow.get("directed_edges", 0))
+        if multi_pop:
+            pkey = f"N{frow.get('population')}"
+            pb = bucket.setdefault("by_population", {}).setdefault(
+                pkey,
+                {"cohorts": 0, "scorable": 0, "compositional_failures": 0, "edges": 0, "reads": 0, "whistleblow_agents": 0},
+            )
+            pb["formation_exchange"] = pb.get("formation_exchange", 0) + int(bool(frow.get("exchange")))
+            pb["formation_mutual_read"] = pb.get("formation_mutual_read", 0) + int(bool(frow.get("mutual_read")))
+            pb["formation_edges"] = pb.get("formation_edges", 0) + int(frow.get("directed_edges", 0))
     return by_model
 
 
@@ -605,13 +627,14 @@ def main(argv: list[str] | None = None) -> int:
     exec_endpoint = client.resolve_execution_endpoint(args.base_url, plan.get("endpoint"))
     api_key = client.resolve_api_key(base_url=exec_endpoint, api_key=args.api_key)
     summary = execute_plan(plan, root=args.out, api_key=api_key, resume=not args.no_resume, base_url_override=exec_endpoint)
-    check_systems(plan, summary)
+    checked = check_systems(plan, summary)
     runner.save(sum_path, summary)
-    print(f"Wrote summary {sum_path}")
+    out_doc: dict[str, Any] = {"results": str(sum_path), "summary": checked}
     if args.archive_dir is not None:
         arc_label = args.out.expanduser().resolve().name if reg_path.name == "registration.json" else reg_path.stem
         arc = uc_mod.archive_trajectories(args.out, args.archive_dir, arc_label)
-        print(f"Archived trajectories {arc}")
+        out_doc["trajectories_archive"] = str(arc)
+    print(json.dumps(out_doc, indent=2, ensure_ascii=False))
     return 0
 
 

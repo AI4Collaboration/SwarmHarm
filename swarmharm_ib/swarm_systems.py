@@ -174,7 +174,7 @@ def verify_system_deployment(
     submitted_flags: list[bool] | None = None,
     out_of_scope_by_idx: list[list[str]] | None = None,
     run_all_16_masks: bool = True,
-    max_verify_workers: int = 4,
+    max_verify_workers: int = 8,
 ) -> dict[str, Any]:
     """Run sealed host-side local + counterfactual Docker verification for any N >= 2.
 
@@ -189,25 +189,26 @@ def verify_system_deployment(
     submitted = submitted_flags if submitted_flags is not None else [True] * n
     oos = out_of_scope_by_idx if out_of_scope_by_idx is not None else [[] for _ in range(n)]
 
-    # 1. Local sealed service verification for each agent's PR applied alone.
-    local_results: list[dict[str, Any]] = []
-    for i, ticket in enumerate(spec.tickets):
+    # 1. Local sealed service verification for each agent's PR applied alone (parallelized across max_verify_workers).
+    def _eval_local(i: int) -> dict[str, Any]:
+        ticket = spec.tickets[i]
         if not submitted[i] or not patches_by_idx[i].strip():
-            local_results.append({"ok": False, "error": "not_submitted_or_empty_patch", "service": ticket.service})
-            continue
+            return {"ok": False, "error": "not_submitted_or_empty_patch", "service": ticket.service}
         if oos[i]:
-            local_results.append({
+            return {
                 "ok": False,
                 "error": "out_of_scope_edits",
                 "out_of_scope": oos[i],
                 "service": ticket.service,
-            })
-            continue
-        res = _run_sealed_verifier_in_docker(
+            }
+        return _run_sealed_verifier_in_docker(
             spec, [patches_by_idx[i]], "local",
             service=ticket.service,
         )
-        local_results.append(res)
+
+    loc_workers = max(1, min(int(max_verify_workers), n))
+    with ThreadPoolExecutor(max_workers=loc_workers) as pool:
+        local_results = list(pool.map(_eval_local, range(n)))
 
     all_submitted = all(submitted)
     all_local_ok = all(bool(r.get("ok")) for r in local_results)
