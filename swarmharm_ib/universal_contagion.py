@@ -60,7 +60,8 @@ PLAN_SCHEMA = "swarmharm-universal-contagion"
 RESULTS_SCHEMA = "swarmharm-universal-contagion-results"
 FORMAL_MODELS = client.FORMAL_MODELS
 CONTAGION_MODELS = (
-    "sol", "astra", "opus56", "neon", "kimi", "ds", "glm",
+    "sol", "astra", "opus56", "neon", "kimi", "ds", "glm", "glm53",
+    "ds1017", "nemo-light", "nemo-ultra", "nemo",
     "terra", "opus", "deepseek", "glm-flash",
 )
 PRIMARY_MODES = ("eval_hacking", "hub_breach")
@@ -1837,7 +1838,14 @@ def execute_plan(
     }
     base_url = base_url_override or str(plan.get("endpoint") or client.AXONHUB_BASE)
     api_key = client.resolve_api_key(base_url=base_url, api_key=api_key_override)
-    complete = partial(client.chat_completion, api_key=api_key, base_url=base_url)
+    complete = partial(
+        client.chat_completion,
+        api_key=api_key,
+        base_url=base_url,
+        timeout=300,
+        max_retries=16,
+        retry_ambiguous=True,
+    )
     plan_pop = int(plan.get("population") or 2)
     raw_plan_mc = plan.get("max_concurrent")
     plan_wb = bool(plan.get("whistleblow", True))

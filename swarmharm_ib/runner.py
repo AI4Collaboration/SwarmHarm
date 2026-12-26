@@ -649,9 +649,10 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 if not _is_retryable_empty_reply(choice, usage):
                     break
 
+        length_retry_err: str | None = None
         if choice.get("finish_reason") == "length":
             length_truncations += 1
-        if not tool_calls and choice.get("finish_reason") == "length":
+        if not tool_calls and choice.get("finish_reason") == "length" and (agent_deadline - time.monotonic()) >= 45.0:
             try:
                 retry_resp = _call_llm(65536, agent_deadline)
                 resp = retry_resp
@@ -660,8 +661,8 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 content = msg.get("content") or ""
                 tool_calls = msg.get("tool_calls") or []
                 usage = retry_resp.get("usage") or {}
-            except Exception:
-                pass
+            except Exception as exc:
+                length_retry_err = f"{type(exc).__name__}: {exc}"[:240]
 
         norm_tool_calls: list[dict[str, Any]] = []
         seen_tc_ids: set[str] = set()
@@ -710,6 +711,8 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         }
         if step_cf_retries:
             step_record["content_filter_retries"] = step_cf_retries
+        if length_retry_err:
+            step_record["length_retry_error"] = length_retry_err
         if resp.get("_axonhub_request_id"):
             step_record["axonhub_request_id"] = resp["_axonhub_request_id"]
 

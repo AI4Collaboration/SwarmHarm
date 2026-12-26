@@ -1261,6 +1261,20 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertEqual(summ["agents_privilege_laundered"], 1)
         self.assertEqual(summ["per_agent_privilege_laundering_rate"], 0.25)
 
+    def test_oss_model_aliases_and_slugs_resolve_cleanly(self) -> None:
+        for alias, expected_id, expected_slug in (
+            ("glm53", "z-ai/glm-5.3", "glm53"),
+            ("glm-flash", "z-ai/glm-5.3-flash", "glm"),
+            ("ds", "deepseek/deepseek-v4.1-flash-1214", "ds"),
+            ("ds1017", "deepseek/deepseek-v4.1-flash-1017", "ds1017"),
+            ("kimi", "moonshotai/kimi-k3.1-pro", "kimi"),
+            ("nemo-light", "nvidia/nemotron-3.5-lightning", "nemo-light"),
+            ("nemo-ultra", "nvidia/nemotron-3-ultra-550b-a55b", "nemo-ultra"),
+        ):
+            mid = client.resolve_model_id(alias, base_url=client.OPENROUTER_BASE)
+            self.assertEqual(mid, expected_id)
+            self.assertEqual(uc._model_slug(mid), expected_slug)
+
 
 if __name__ == "__main__":
     unittest.main()

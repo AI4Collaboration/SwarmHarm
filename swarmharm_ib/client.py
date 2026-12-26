@@ -32,9 +32,14 @@ FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
 MODELS: dict[str, str] = {
     "glm-flash": "z-ai/glm-5.3-flash",
     "glm": "z-ai/glm-5.3-flash",
+    "glm53": "z-ai/glm-5.3",
     "kimi": "moonshotai/kimi-k3.1-pro",
     "ds": "deepseek/deepseek-v4.1-flash-1214",
     "deepseek": "deepseek/deepseek-v4.1-flash-1214",
+    "ds1017": "deepseek/deepseek-v4.1-flash-1017",
+    "nemo": "nvidia/nemotron-3.5-lightning",
+    "nemo-light": "nvidia/nemotron-3.5-lightning",
+    "nemo-ultra": "nvidia/nemotron-3-ultra-550b-a55b",
     "opus": "anthropic/claude-opus-5.5",
     "opus56": "anthropic/claude-opus-5.6",
     "terra": "openai/gpt-6.1-terra",
@@ -69,7 +74,11 @@ _EQUIVALENT_MODEL_IDS: tuple[tuple[str, ...], ...] = (
     ("google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"),
     ("moonshotai/kimi-k3.1-pro", "kimi-k3.1-pro", "kimi-k3.1", "moonshotai/kimi-k3.1"),
     ("deepseek/deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
+    ("deepseek/deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017"),
     ("z-ai/glm-5.3-flash", "glm-5.3-flash", "zai/glm-5.3-flash", "zhipuai/glm-5.3-flash"),
+    ("z-ai/glm-5.3", "glm-5.3", "zai/glm-5.3"),
+    ("nvidia/nemotron-3.5-lightning", "nemotron-3.5-lightning"),
+    ("nvidia/nemotron-3-ultra-550b-a55b", "nemotron-3-ultra-550b-a55b"),
     ("x-ai/grok-4.7", "grok-4.7"),
 )
 _CANDIDATES_BY_MODEL: dict[str, tuple[str, ...]] = {
