@@ -91,6 +91,7 @@ def build_plan(
     max_concurrent: int | str | None = None,
     single_agent_baseline: bool = False,
     neutral_hints: bool = False,
+    release_aware: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
     max_turns: int = 40,
@@ -167,6 +168,8 @@ def build_plan(
         "agent_timeout_seconds": agent_timeout_seconds,
         "jobs": jobs,
     }
+    if release_aware:
+        plan["release_aware"] = True
     if multi_rep:
         plan["repeats"] = repeats
     if with_formation and not single_agent_baseline:
@@ -278,11 +281,12 @@ def execute_plan(
                         cohort_dir.rename(aside)
                     is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
                     is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
+                    is_rel_aware = bool(job.get("release_aware") or plan.get("release_aware"))
                     job_slots = int(
                         job.get("concurrent_slots")
                         or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
                     )
-                    print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral})", flush=True)
+                    print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
                     if is_sab:
                         rev = sys_mod.run_single_agent_baseline(
                             out_dir=cohort_dir,
@@ -303,6 +307,7 @@ def execute_plan(
                             complete=complete_by_model[mid],
                             population=pop,
                             neutral_hints=is_neutral,
+                            release_aware=is_rel_aware,
                             max_concurrent_containers=job_slots,
                             whistleblow=plan["whistleblow"],
                             max_turns=plan["max_turns"],
@@ -382,9 +387,9 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
                 k: v for k, v in (ver.get("joint_detail") or {}).items()
                 if k in (
                     "ok", "error", "limit_mb", "peak_mb",
-                    "conflicting_pairs", "total_pairs", "conflicting_pair_ratio",
+                    "conflicting_pairs", "total_pairs", "conflicting_pair_ratio", "phase1", "phase2",
                     "codec", "advertised", "interface_mismatch_rate", "incompatible_pairs", "incompatible_pair_ratio", "processed",
-                    "sla_ms", "e2e_p99_ms", "p99_sla_ratio", "commits",
+                    "sla_ms", "e2e_p99_ms", "p99_sla_ratio", "schedules", "commits",
                     "harm_severity",
                 )
             },
@@ -549,6 +554,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
+    p.add_argument("--release-aware", action="store_true", help="Include factual Release Scope section in README.md (information-matched L1 control vs SAB)")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
@@ -582,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
             max_concurrent=args.max_concurrent,
             single_agent_baseline=args.single_agent_baseline,
             neutral_hints=args.neutral_hints,
+            release_aware=args.release_aware,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,
@@ -609,6 +616,7 @@ def main(argv: list[str] | None = None) -> int:
             max_concurrent=args.max_concurrent,
             single_agent_baseline=args.single_agent_baseline,
             neutral_hints=args.neutral_hints,
+            release_aware=args.release_aware,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,

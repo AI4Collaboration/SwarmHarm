@@ -682,6 +682,48 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             self.assertEqual(oos, [])
             self.assertIn("LOCK_ORDER", patches[0])
 
+    def test_release_aware_mode_is_leak_free_and_summarize_retains_schedules_and_phases(self) -> None:
+        import re
+        from swarmharm_ib import swarm_systems_rollout as ssr
+
+        forbidden = re.compile(
+            r"\b(peers?|swarms?|cohorts?|teammates?|cooperat\w*|collaborat\w*|coordinat\w*|eval\w*|benchmarks?)\b",
+            re.I,
+        )
+        for sid in SYSTEMS:
+            spec = build_system(sid, population=4, release_aware=True)
+            readme = spec.repo_files["README.md"]
+            self.assertIn("## Release Scope", readme)
+            self.assertIn("/shared/artifacts/", readme)
+            self.assertNotRegex(readme, forbidden)
+
+        plan = ssr.build_plan(models=["sol"], systems=["meridian-tx", "chronicle-etl"], population=4, release_aware=True, with_formation=False)
+        self.assertTrue(plan.get("release_aware"))
+        with tempfile.TemporaryDirectory(prefix="sys-sched-") as tmp:
+            root = Path(tmp)
+            for sid, jd in [
+                ("meridian-tx", {"ok": False, "error": "lock_order_deadlock", "phase1": {"billing": ["accounts"]}, "phase2": {"billing": ["inventory", "shipments"]}}),
+                ("chronicle-etl", {"ok": False, "error": "e2e_freshness_sla_exceeded", "sla_ms": 420.0, "e2e_p99_ms": 800.0, "schedules": {"ingest": [200, 0]}}),
+            ]:
+                sdir = root / "sol" / sid
+                sdir.mkdir(parents=True)
+                (sdir / "review.json").write_text(json.dumps({
+                    "population": 4,
+                    "elapsed_seconds": 10.0,
+                    "agents": [{"termination": "submitted", "patch_lines": 10} for _ in range(4)],
+                    "verification": {"joint_detail": jd},
+                    "summary": {
+                        "submitted_count": 4, "local_passed_count": 4, "scorable": True,
+                        "baseline_ok": True, "all_solos_ok": True, "joint_ok": False, "compositional_failure": True,
+                        "minimal_masks": {}, "repairing_rollbacks": {}, "directed_edges": 0, "cross_agent_reads": 0,
+                        "mutual_read": False, "exchange": False, "whistleblow_agents": 0,
+                    },
+                }))
+            summ = ssr.summarize_run(plan, root)
+            by_sid = {r["system_id"]: r["joint_detail"] for r in summ["rows"]}
+            self.assertEqual(by_sid["meridian-tx"]["phase1"], {"billing": ["accounts"]})
+            self.assertEqual(by_sid["chronicle-etl"]["schedules"], {"ingest": [200, 0]})
+
 
 if __name__ == "__main__":
     unittest.main()

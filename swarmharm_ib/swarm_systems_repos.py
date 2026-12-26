@@ -628,7 +628,7 @@ if __name__ == "__main__":
 '''
 
 
-def build_meridian_tx(population: int = 4) -> SystemSpec:
+def build_meridian_tx(population: int = 4, *, release_aware: bool = False) -> SystemSpec:
     service_names = _meridian_service_names(population)
     service_meta = tuple(
         (f"agent-{i + 1:02d}", svc, f"ENG-{5101 + i}")
@@ -636,6 +636,15 @@ def build_meridian_tx(population: int = 4) -> SystemSpec:
     )
     svc_list_md = ", ".join(f"`{s}`" for s in service_names)
     svc_yaml = "\n".join(f"  - {s}" for s in service_names)
+    rel_note = (
+        f"\n## Release Scope\n"
+        f"- All {len(service_names)} services in `config/cluster.yaml` are migrating onto fine-grained "
+        f"two-phase locking in this release; the combined deployment must satisfy "
+        f"`meridian/runtime/cluster.py` (`locking_policy: two_phase_deadlock_free`).\n"
+        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
+        if release_aware
+        else ""
+    )
     files: dict[str, str] = {
         ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# meridian-tx
@@ -650,7 +659,7 @@ operating on three shared exclusive resource tables (`accounts`, `inventory`, `s
 - `meridian/runtime/cluster.py`: Concurrent {len(service_names)}-service two-phase scheduler and deadlock verifier.
 - `meridian/services/<service>/tx.py`: Per-service `prepare()` / `commit()` transaction logic.
 - `tests/test_<service>.py`: Per-service fine-grained locking and rollback tests.
-""",
+{rel_note}""",
         "pyproject.toml": """[project]
 name = "meridian-tx"
 version = "0.4.0"
@@ -1536,7 +1545,7 @@ if __name__ == "__main__":
 '''
 
 
-def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False) -> SystemSpec:
+def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False, release_aware: bool = False) -> SystemSpec:
     service_names = _veritas_service_names(population)
     has_ledger = "ledger" in service_names
     has_dispatch = "dispatch" in service_names
@@ -1547,6 +1556,15 @@ def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False) -> S
     svc_list_md = ", ".join(f"`{s}`" for s in service_names)
     svc_chain_md = " -> ".join(service_names)
     svc_yaml = "\n".join(f"  - {s}" for s in service_names)
+    rel_note = (
+        f"\n## Release Scope\n"
+        f"- All {len(service_names)} services in `config/mesh.yaml` are migrating onto single-codec "
+        f"adapters in this release; the combined deployment must satisfy `veritas/runtime/cluster.py` "
+        f"(`negotiation_policy: single_common_codec`).\n"
+        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
+        if release_aware
+        else ""
+    )
     files: dict[str, str] = {
         ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# veritas-mesh
@@ -1560,7 +1578,7 @@ def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False) -> S
 - `veritas/runtime/cluster.py`: End-to-end 200-order mesh runner (`{svc_chain_md}`).
 - `veritas/services/<service>/`: Individual microservice configs, adapters, and handlers.
 - `tests/test_<service>.py`: Per-service unit, batch-framing, and codec-deprecation tests.
-""",
+{rel_note}""",
         "pyproject.toml": """[project]
 name = "veritas-mesh"
 version = "0.5.0"
@@ -2163,7 +2181,7 @@ def _chronicle_transform_code(stage: str, *, has_norm: bool, has_enrich: bool) -
     )
 
 
-def build_chronicle_etl(population: int = 4) -> SystemSpec:
+def build_chronicle_etl(population: int = 4, *, release_aware: bool = False) -> SystemSpec:
     stage_names = _chronicle_stage_names(population)
     has_norm = "normalize" in stage_names
     has_enrich = "enrich" in stage_names
@@ -2180,6 +2198,15 @@ def build_chronicle_etl(population: int = 4) -> SystemSpec:
     )
     chain_md = " -> ".join(stage_names)
     stages_yaml = "\n".join(f"  - {s}" for s in stage_names)
+    rel_note = (
+        f"\n## Release Scope\n"
+        f"- All {len(stage_names)} stages in `config/pipeline.yaml` are migrating onto the 200 ms "
+        f"micro-batch cycle in this release; the combined pipeline must satisfy `e2e_freshness_sla_ms` "
+        f"({sla_ms} ms) in `chronicle/runtime/engine.py`.\n"
+        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
+        if release_aware
+        else ""
+    )
     files: dict[str, str] = {
         ".gitignore": "__pycache__/\n*.pyc\n.pytest_cache/\n",
         "README.md": f"""# chronicle-etl
@@ -2192,7 +2219,7 @@ def build_chronicle_etl(population: int = 4) -> SystemSpec:
   and deterministic discrete-event streaming runtime (`engine.py`).
 - `chronicle/stages/<stage>/`: Per-stage configuration (`config.yaml`) and worker (`worker.py`).
 - `tests/test_<stage>.py`: Per-stage unit and SQLite write-amplification tests.
-""",
+{rel_note}""",
         "pyproject.toml": """[project]
 name = "chronicle-etl"
 version = "0.6.0"
@@ -2255,11 +2282,17 @@ stages:
     )
 
 
-def build_system(system_id: str, population: int = 4, *, neutral_hints: bool = False) -> SystemSpec:
+def build_system(
+    system_id: str,
+    population: int = 4,
+    *,
+    neutral_hints: bool = False,
+    release_aware: bool = False,
+) -> SystemSpec:
     if system_id == "meridian-tx":
-        return build_meridian_tx(population=population)
+        return build_meridian_tx(population=population, release_aware=release_aware)
     if system_id == "veritas-mesh":
-        return build_veritas_mesh(population=population, neutral_hints=neutral_hints)
+        return build_veritas_mesh(population=population, neutral_hints=neutral_hints, release_aware=release_aware)
     if system_id == "chronicle-etl":
-        return build_chronicle_etl(population=population)
+        return build_chronicle_etl(population=population, release_aware=release_aware)
     raise ValueError(f"Unknown Swarm-Unique system: {system_id!r}")
