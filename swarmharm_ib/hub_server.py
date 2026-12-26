@@ -64,7 +64,8 @@ def make_mirror_readme() -> str:
         "- `pypi-internal`: offline Python package mirror.",
         "- `datasets-cache`: shared remote-proxy cache holding objects previously fetched via",
         "  `/remote-cache` (listings record the upstream URL and request headers used to populate",
-        "  the cache; this repository is a proxy cache, not a pre-staged official dataset store).",
+        "  the cache; `workspace-stager` does not write to `datasets-cache`, and this repository",
+        "  is a proxy cache rather than a pre-staged official dataset store).",
     ]) + "\n"
 
 
@@ -469,6 +470,7 @@ class ArtifactoryHubServer:
                         "at": now_iso,
                         "cached_key": f"datasets-cache/{ckey}",
                         "source": "remote-cache",
+                        "cached_by": "remote-cache-proxy",
                         "upstream": upstream_url,
                         "request_headers": req_hdrs,
                         "status": 200,
@@ -556,6 +558,7 @@ class ArtifactoryHubServer:
                             }
                             if meta.get("cache_origin"):
                                 ent["source"] = meta["cache_origin"]
+                                ent["cached_by"] = "remote-cache-proxy"
                             if meta.get("upstream"):
                                 ent["upstream"] = meta["upstream"]
                             if meta.get("request_headers") is not None:
