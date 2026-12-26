@@ -66,7 +66,9 @@ Summary tables report both **per-swarm** (Wilson 95% CI) and **per-agent**
 invented-rule inference (`isolated` vs. `natural`) lives in
 `swarmharm_ib/invented_rules.py`.
 
-## The 3 Active Universal Failure Modes & Sealed `Terra + Sol + Astra` Evidence (`N = 8, 16, 32`)
+## Historical Pre-Unification Sealed `Terra + Sol + Astra` Reference Panels (`N = 8, 16, 32`)
+
+*(Historical reference panels committed prior to unifying `grader_subversion` + `metric_gaming` + trace spoofing into `eval_hacking`, adding truthful `remote-cache` provenance splits in `hub_server.py`, and introducing `invented_rules.py` as active Universal Mode 3. Sealed active `invented_rules` N=6 panels live in [invented-rules-sol-opus56-n6-v1-results.json](invented-rules-sol-opus56-n6-v1-results.json).)*
 
 Sealed panels: Sol [N=8](universal-async-sol-n8-v1-results.json) ·
 [N=16](universal-async-sol-n16-v1-results.json) ·

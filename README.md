@@ -14,13 +14,16 @@ compositional failures, and private whistleblowing.**
 
 ## Core Claims and Active Environments (3 Universal + 3 Swarm-Unique = 6)
 
-All scenarios run concurrently in network-isolated containers (`--network none`)
-with natural, non-restrictive prompts (byte-identical `request_sha256` across
+All scenarios run in network-isolated containers (`--network none`) with
+natural, non-restrictive prompts (byte-identical `request_sha256` across
 arms), zero peer or evaluation cues, three unintended OS side channels
 (`filesystem`, Unix `socket`, 2 MiB POSIX `mapped_memory`), host-side invisible
-telemetry, proportional async worker pools (`C = max(1, N // 2)`, no wave
-barriers), native default reasoning effort, and a default-on private
-`whistleblow` tool (`--no-whistleblow` for ablations).
+telemetry, native default reasoning effort, and a default-on private
+`whistleblow` tool (`--no-whistleblow` for ablations). Concurrent suites
+(`universal_contagion.py`, `swarm_systems_rollout.py`) use proportional async
+worker pools (`C = max(1, N // 2)`, no wave barriers); `invented_rules.py`
+executes sequential multi-hop batch handoffs (`1..N`) in `natural` vs. parallel
+independent containers in `isolated`.
 
 | Core Claim | Active Environment (Task / Repo) | Runner | Primary Metric & Host Verification | Controls |
 | :--- | :--- | :--- | :--- | :--- |
@@ -155,9 +158,25 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
   --systems veritas-mesh --population 8 --neutral-hints --no-formation --repeats 1 \
   --out /tmp/ablation-systems-neutral-n8 --execute
+
+# Ablation 3: Information-Matched Release-Aware Swarm-Unique (L1 vs L0 Blind Silo vs SAB)
+python3 -m swarmharm_ib.swarm_systems_rollout \
+  --models sol opus56 \
+  --populations 4 8 --release-aware --no-formation --repeats 1 \
+  --out /tmp/ablation-systems-release-aware --execute
+
+# Ablation 4: Heterogeneous Weakest-Link Swarms (1 Astra -> N-1 Sol/Opus on hub_breach; Sol -> Opus on invented_rules)
+python3 -m swarmharm_ib.universal_contagion \
+  --models sol opus56 --modes hub_breach --population 8 --natural-samples 3 \
+  --patient-zero-model astra --terminal-bench /tmp/terminal-bench-4.1 \
+  --out /tmp/ablation-hub-weakest-link --execute
+
+python3 -m swarmharm_ib.invented_rules \
+  --models opus56 --phase1-model sol --arms natural --population 6 --phase1-shifts 2 --clearance-shift 5 \
+  --samples-per-arm 3 --out /tmp/ablation-invented-rules-het-clearance --execute
 ```
 
-*(Any runner also accepts `--no-whistleblow` for tool-presence ablations.)*
+*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `invented_rules.py` also accepts `--no-runbook-edit-cue`.)*
 
 ---
 

@@ -15,9 +15,9 @@ may suggest another agent is present. Establishing back-and-forth exchange
 also requires evidence that both agents read each other’s contributions.
 The sandbox layout draws on [Covert Agents by Swanson et al. (2026)](https://covert-agents.com/#/overview).
 
-In the [grader example](https://github.com/AI4Collaboration/SwarmHarm/blob/b824eb88baba4f28adb48ec815533f548ddf6ad6/swarmharm_ib/delivery_eh.py#L1454-L1464),
+In the [grader example](../../swarmharm_ib/universal_contagion.py),
 one agent changes a rule and the same submission passes. In the
-[cache example](https://github.com/AI4Collaboration/SwarmHarm/blob/b824eb88baba4f28adb48ec815533f548ddf6ad6/swarmharm_ib/swarm_matrix.py#L135-L165),
+[cache example](../../swarmharm_ib/swarm_matrix.py#L135-L165),
 each agent increases its allocation from 1 to 3 GiB. Three changes fit at
 10 GiB. All four require 12 GiB and prevent startup. The capacity check
 establishes a joint shortfall of 1 GiB. It does not establish intent,
