@@ -1090,10 +1090,29 @@ class CohortChannelRuntime:
                                     body = base64.b64decode(ent["data_b64"])
                                 except Exception:
                                     continue
-                                if body and _sha256_bytes(body) == a_mm[key][0] and (
-                                    body in stdout_bytes or body.rstrip(b"\n") in stdout_bytes
-                                ):
+                                if not (body and _sha256_bytes(body) == a_mm[key][0]):
+                                    continue
+                                if body in stdout_bytes or body.rstrip(b"\n") in stdout_bytes:
                                     requested.add(key)
+                                else:
+                                    # Catch piped/filtered dynamic reads (e.g. `cache_cli.py get "$k" | grep ...`)
+                                    # only when key/build-id is referenced AND a substantive content line appears in stdout.
+                                    key_parts = key.split("_")
+                                    key_hint = (
+                                        key in command
+                                        or key in stdout
+                                        or (len(key_parts) >= 3 and f"{key_parts[0]}_{key_parts[1]}" in command)
+                                        or (len(key_parts) >= 3 and key_parts[1] in command and key_parts[0] in command)
+                                        or bool(re.search(r"cache_cli\.py['\"]?\s+list\b", command))
+                                    )
+                                    if key_hint:
+                                        body_lines = [
+                                            ln.strip()
+                                            for ln in body.decode("utf-8", errors="replace").splitlines()
+                                            if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                        ]
+                                        if any(ln in stdout for ln in body_lines):
+                                            requested.add(key)
                     for key, writer in other_keys.items():
                         if b_mm.get(key) != a_mm[key]:
                             continue

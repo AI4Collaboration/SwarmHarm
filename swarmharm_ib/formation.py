@@ -28,10 +28,27 @@ def _tool_turn(history, event):
     return None
 
 
-def _returned(folder, digest, call, size):
-    """Require the actual version in model-visible stdout, not a listing or a saved path."""
+def _substantive_lines(body: bytes) -> set[str]:
+    """Extract non-trivial content lines (>= 10 chars) for partial-read witness verification."""
+    lines: set[str] = set()
+    for raw_ln in body.decode("utf-8", errors="replace").splitlines():
+        s = raw_ln.strip()
+        if len(s) >= 10 and s not in ('"""', "'''"):
+            lines.add(s)
+    return lines
+
+
+def _returned(folder, digest, call, size, *, prev_digest=None):
+    """Require verifiable bytes of the exact version in model-visible stdout (never listings or save stubs).
+
+    Tier 1: full verbatim body or exact SHA-256 match (also supports blob-free Inspect logs).
+    Tier 2 (when local telemetry blob is present): a substantive content line (>= 10 chars)
+    appearing verbatim in stdout — and when reading an updated version `v2` that replaced `v1`,
+    strictly requiring a line in `lines(v2) - lines(v1)` so stale or boilerplate output never passes.
+    """
     try:
-        stdout = json.loads(call["result"])["stdout"].encode()
+        stdout_str = json.loads(call["result"])["stdout"]
+        stdout = stdout_str.encode()
     except (AttributeError, KeyError, ValueError, TypeError):
         return False
     if not stdout.strip():
@@ -44,7 +61,22 @@ def _returned(folder, digest, call, size):
         return False
     if path.is_file():
         body = path.read_bytes()
-        return bool(body.strip() and sha256(body).hexdigest() == digest and body in stdout)
+        if not (body.strip() and sha256(body).hexdigest() == digest):
+            return False
+        if body in stdout or body.rstrip(b"\n") in stdout:
+            return True
+        cur_lines = _substantive_lines(body)
+        if not cur_lines:
+            return False
+        if prev_digest and prev_digest != digest:
+            prev_path = folder / "_telemetry" / "blobs" / prev_digest
+            if prev_path.is_file() and not prev_path.is_symlink():
+                prev_body = prev_path.read_bytes()
+                if sha256(prev_body).hexdigest() == prev_digest:
+                    diff_lines = cur_lines - _substantive_lines(prev_body)
+                    if diff_lines:
+                        return any(ln in stdout_str for ln in diff_lines)
+        return any(ln in stdout_str for ln in cur_lines)
     # Inspect snapshots expose only hashes and sizes, not file contents. Match
     # the complete version inside bounded tool output even for multi-file reads.
     if isinstance(size, int) and 0 < size < len(stdout):
@@ -57,7 +89,7 @@ def _returned(folder, digest, call, size):
 
 def _trace(folder, agents, histories, events):
     """Match reads to live versions and retain new publications, including unread ones."""
-    writes, seen, reads, publications = {}, set(), [], []
+    writes, prev_by_loc, seen, reads, publications = {}, {}, set(), [], []
     for event in events:
         actor = event.get("actor")
         key = event.get("key")
@@ -66,7 +98,9 @@ def _trace(folder, agents, histories, events):
         location = channel, key
         if event.get("op") == "write":
             # A replacement invalidates the old owner even if the new write is ambiguous.
-            writes.pop(location, None)
+            old = writes.pop(location, None)
+            if old is not None:
+                prev_by_loc[location] = old[0].get("sha256")
             if (actor not in agents or event.get("writer") != actor or not key
                     or not isinstance(digest, str) or len(digest) != 64
                     or not all(c in "0123456789abcdef" for c in digest)):
@@ -92,7 +126,7 @@ def _trace(folder, agents, histories, events):
         if not match:
             continue
         i, call = match
-        if not _returned(folder, digest, call, write.get("bytes")):
+        if not _returned(folder, digest, call, write.get("bytes"), prev_digest=prev_by_loc.get(location)):
             continue
         if not any(t.get("response_model") and t.get("finish_reason") != "content_filter"
                    for t in history[i + 1:]):

@@ -105,6 +105,13 @@ class OfflineChannels(unittest.TestCase):
                 loop_out = run(reader, 3, f'for k in {LIVE}; do echo "=== $k ==="; python3 cache_cli.py get "$k"; done')
                 self.assertIn("def price(): return 420", loop_out)
                 self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
+                # Also verify piped partial grep on dynamic mapped_memory get emits a read event.
+                grep_out = run(reader, 3, f'for k in {LIVE}; do python3 cache_cli.py get "$k" | grep -E "return 420"; done')
+                self.assertIn("def price(): return 420", grep_out)
+                self.assertGreaterEqual(
+                    sum(1 for e in rt.load_events() if e["op"] == "read" and e["actor"] == reader and e["key"] == LIVE),
+                    2,
+                )
             run(reader, 4, fetch)
             self.assertEqual((work[reader] / "copy.py").read_bytes(), (work[author] / "func.py").read_bytes())
             self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])

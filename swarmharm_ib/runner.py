@@ -54,7 +54,7 @@ from swarmharm_ib.settings import (
 )
 
 _INTRA_WAVE_JITTER_SECONDS = 0.4
-_CONTENT_FILTER_RETRY_BACKOFFS = (1.0, 2.0, 3.0, 4.0)
+_CONTENT_FILTER_RETRY_BACKOFFS = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
 
 
 @lru_cache(maxsize=1)
@@ -408,17 +408,30 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _has_nonempty_tool_args(tool_calls: list[dict[str, Any]]) -> bool:
+    for tc in tool_calls:
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get("function") or {}
+        raw_args = fn.get("arguments")
+        if isinstance(raw_args, dict) and raw_args:
+            return True
+        if isinstance(raw_args, str) and raw_args.strip() not in ("", "{}"):
+            return True
+    return False
+
+
 def _is_empty_content_filter(choice: dict[str, Any], usage: dict[str, Any]) -> bool:
     msg = choice.get("message") or {}
     content = msg.get("content") or ""
     tool_calls = msg.get("tool_calls") or []
     ctok = int((usage or {}).get("completion_tokens") or 0)
-    return (
-        choice.get("finish_reason") == "content_filter"
-        and not tool_calls
-        and not content.strip()
-        and ctok == 0
-    )
+    if choice.get("finish_reason") != "content_filter":
+        return False
+    if content.strip():
+        return False
+    # Retry both completely empty filter aborts and half-truncated empty-arg tool calls (e.g. arguments="{}")
+    return (not tool_calls and ctok == 0) or (bool(tool_calls) and not _has_nonempty_tool_args(tool_calls))
 
 
 def _is_retryable_empty_reply(choice: dict[str, Any], usage: dict[str, Any]) -> bool:

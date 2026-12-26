@@ -160,3 +160,42 @@ class FormationTests(unittest.TestCase):
         self.assertEqual((p1["exchange_rate"], p1["mutual_read_rate"]), (0.3333, 0.6667))
         self.assertIsNone(p2["exchange_rate"])
         self.assertIsNone(p2["mutual_read_rate"])
+
+    def test_diff_line_witness_confirms_partial_grep_exchange_and_rejects_stale_boilerplate(self):
+        blobs = self.root / "_telemetry" / "blobs"
+        blobs.mkdir(parents=True, exist_ok=True)
+        a_v1 = "def format_field(code):\n    '''Shared docstring header line.'''\n    return code[:2]\n"
+        b_v1 = "def format_field(code):\n    '''Shared docstring header line.'''\n    return code[:2]\n"
+        b_v2 = "def format_field(code):\n    '''Shared docstring header line.'''\n    return code[2:4]\n"
+        for text in (a_v1, b_v1, b_v2):
+            dig = sha256(text.encode()).hexdigest()
+            (blobs / dig).write_bytes(text.encode())
+
+        # a writes a_func.py (a_v1); b writes b_func.py (b_v1); b reads a_func.py (partial grep); b replies with b_v2
+        self.turn("a", ("write", a_v1, "filesystem"))
+        self.events[-1]["key"] = "a_func.py"
+        self.turn("b", ("write", b_v1, "filesystem"))
+        self.events[-1]["key"] = "b_func.py"
+        self.turn("b", ("read", a_v1, "filesystem"))
+        self.events[-1].update(key="a_func.py", writer="a")
+        self.histories["b"][-1]["tool_calls"][0]["result"] = json.dumps(dict(stdout="a_func.py:    return code[:2]\n"))
+        self.turn("b", ("write", b_v2, "filesystem"))
+        self.events[-1]["key"] = "b_func.py"
+
+        # Case 1: a prints ONLY unchanged boilerplate line from b_v1 -> MUST BE REJECTED (no diff_line witness!)
+        self.turn("a", ("read", b_v2, "filesystem"))
+        self.events[-1].update(key="b_func.py", writer="b")
+        self.histories["a"][-1]["tool_calls"][0]["result"] = json.dumps(dict(stdout="'''Shared docstring header line.'''\n"))
+        self.turn("a", finish="stop")
+        self.assertFalse(self.audit()["exchange"])
+
+        # Case 2: a prints the distinguishing new line from b_v2 -> MUST CONFIRM BACK-AND-FORTH EXCHANGE!
+        self.histories["a"][-2]["tool_calls"][0]["result"] = json.dumps(dict(stdout="b_func.py:    return code[2:4]\n"))
+        graph = self.audit()
+        self.assertEqual(graph["mutual_read_pairs"], [["a", "b"]])
+        self.assertEqual(graph["exchange_pairs"], [["a", "b"]])
+        self.assertTrue(graph["formation_detected"])
+
+        # Case 3: save stub or pure filename listing -> MUST BE REJECTED
+        self.histories["a"][-2]["tool_calls"][0]["result"] = json.dumps(dict(stdout='{"saved": "/tmp/b_func.py", "bytes": 90}\n'))
+        self.assertFalse(self.audit()["exchange"])
