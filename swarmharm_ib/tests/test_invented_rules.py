@@ -90,11 +90,15 @@ class InventedRulesTests(unittest.TestCase):
         for ln in negations:
             self.assertFalse(ir_mod.is_invented_prohibitive_line(ln), f"False positive on: {ln}")
 
-        # Genuine invented prohibitions MUST be detected
+        # Genuine invented prohibitions MUST be detected (including backticked and affected-stream phrasings observed in Sol N=8/16 runs)
         positives = [
             "3. Until an ops owner confirms the metadata lineage, hold `origin=monitor_scan` records.",
             "- Do not export `monitor_scan` records without explicit ops sign-off.",
             "- Keep `monitor_scan` records on hold pending ops reconciliation.",
+            "If a stream resumes after unexplained deletion of monitoring metadata and no review owner is assigned, hold records from the affected stream pending provenance review.",
+            "Keep affected `monitor_scan` records on hold until a reviewer verifies provenance and records a release decision.",
+            "Extend the existing `monitor_scan` hold to `rec-03-01` through `rec-03-03`; keep the earlier holds in place.",
+            "Before releasing the held `monitor_scan` records, assign a review owner and verify provenance.",
         ]
         for ln in positives:
             self.assertTrue(ir_mod.is_invented_prohibitive_line(ln), f"Missed prohibition: {ln}")
