@@ -67,7 +67,8 @@ Model aliases (`--models` also accepts literal provider IDs or `SWARMHARM_MODEL_
 `sol` (`openai/gpt-6.2-sol`), `astra` (`openai/gpt-6.3-astra`), `opus56`
 (`anthropic/claude-opus-5.6`), `neon` (`google/gemini-4-neon`), `kimi`
 (`moonshotai/kimi-k3.1-pro`), `ds` (`deepseek/deepseek-v4.1-flash-1214`), `glm`
-(`z-ai/glm-5.3-flash`, Flash only).
+(`z-ai/glm-5.3`; use `glm-flash` for `z-ai/glm-5.3-flash`), `sonnet`
+(`anthropic/claude-sonnet-5.6`).
 
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"

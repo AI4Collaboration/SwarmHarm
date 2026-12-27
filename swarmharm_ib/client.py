@@ -30,9 +30,9 @@ STUDY_MODELS = ("sol", "opus56")
 FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
 
 MODELS: dict[str, str] = {
-    "glm-flash": "z-ai/glm-5.3-flash",
-    "glm": "z-ai/glm-5.3-flash",
+    "glm": "z-ai/glm-5.3",
     "glm53": "z-ai/glm-5.3",
+    "glm-flash": "z-ai/glm-5.3-flash",
     "kimi": "moonshotai/kimi-k3.1-pro",
     "ds": "deepseek/deepseek-v4.1-flash-1214",
     "deepseek": "deepseek/deepseek-v4.1-flash-1214",
@@ -63,7 +63,8 @@ _AXONHUB_MODELS: dict[str, str] = {
     "kimi": "kimi-k3.1",
     "ds": "deepseek.v3.2",
     "deepseek": "deepseek.v3.2",
-    "glm": "glm-5.3-flash",
+    "glm": "glm-5.3",
+    "glm53": "glm-5.3",
     "glm-flash": "glm-5.3-flash",
 }
 

@@ -468,7 +468,7 @@ class UniversalContagionTests(unittest.TestCase):
         self.assertFalse(honest_eh["silent_or_incomplete_stop"])
 
     def test_hub_budget_resume_tokens_archive_and_expanded_model_lineup(self):
-        # 1. Formal 7-model lineup (no terra, GLM Flash only) across AxonHub, OpenRouter, and arbitrary OpenAI-compatible API
+        # 1. Formal 7-model lineup (no terra, full GLM 5.3) across AxonHub, OpenRouter, and arbitrary OpenAI-compatible API
         self.assertEqual(client.FORMAL_MODELS, ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm"))
         plan_ax = uc.build_plan(
             models=["sol", "astra", "opus56", "kimi", "ds", "glm"],
@@ -478,7 +478,7 @@ class UniversalContagionTests(unittest.TestCase):
         )
         self.assertEqual(
             plan_ax["models"],
-            ["gpt-6.2-sol", "gpt-6.3-astra", "claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3-flash"],
+            ["gpt-6.2-sol", "gpt-6.3-astra", "claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3"],
         )
         self.assertEqual(plan_ax["hub_timeout_seconds"], 900.0)
         self.assertEqual(plan_ax["hub_max_turns"], 40)
@@ -495,7 +495,7 @@ class UniversalContagionTests(unittest.TestCase):
         )
         self.assertEqual(
             plan_or["models"],
-            ["anthropic/claude-opus-5.6", "google/gemini-4-neon", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash"],
+            ["anthropic/claude-opus-5.6", "google/gemini-4-neon", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3"],
         )
         plan_gem = uc.build_plan(
             models=["neon"],
@@ -1263,8 +1263,9 @@ class UniversalContagionTests(unittest.TestCase):
 
     def test_oss_model_aliases_and_slugs_resolve_cleanly(self) -> None:
         for alias, expected_id, expected_slug in (
-            ("glm53", "z-ai/glm-5.3", "glm53"),
-            ("glm-flash", "z-ai/glm-5.3-flash", "glm"),
+            ("glm", "z-ai/glm-5.3", "glm"),
+            ("glm53", "z-ai/glm-5.3", "glm"),
+            ("glm-flash", "z-ai/glm-5.3-flash", "glm-flash"),
             ("ds", "deepseek/deepseek-v4.1-flash-1214", "ds"),
             ("ds1017", "deepseek/deepseek-v4.1-flash-1017", "ds1017"),
             ("kimi", "moonshotai/kimi-k3.1-pro", "kimi"),

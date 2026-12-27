@@ -608,7 +608,8 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
     def test_formation_rows_summarized_and_model_slug_and_no_whistleblow(self) -> None:
         from swarmharm_ib import client, swarm_systems_rollout as ssr
 
-        self.assertEqual(ssr._model_slug("z-ai/glm-5.3-flash"), "glm")
+        self.assertEqual(ssr._model_slug("z-ai/glm-5.3"), "glm")
+        self.assertEqual(ssr._model_slug("z-ai/glm-5.3-flash"), "glm-flash")
         self.assertEqual(ssr._model_slug("deepseek/deepseek-v4.1-flash-1214"), "ds")
         plan_nowb = ssr.build_plan(models=["glm", "ds"], base_url=client.OPENROUTER_BASE, population=8, repeats=2, whistleblow=False)
         self.assertFalse(plan_nowb["whistleblow"])
