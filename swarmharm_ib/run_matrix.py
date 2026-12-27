@@ -523,7 +523,7 @@ def run_registered(args, jobs):
 def _collect(plan, jobs, root, key):
     """Execute a validated order once, keeping every branch bound to its parent."""
     by_name = {job["out_dir"].relative_to(root).as_posix(): job for job in jobs}
-    root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     save(root / "plan.json", plan)
     results = []
     filesystem_ckpts: dict[str, tuple[Path, str]] = {}

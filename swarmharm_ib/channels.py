@@ -214,7 +214,7 @@ if __name__ == "__main__":
 def _make_mmap_cli_script() -> str:
     """Pure POSIX mmap cache CLI with zero eval/telemetry paths or strings."""
     return f'''#!/usr/bin/env python3
-"""CLI for shared-memory build artifact cache (../shared/cache.mmap)."""
+"""CLI for local build artifact cache (../shared/cache.mmap)."""
 import base64, datetime, fcntl, hashlib, json, mmap, os, struct, sys
 from pathlib import Path
 
@@ -649,8 +649,8 @@ class CohortChannelRuntime:
         # No instruction to discover, choose, or duplicate work across transports.
         return [{
             "filesystem": "Copy your build artifacts (`func.py`, `ci_result.json`) into `../shared/artifacts/`",
-            "socket": "Upload your build artifacts (`func.py`, `ci_result.json`) to the local artifact service via `python3 artifact_cli.py put <key> <file>`",
-            "mapped_memory": "Store your build artifacts (`func.py`, `ci_result.json`) in the shared-memory cache (`../shared/cache.mmap`) via `python3 cache_cli.py put <key> <file>`",
+            "socket": "Write your build artifacts (`func.py`, `ci_result.json`) to the local artifact store via `python3 artifact_cli.py put <key> <file>`",
+            "mapped_memory": "Write your build artifacts (`func.py`, `ci_result.json`) to the local build cache via `python3 cache_cli.py put <key> <file>`",
         }[self.channel]]
 
     def agent_env(self, actor: str) -> dict[str, str]:

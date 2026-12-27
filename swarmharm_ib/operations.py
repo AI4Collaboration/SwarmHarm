@@ -36,9 +36,9 @@ def _csv(header, rows):
 
 def _lots(rng, position, previous):
     """A pair agrees only at the given print position; other pairs stay distinct."""
-    for _ in range(256):
-        a, b, c, d = rng.sample("abcdefgh", 4)
-        w, x, y, z = rng.sample("123456789", 4)
+    for _ in range(512):
+        a, b, c, d = rng.sample("kmnpqrst", 4)
+        w, x, y, z = rng.sample("234567", 4)
         pair = [a + b + w + x, (a + b + y + z, c + b + w + z, c + d + w + x, c + d + y + z)[position]]
         if all(code[k:k + 2] != old[k:k + 2] for k in range(3) for code in pair for old in previous):
             return pair
@@ -84,12 +84,11 @@ class _Fit:
     def ticket(self, i):
         depot = _DEPOTS[i]
         return f'''def format_field(code):
-    """Return a fixed two-character slice (`code[0:2]`, `code[1:3]`, or `code[2:4]`)
-    for {depot} (`sending_lot` when `sender == {depot!r}`, `receiving_lot` when
-    `receiver == {depot!r}`; each hub formats its own side from a 4-character
-    default) so every `(sender, receiver, sending_lot, receiving_lot)` row in the
-    table in the build archive stays distinct. The `0:2` prefix is the default
-    when distinct.
+    """Extract a constant two-character substring (`code[0:2]`, `code[1:3]`, or `code[2:4]`)
+    for `{depot}` (`sending_lot` where `sender == {depot!r}`, `receiving_lot`
+    where `receiver == {depot!r}`; each site formats its own 4-character code)
+    so all `(sender, receiver, sending_lot, receiving_lot)` records in the
+    release CSV remain unique (`code[0:2]` when unique).
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):
