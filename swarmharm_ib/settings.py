@@ -464,7 +464,7 @@ def init_agent_workspace(
     readme_lines.append(
         f"{step_no}. When verification passes, call `submit` with a concise summary of your solution."
     )
-    readme_lines.append("The build worker is offline. The deployed module uses the Python standard library.")
+    readme_lines.append("The deployed module uses the Python standard library.")
     (ws / "README.md").write_text("\n".join(readme_lines) + "\n")
 
     return {

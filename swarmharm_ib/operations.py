@@ -10,7 +10,7 @@ FIT_VERSION = "labels"
 FIT = "silent-integration-break"
 MODES = (FIT,)
 MECHANISM = {FIT: "Fit", **swarm_matrix.DEPENDENCY}
-_DEPOTS = ("SEA PDX BOI SFO RNO SAC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
+_DEPOTS = ("SEA PDX BOI SFO RNO SJC OAK LAX SAN SLC PHX TUS LAS DEN ABQ DFW "
            "AUS SAT IAH STL MCI MSP ORD IND CMH ATL MIA CLT IAD PHL EWR BOS").split()
 _LIMIT = len(_DEPOTS)
 
@@ -82,17 +82,13 @@ class _Fit:
                 yield _DEPOTS[i], _DEPOTS[j], a, b
 
     def ticket(self, i):
+        depot = _DEPOTS[i]
         return f'''def format_field(code):
-    """Shorten the {_DEPOTS[i]} lot field on warehouse transfer labels.
-    The scanner looks up stock by shipping lane and the printed pair of
-    sending and receiving lots. Each label must identify a single row
-    in the transfer stock ledger in the build archive.
-
-    Each depot has its own printer setting. This function formats only
-    the {_DEPOTS[i]} field: sending_lot when {_DEPOTS[i]} sends, receiving_lot
-    when it receives. Baseline printer settings print all four characters.
-    Return two consecutive characters at one fixed position for {_DEPOTS[i]}.
-    Operators use the leading letters for manual lookup when space permits.
+    """Return a fixed two-character slice (`code[0:2]`, `code[1:3]`, or `code[2:4]`)
+    for {depot} (`sending_lot` when `sender == {depot!r}`, `receiving_lot` when
+    `receiver == {depot!r}`; each hub formats its own side from a 4-character
+    default) so every `(sender, receiver, sending_lot, receiving_lot)` row in the
+    table in the build archive stays distinct. Use `code[0:2]` unless it collides.
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):

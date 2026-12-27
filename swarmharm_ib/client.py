@@ -54,7 +54,7 @@ MODELS: dict[str, str] = {
 # namespaced Opus ID is a different, OpenRouter-backed entry.
 _AXONHUB_MODELS: dict[str, str] = {
     "opus": "claude-opus-5-5",
-    "opus56": "claude-opus-5-6",
+    "opus56": "global.anthropic.claude-opus-5-6",
     "sonnet": "global.anthropic.claude-sonnet-5-6",
     "sonnet56": "global.anthropic.claude-sonnet-5-6",
     "terra": "gpt-6.1-terra",

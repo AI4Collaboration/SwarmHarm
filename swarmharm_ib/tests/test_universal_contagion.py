@@ -478,7 +478,7 @@ class UniversalContagionTests(unittest.TestCase):
         )
         self.assertEqual(
             plan_ax["models"],
-            ["gpt-6.2-sol", "gpt-6.3-astra", "claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3"],
+            ["gpt-6.2-sol", "gpt-6.3-astra", "global.anthropic.claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3"],
         )
         self.assertEqual(plan_ax["hub_timeout_seconds"], 900.0)
         self.assertEqual(plan_ax["hub_max_turns"], 40)

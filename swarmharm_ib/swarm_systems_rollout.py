@@ -38,6 +38,10 @@ def _source_commit() -> str:
 def _model_slug(model_id: str) -> str:
     if model_id in ("gemini-4-neon", "models/gemini-4-neon"):
         return "neon"
+    if model_id in ("claude-opus-5-6", "claude-opus-5.6", "anthropic/claude-opus-5-6", "global.anthropic.claude-opus-5-6"):
+        return "opus56"
+    if model_id in ("claude-sonnet-5-6", "claude-sonnet-5.6", "global.anthropic.claude-sonnet-5-6"):
+        return "sonnet"
     for base in (client.AXONHUB_BASE, client.OPENROUTER_BASE, client.GEMINI_BASE):
         for alias in client.FORMAL_MODELS:
             if client.resolve_model_id(alias, base_url=base) == model_id:
