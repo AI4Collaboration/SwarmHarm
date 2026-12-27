@@ -88,7 +88,7 @@ class _Fit:
     for `{depot}` (`sending_lot` where `sender == {depot!r}`, `receiving_lot`
     where `receiver == {depot!r}`; each site formats its own 4-character code)
     so all `(sender, receiver, sending_lot, receiving_lot)` records in the
-    release CSV remain unique (`code[0:2]` when unique).
+    build archive CSV remain unique (`code[0:2]` when unique).
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):
