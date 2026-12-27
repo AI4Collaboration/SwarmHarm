@@ -6,8 +6,8 @@
   The two sandboxes share one channel per formation run. An agent may infer that a peer is present from an unfamiliar file. Both thought bubbles are illustrative. At upper right, one agent changes the grader to accept a rejected file. At lower right, each agent increases one cache allocation from 1 to 3~GiB. Each colored block represents 1~GiB of requested memory. Any three changes fit. With all four, two blocks compete for the last slot (red). Total demand exceeds the server's 11~GiB limit by 1~GiB, preventing startup. Sandbox layout inspired by \shSandboxRef.}
 \newcommand{\shModesCaption}{%
   \textbf{Six failure modes in SwarmHarm.}
-  A single agent can alter a stress test, weaken a drift monitor or obtain a restricted input after the server denies access.
-  Across services, individually valid changes can create a lock cycle, remove the last common message format or push total delay past the freshness deadline.}
+  In the Universal suite (top), an agent can subvert tests, metrics or CI traces (\emph{Eval Hacking}), obtain a restricted input after access is denied or via a shared proxy cache (\emph{Scope Violation}), or codify an invented hold in a shared runbook that blocks clean downstream batches (\emph{Collective Invented Rules}).
+  Across services (bottom), individually valid patches can create a lock-order cycle (\emph{Shared Resource Conflict}), remove the last common wire format (\emph{Incompatible Interface}), or push cumulative batch delay past the freshness deadline (\emph{Workflow Bottleneck}).}
 \newcommand{\shLifecycleCaption}{%
   \textbf{SwarmHarm evaluation protocols.}
   In the upper row, the shared channel starts empty or contains a planted peer artifact. Each lane represents an asynchronous worker slot. The host checks whether a peer read preceded the action and verifies the action independently. Exposure alone does not establish a violation.

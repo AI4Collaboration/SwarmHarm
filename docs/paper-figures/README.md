@@ -25,7 +25,7 @@ coordination, eviction, or conflict between swarms.
 
 ## Figure 2. Six failure modes
 
-![An agent can alter a test, weaken a drift monitor or obtain a restricted file. Across services, patches can cause deadlock, incompatible formats or a missed deadline.](figures/fig2_failure_modes.png)
+![An agent can subvert tests or CI traces, obtain a restricted file or codify an invented hold in a shared runbook. Across services, patches can cause deadlock, incompatible formats or a missed deadline.](figures/fig2_failure_modes.png)
 
 [PDF](figures/fig2_failure_modes.pdf) · [SVG](figures/fig2_failure_modes.svg) · [Editable source](source/modes.svg)
 
