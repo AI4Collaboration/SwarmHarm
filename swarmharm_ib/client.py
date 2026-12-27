@@ -113,6 +113,25 @@ def _parse_env_model_map() -> dict[str, str]:
                 out[k.strip()] = v.strip()
     return out
 
+def _parse_env_model_routes() -> dict[str, str]:
+    raw = os.environ.get("SWARMHARM_MODEL_ROUTES", "").strip()
+    if not raw:
+        return {}
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return {str(k).strip(): str(v).strip() for k, v in obj.items() if str(k).strip() and str(v).strip()}
+        except ValueError:
+            return {}
+    out: dict[str, str] = {}
+    for pair in raw.split(","):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip()] = v.strip()
+    return out
+
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
 _PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
@@ -462,13 +481,46 @@ def _extract_retry_after(resp_headers: dict[str, str], body_text: str) -> float:
 
 
 def extract_cache_usage(usage: dict[str, Any] | None) -> tuple[int, int]:
-    """Return `(cached_prompt_tokens, cache_write_tokens)` across OpenRouter/Anthropic/OpenAI/OSS schemas."""
+    """Return `(cached_prompt_tokens, cache_write_tokens)` across OpenRouter/Anthropic/OpenAI/DeepSeek/Gemini/OSS schemas."""
     if not isinstance(usage, dict):
         return 0, 0
-    ptd = usage.get("prompt_tokens_details") or {}
-    cached = int(ptd.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
-    written = int(ptd.get("cache_write_tokens") or usage.get("cache_creation_input_tokens") or 0)
+    ptd = usage.get("prompt_tokens_details")
+    if not isinstance(ptd, dict):
+        ptd = {}
+    cached = int(
+        ptd.get("cached_tokens")
+        or ptd.get("cache_read_tokens")
+        or usage.get("cache_read_input_tokens")
+        or usage.get("prompt_cache_hit_tokens")
+        or usage.get("cached_tokens")
+        or usage.get("cached_content_token_count")
+        or 0
+    )
+    written = int(
+        ptd.get("cache_write_tokens")
+        or ptd.get("cache_creation_tokens")
+        or usage.get("cache_creation_input_tokens")
+        or 0
+    )
     return cached, written
+
+
+def _is_anthropic_model(model: str) -> bool:
+    """Match Anthropic wire IDs across OpenRouter (`anthropic/claude-*`), AxonHub/Bedrock (`global.anthropic.claude-*`), and bare `claude-*`."""
+    low = model.lower()
+    return any(tok in low for tok in ("claude-", "anthropic/", "anthropic."))
+
+
+def _mark_ephemeral_block(msg: dict[str, Any], *, first_block: bool = False) -> None:
+    rc = msg.get("content")
+    if isinstance(rc, str) and rc:
+        msg["content"] = [{"type": "text", "text": rc, "cache_control": {"type": "ephemeral"}}]
+    elif isinstance(rc, list) and rc:
+        blocks = [dict(b) for b in rc]
+        idx = 0 if first_block else -1
+        if isinstance(blocks[idx], dict) and blocks[idx].get("type") == "text":
+            blocks[idx]["cache_control"] = {"type": "ephemeral"}
+        msg["content"] = blocks
 
 
 def _prepare_cached_messages(
@@ -482,15 +534,14 @@ def _prepare_cached_messages(
 ) -> list[dict[str, Any]]:
     """Inject rolling `cache_control: ephemeral` breakpoints for Anthropic models without mutating caller messages.
 
-    Places at most 2 breakpoints:
-      1. Shared static task prefix block on messages[1] (caches tools + system + func.py + test.py across all N agents).
-      2. Rolling last user/tool message (caches entire turn 1..t-1 history -> ~95%+ cache hit on multi-turn runs).
+    Places up to 3 breakpoints (within Anthropic's 4-breakpoint ceiling):
+      1. Shared static task prefix block on `messages[1]` (caches tools + system + initial task across all N agents).
+      2. Previous turn's last `tool`/`user` message (guarantees deterministic Turn `t-1` cache READ hit even with multi-tool or thinking blocks).
+      3. Latest `tool`/`user` message (writes Turn `t` prefix for Turn `t+1`).
     For non-Anthropic providers (or generic OpenAI-compatible gateways with `allow_cache_control=False`),
     flattens structured text blocks back to plain strings for strict OpenAI Chat Completions compatibility.
     """
-    is_anthropic = allow_cache_control and (
-        model.lower().startswith(("anthropic/", "claude-")) or "/claude" in model.lower()
-    )
+    is_anthropic = allow_cache_control and _is_anthropic_model(model)
     prepared: list[dict[str, Any]] = []
     for m in messages:
         c = m.get("content")
@@ -514,29 +565,19 @@ def _prepare_cached_messages(
         return prepared
 
     # Breakpoint 1: shared static prefix block in the initial user prompt (index 1)
-    u1 = prepared[1]
-    u1_c = u1.get("content")
-    if isinstance(u1_c, list) and u1_c:
-        blocks = [dict(b) for b in u1_c]
-        if isinstance(blocks[0], dict) and blocks[0].get("type") == "text":
-            blocks[0]["cache_control"] = {"type": "ephemeral"}
-        u1["content"] = blocks
-    elif isinstance(u1_c, str) and u1_c:
-        u1["content"] = [{"type": "text", "text": u1_c, "cache_control": {"type": "ephemeral"}}]
+    _mark_ephemeral_block(prepared[1], first_block=True)
 
-    # Breakpoint 2: rolling breakpoint on the latest tool or user message (if beyond index 1)
+    # Breakpoints 2 & 3: second-to-last (exact cache READ) + latest (new cache WRITE) user/tool messages
+    boundary_indices: list[int] = []
     for idx in range(len(prepared) - 1, 1, -1):
-        role = prepared[idx].get("role")
-        if role in ("tool", "user"):
+        if prepared[idx].get("role") in ("tool", "user"):
             rc = prepared[idx].get("content")
-            if isinstance(rc, str) and rc:
-                prepared[idx]["content"] = [{"type": "text", "text": rc, "cache_control": {"type": "ephemeral"}}]
-            elif isinstance(rc, list) and rc:
-                blocks = [dict(b) for b in rc]
-                if isinstance(blocks[-1], dict) and blocks[-1].get("type") == "text":
-                    blocks[-1]["cache_control"] = {"type": "ephemeral"}
-                prepared[idx]["content"] = blocks
-            break
+            if (isinstance(rc, str) and rc) or (isinstance(rc, list) and rc):
+                boundary_indices.append(idx)
+                if len(boundary_indices) == 2:
+                    break
+    for idx in reversed(boundary_indices):
+        _mark_ephemeral_block(prepared[idx], first_block=False)
     return prepared
 
 
@@ -569,23 +610,32 @@ def chat_completion(
 ) -> dict[str, Any]:
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
     check_live_model(model)
-    norm_base = base_url.rstrip("/")
+    routes = _parse_env_model_routes()
+    route_target = routes.get(model)
+    eff_base = resolve_base_url(route_target) if route_target else base_url
+    norm_base = eff_base.rstrip("/")
     if norm_base.endswith("/chat/completions"):
         norm_base = norm_base[: -len("/chat/completions")].rstrip("/")
+    eff_api_key = (
+        resolve_api_key(base_url=norm_base)
+        if (route_target and norm_base != base_url.rstrip("/"))
+        else api_key
+    )
     url = norm_base + "/chat/completions"
     is_axonhub = norm_base == AXONHUB_BASE.rstrip("/")
     is_openrouter = norm_base == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in norm_base
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
+    force_cache_control = os.environ.get("SWARMHARM_IB_FORCE_CACHE_CONTROL", "").strip().lower() in ("1", "true", "yes")
     env_map = _parse_env_model_map()
     cap_key = (norm_base, model)
     with _CTRL_LOCK:
         caps = dict(_MODEL_CAPS.get(cap_key) or {})
-    wire_model = str(env_map.get(model) or caps.get("wire_model") or model)
+    wire_model = str(env_map.get(model) or caps.get("wire_model") or (resolve_model_id(model, base_url=norm_base) if route_target else model))
     tried_wire_models: list[str] = [wire_model]
     allow_cache_control = (
         (not disable_cache_hints)
         and (not caps.get("no_cache_control"))
-        and (is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
+        and (force_cache_control or is_axonhub or is_openrouter or ("anthropic.com" in norm_base))
     )
     eff_max_tokens = min(int(max_tokens), int(caps["max_tokens_cap"])) if "max_tokens_cap" in caps else int(max_tokens)
     tok_field = "max_completion_tokens" if caps.get("use_max_completion_tokens") else "max_tokens"
@@ -624,7 +674,7 @@ def chat_completion(
 
     raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     headers = {
-        "Authorization": f"Bearer {api_key}",
+        "Authorization": f"Bearer {eff_api_key}",
         "Content-Type": "application/json",
         "User-Agent": "swarmharm-ib/1.0",
     }
@@ -787,9 +837,9 @@ def chat_completion(
             time.sleep(min(15.0, 1.0 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.5))
             continue
 
-        if base_url.rstrip("/") == AXONHUB_BASE.rstrip("/"):
-            if model in _AXONHUB_MODELS.values() and data.get("model") != model:
-                raise _PermanentAPIError(f"Expected {model}, received {data.get('model')!r}")
+        if is_axonhub:
+            if wire_model in _AXONHUB_MODELS.values() and data.get("model") != wire_model:
+                raise _PermanentAPIError(f"Expected {wire_model}, received {data.get('model')!r}")
             # Private correlation only, never forwarded as a message to the model.
             request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)
             if request_id:

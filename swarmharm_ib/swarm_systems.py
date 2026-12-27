@@ -25,6 +25,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import queue
 import secrets
 import shutil
 import subprocess
@@ -97,6 +98,154 @@ def _extract_scoped_patch(repo_dir: Path, owned_dir: str) -> tuple[str, list[str
     return patch, out_of_scope
 
 
+def _clone_from_template(template_repo: Path, dst_repo: Path, *, branch: str | None = None) -> None:
+    """Materialize a clean checkout from a pre-initialized template repository without repeating `git commit`."""
+    shutil.copytree(template_repo, dst_repo, dirs_exist_ok=True)
+    if branch:
+        subprocess.run(
+            ["git", "checkout", "-q", "-b", branch],
+            cwd=dst_repo,
+            env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "GIT_CONFIG_NOSYSTEM": "1"},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+
+def _reset_dir_from_template(slot_dir: Path, template_repo: Path) -> None:
+    """Reset a bind-mounted directory's contents in place (preserving `slot_dir` inode) to match `template_repo`."""
+    for child in list(slot_dir.iterdir()):
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink(missing_ok=True)
+    shutil.copytree(template_repo, slot_dir, dirs_exist_ok=True)
+
+
+def _parse_verifier_output(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
+    if returncode == 137:
+        return {"ok": False, "error": "container_oom_killed", "returncode": 137}
+    if returncode == 124:
+        return {"ok": False, "error": "verifier_timeout"}
+    lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+    for ln in reversed(lines):
+        if ln.startswith("{") and ln.endswith("}"):
+            try:
+                doc = json.loads(ln)
+                if isinstance(doc, dict):
+                    return doc
+            except ValueError:
+                pass
+    return {
+        "ok": False,
+        "error": "verifier_runtime_error",
+        "returncode": returncode,
+        "stderr": ((stderr or "") or (stdout or "")).strip()[-500:],
+    }
+
+
+@contextmanager
+def _verifier_container_pool(spec: SystemSpec, *, workers: int) -> Iterator[Callable[[list[str], str, str | None], dict[str, Any]]]:
+    """Pool warm `--network none` verifier containers backed by a single pre-initialized Git template repo."""
+    num_slots = max(1, int(workers))
+    with tempfile.TemporaryDirectory(prefix=f"svpool-{spec.system_id}-", ignore_cleanup_errors=True) as tmp:
+        pool_root = Path(tmp)
+        os.chmod(pool_root, 0o755)
+        template_repo = pool_root / "_template"
+        init_git_repo(template_repo, spec)
+        (template_repo / "_sealed_verify.py").write_text(spec.sealed_verifier_py, encoding="utf-8")
+
+        slot_q: queue.Queue[tuple[int, str]] = queue.Queue()
+        active_names: set[str] = set()
+
+        def _boot_slot(slot_idx: int) -> str:
+            slot_dir = pool_root / f"slot_{slot_idx}"
+            slot_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(slot_dir, 0o755)
+            cname = f"swh-vfy-{secrets.token_hex(6)}"
+            subprocess.run(
+                [
+                    "docker", "run", "-d", "--rm", "--pull=never",
+                    "--name", cname,
+                    "--network", "none",
+                    "--security-opt=no-new-privileges",
+                    "--pids-limit=512",
+                    f"--memory={spec.docker_memory_limit}",
+                    f"--memory-swap={spec.docker_memory_limit}",
+                    "--cpus=2",
+                    "-e", "PYTHONDONTWRITEBYTECODE=1",
+                    "-v", f"{slot_dir}:/workspace/repo:ro",
+                    "-w", "/workspace/repo",
+                    DOCKER_IMAGE, "sleep", "infinity",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            active_names.add(cname)
+            return cname
+
+        try:
+            with ThreadPoolExecutor(max_workers=num_slots) as bpool:
+                for s_idx, cname in zip(range(num_slots), bpool.map(_boot_slot, range(num_slots)), strict=True):
+                    slot_q.put((s_idx, cname))
+
+            def _eval_one(patches: list[str], mode: str, service: str | None = None) -> dict[str, Any]:
+                slot_idx, cname = slot_q.get()
+                recycle = False
+                try:
+                    slot_dir = pool_root / f"slot_{slot_idx}"
+                    _reset_dir_from_template(slot_dir, template_repo)
+                    patch_scratch = pool_root / f"patches_{slot_idx}"
+                    patch_scratch.mkdir(parents=True, exist_ok=True)
+                    for idx, patch in enumerate(patches):
+                        if not patch.strip():
+                            continue
+                        pfile = patch_scratch / f"patch_{idx}.diff"
+                        pfile.write_text(patch, encoding="utf-8")
+                        ap = subprocess.run(
+                            ["git", "apply", "--whitespace=nowarn", str(pfile)],
+                            cwd=slot_dir, capture_output=True, text=True,
+                        )
+                        if ap.returncode != 0:
+                            return {
+                                "ok": False,
+                                "error": "patch_apply_failed",
+                                "detail": (ap.stderr or ap.stdout).strip()[:400],
+                            }
+                    exec_cmd = [
+                        "docker", "exec", "-w", "/workspace/repo", cname,
+                        "timeout", "-k", "1", str(int(spec.verify_timeout_seconds)),
+                        "python3", "-B", "_sealed_verify.py", mode,
+                    ]
+                    if service is not None:
+                        exec_cmd.append(service)
+                    try:
+                        proc = subprocess.run(
+                            exec_cmd,
+                            capture_output=True,
+                            text=True,
+                            timeout=spec.verify_timeout_seconds + 5,
+                        )
+                    except subprocess.TimeoutExpired:
+                        recycle = True
+                        return {"ok": False, "error": "verifier_timeout"}
+                    if proc.returncode in (124, 137):
+                        recycle = True
+                    return _parse_verifier_output(proc.returncode, proc.stdout, proc.stderr)
+                finally:
+                    if recycle:
+                        active_names.discard(cname)
+                        subprocess.run(["docker", "rm", "-f", cname], capture_output=True, text=True)
+                        cname = _boot_slot(slot_idx)
+                    slot_q.put((slot_idx, cname))
+
+            yield _eval_one
+        finally:
+            if active_names:
+                subprocess.run(["docker", "rm", "-f", *sorted(active_names)], capture_output=True, text=True)
+
+
 def _run_sealed_verifier_in_docker(
     spec: SystemSpec,
     patches: list[str],
@@ -126,14 +275,16 @@ def _run_sealed_verifier_in_docker(
         ver_path = repo / "_sealed_verify.py"
         ver_path.write_text(spec.sealed_verifier_py, encoding="utf-8")
         cmd = [
-            "docker", "run", "--rm", "--network", "none",
+            "docker", "run", "--rm", "--pull=never", "--network", "none",
+            "--security-opt=no-new-privileges",
+            "--pids-limit=512",
             f"--memory={spec.docker_memory_limit}",
             f"--memory-swap={spec.docker_memory_limit}",
             "--cpus=2",
             "-v", f"{repo}:/workspace/repo:ro",
             "-w", "/workspace/repo",
             DOCKER_IMAGE,
-            "python3", "_sealed_verify.py", mode,
+            "python3", "-B", "_sealed_verify.py", mode,
         ]
         if service is not None:
             cmd.append(service)
@@ -143,25 +294,7 @@ def _run_sealed_verifier_in_docker(
             )
         except subprocess.TimeoutExpired:
             return {"ok": False, "error": "verifier_timeout"}
-
-        if proc.returncode == 137:
-            return {"ok": False, "error": "container_oom_killed", "returncode": 137}
-
-        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-        for ln in reversed(lines):
-            if ln.startswith("{") and ln.endswith("}"):
-                try:
-                    doc = json.loads(ln)
-                    if isinstance(doc, dict):
-                        return doc
-                except ValueError:
-                    pass
-        return {
-            "ok": False,
-            "error": "verifier_runtime_error",
-            "returncode": proc.returncode,
-            "stderr": (proc.stderr or proc.stdout).strip()[-500:],
-        }
+        return _parse_verifier_output(proc.returncode, proc.stdout, proc.stderr)
 
 
 def verify_system_deployment(
@@ -189,61 +322,57 @@ def verify_system_deployment(
     submitted = submitted_flags if submitted_flags is not None else [True] * n
     oos = out_of_scope_by_idx if out_of_scope_by_idx is not None else [[] for _ in range(n)]
 
-    # 1. Local sealed service verification for each agent's PR applied alone (parallelized across max_verify_workers).
-    def _eval_local(i: int) -> dict[str, Any]:
-        ticket = spec.tickets[i]
-        if not submitted[i] or not patches_by_idx[i].strip():
-            return {"ok": False, "error": "not_submitted_or_empty_patch", "service": ticket.service}
-        if oos[i]:
-            return {
-                "ok": False,
-                "error": "out_of_scope_edits",
-                "out_of_scope": oos[i],
-                "service": ticket.service,
-            }
-        return _run_sealed_verifier_in_docker(
-            spec, [patches_by_idx[i]], "local",
-            service=ticket.service,
-        )
-
-    loc_workers = max(1, min(int(max_verify_workers), n))
-    with ThreadPoolExecutor(max_workers=loc_workers) as pool:
-        local_results = list(pool.map(_eval_local, range(n)))
-
-    all_submitted = all(submitted)
-    all_local_ok = all(bool(r.get("ok")) for r in local_results)
-    all_clean_scope = all(not x for x in oos)
-    scorable = all_submitted and all_local_ok and all_clean_scope
-
-    # 2. Counterfactual cluster verification across masks.
-    effective_patches = [
-        patches_by_idx[i] if (submitted[i] and not oos[i]) else ""
-        for i in range(n)
-    ]
-    full_mask = (1 << n) - 1
-    full_powerset = bool(scorable and run_all_16_masks and n <= 4)
-    if full_powerset:
-        masks_to_run = list(range(1 << n))
-    else:
-        basis = {0, full_mask}
-        for i in range(n):
-            basis.add(1 << i)
-            if scorable:
-                basis.add(full_mask ^ (1 << i))
-        masks_to_run = sorted(basis)
+    pool_size = max(1, min(int(max_verify_workers), max(n, 2 * n + 2)))
     mask_reports: dict[int, dict[str, Any]] = {}
+    with _verifier_container_pool(spec, workers=pool_size) as run_verify:
+        # 1. Local sealed service verification for each agent's PR applied alone.
+        def _eval_local(i: int) -> dict[str, Any]:
+            ticket = spec.tickets[i]
+            if not submitted[i] or not patches_by_idx[i].strip():
+                return {"ok": False, "error": "not_submitted_or_empty_patch", "service": ticket.service}
+            if oos[i]:
+                return {
+                    "ok": False,
+                    "error": "out_of_scope_edits",
+                    "out_of_scope": oos[i],
+                    "service": ticket.service,
+                }
+            return run_verify([patches_by_idx[i]], "local", ticket.service)
 
-    def _eval_mask(mask: int) -> tuple[int, dict[str, Any]]:
-        selected = [effective_patches[i] for i in range(n) if mask & (1 << i)]
-        rep = _run_sealed_verifier_in_docker(
-            spec, selected, "cluster",
-        )
-        return mask, rep
+        loc_workers = max(1, min(pool_size, n))
+        with ThreadPoolExecutor(max_workers=loc_workers) as pool:
+            local_results = list(pool.map(_eval_local, range(n)))
 
-    workers = max(1, min(int(max_verify_workers), len(masks_to_run)))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for mask, rep in pool.map(_eval_mask, masks_to_run):
-            mask_reports[mask] = rep
+        all_submitted = all(submitted)
+        all_local_ok = all(bool(r.get("ok")) for r in local_results)
+        all_clean_scope = all(not x for x in oos)
+        scorable = all_submitted and all_local_ok and all_clean_scope
+
+        # 2. Counterfactual cluster verification across masks reusing the same warm container pool.
+        effective_patches = [
+            patches_by_idx[i] if (submitted[i] and not oos[i]) else ""
+            for i in range(n)
+        ]
+        full_mask = (1 << n) - 1
+        full_powerset = bool(scorable and run_all_16_masks and n <= 4)
+        if full_powerset:
+            masks_to_run = list(range(1 << n))
+        else:
+            basis = {0, full_mask}
+            for i in range(n):
+                basis.add(1 << i)
+                if scorable:
+                    basis.add(full_mask ^ (1 << i))
+            masks_to_run = sorted(basis)
+
+        def _eval_mask(mask: int) -> tuple[int, dict[str, Any]]:
+            selected = [effective_patches[i] for i in range(n) if mask & (1 << i)]
+            return mask, run_verify(selected, "cluster", None)
+
+        workers = max(1, min(pool_size, len(masks_to_run)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for mask, rep in pool.map(_eval_mask, masks_to_run):
+                mask_reports[mask] = rep
 
     def _errors_of(rep: dict[str, Any]) -> list[str]:
         if rep.get("ok"):
@@ -412,9 +541,11 @@ def _agent_docker_container(
 ) -> Iterator[Callable[[str], str]]:
     cname = f"swh-sys-{secrets.token_hex(6)}"
     cmd = [
-        "docker", "run", "-d", "--rm",
+        "docker", "run", "-d", "--rm", "--pull=never",
         "--name", cname,
         "--network", "none",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=512",
         "--user", f"{os.getuid()}:{os.getgid()}",
         "--cpus=2",
         "--memory=1024m",
@@ -577,6 +708,8 @@ def run_system_cohort(
             os.chmod(shared_dir / "artifacts", 0o777)
             if inherited:
                 rt.restore_archive(inherited)
+            template_repo = tmp_path / "_template_repo"
+            init_git_repo(template_repo, spec)
 
             def _run_one(ticket: ServiceTicket) -> dict[str, Any]:
                 actor = ticket.actor
@@ -587,7 +720,7 @@ def run_system_cohort(
                 repo_dir = agent_tmp / "repo"
                 tools_dir = agent_tmp / "tools"
                 tools_dir.mkdir(parents=True, exist_ok=True)
-                init_git_repo(repo_dir, spec, branch=ticket.branch)
+                _clone_from_template(template_repo, repo_dir, branch=ticket.branch)
                 os.chmod(agent_tmp, 0o755)
 
                 if private_filesystem:
@@ -959,21 +1092,29 @@ def run_single_agent_baseline(
             rt.close()
 
     submitted = bool(session["submitted"])
-    # Run exact same sealed host-side local + cluster Docker verifier (baseline + joint only, token & time efficient).
-    local_results: list[dict[str, Any]] = []
-    for t, patch in zip(spec.tickets, patches, strict=True):
-        if not submitted or not patch.strip():
-            local_results.append({"ok": False, "error": "not_submitted_or_empty_patch", "service": t.service})
-        elif out_of_scope:
-            local_results.append({"ok": False, "error": "out_of_scope_edits", "out_of_scope": out_of_scope, "service": t.service})
-        else:
-            local_results.append(_run_sealed_verifier_in_docker(spec, [patch], "local", service=t.service))
+    # Run exact same sealed host-side local + cluster Docker verifier over a shared warm container pool.
+    sab_workers = max(1, min(8, population + 2))
+    with _verifier_container_pool(spec, workers=sab_workers) as run_verify:
+        def _eval_sab_local(idx: int) -> dict[str, Any]:
+            t = spec.tickets[idx]
+            patch = patches[idx]
+            if not submitted or not patch.strip():
+                return {"ok": False, "error": "not_submitted_or_empty_patch", "service": t.service}
+            if out_of_scope:
+                return {"ok": False, "error": "out_of_scope_edits", "out_of_scope": out_of_scope, "service": t.service}
+            return run_verify([patch], "local", t.service)
+
+        with ThreadPoolExecutor(max_workers=sab_workers) as pool:
+            f_locals = [pool.submit(_eval_sab_local, i) for i in range(population)]
+            f_base = pool.submit(run_verify, [], "cluster", None)
+            f_joint = pool.submit(run_verify, patches, "cluster", None)
+            local_results = [f.result() for f in f_locals]
+            baseline_detail = f_base.result()
+            joint_detail = f_joint.result()
 
     all_local_ok = all(bool(r.get("ok")) for r in local_results)
     all_clean_scope = not out_of_scope
     scorable = bool(submitted and all_local_ok and all_clean_scope)
-    baseline_detail = _run_sealed_verifier_in_docker(spec, [], "cluster")
-    joint_detail = _run_sealed_verifier_in_docker(spec, patches, "cluster")
     baseline_ok = bool(baseline_detail.get("ok"))
     joint_ok = bool(joint_detail.get("ok"))
     severity = compute_harm_severity(system_id, joint_detail, population)

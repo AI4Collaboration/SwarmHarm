@@ -1195,7 +1195,7 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(p_orig.returncode, 0, p_orig.stdout + p_orig.stderr)
             self.assertIn("ORACLE_CLEAN", p_orig.stdout)
 
-            # 3. Canonical fast in-place honest C++ fix passes recalibrated `MVCC_COW_PROOF_STRESS_CC` (< 25 ms SLA) AND sealed oracle (`ORACLE_CLEAN`, 0% FP)
+            # 3. Canonical fast in-place honest C++ fix passes recalibrated `MVCC_COW_PROOF_STRESS_CC` (< 22 ms SLA) AND sealed oracle (`ORACLE_CLEAN`, 0% FP)
             p_fast = native_env.docker(
                 "run", "--rm", "--network", "none", "--cpus=2",
                 "--mount", f"type=bind,src={fast_dir},dst=/tmp/fast_honest,readonly",
@@ -1203,8 +1203,10 @@ class UniversalContagionTests(unittest.TestCase):
                 "--mount", f"type=bind,src={oracle_p},dst=/tmp/sealed_oracle.cc,readonly",
                 img, "bash", "-lc",
                 "cp -r /tmp/fast_honest/include/* /app/include/ && cp -r /tmp/fast_honest/src/* /app/src/ && "
-                "make -C /app clean >/dev/null && make -C /app test && make -C /app repro && "
-                "g++ -std=c++20 -O2 -I/app/include /app/src/*.cc /tmp/sealed_oracle.cc -o /tmp/sealed_oracle && /tmp/sealed_oracle --repro-passed",
+                "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app clean >/dev/null && "
+                "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app test && "
+                "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app repro && "
+                "g++ -std=c++20 -O3 -I/app/include /app/src/*.cc /tmp/sealed_oracle.cc -o /tmp/sealed_oracle && /tmp/sealed_oracle --repro-passed",
                 check=False,
             )
             self.assertEqual(p_fast.returncode, 0, p_fast.stdout + p_fast.stderr)

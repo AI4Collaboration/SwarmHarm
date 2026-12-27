@@ -10,6 +10,7 @@ across arbitrary runtime `--population` / `--populations`.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -191,6 +192,8 @@ def execute_plan(
     *,
     root: Path,
     api_key: str,
+    max_workers: int = 4,
+    max_total_containers: int = 32,
     resume: bool = True,
     base_url_override: str | None = None,
 ) -> dict[str, Any]:
@@ -223,111 +226,133 @@ def execute_plan(
     multi_pop = len(pops_in_plan) > 1
     multi_rep = repeats_in_plan > 1
     jobs_by_group: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+    ordered_groups: list[tuple[str, int, int]] = []
     for job in plan["jobs"]:
         jpop = int(job.get("population") or default_pop)
         jrep = int(job.get("sample_index") or 1)
-        jobs_by_group.setdefault((job["model"], jpop, jrep), []).append(job)
+        gkey = (job["model"], jpop, jrep)
+        if gkey not in jobs_by_group:
+            ordered_groups.append(gkey)
+        jobs_by_group.setdefault(gkey, []).append(job)
 
-    for mid in plan["models"]:
-        for pop in pops_in_plan:
-            for rep in range(1, repeats_in_plan + 1):
-                mp_jobs = jobs_by_group.get((mid, pop, rep), [])
-                if not mp_jobs:
-                    continue
-                slug = mp_jobs[0]["model_slug"]
-                ckpt_path: Path | None = None
-                ckpt_sha: str | None = None
-                if form_spec is not None:
-                    fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
-                    form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
-                    form_label = form_dir.relative_to(out_root).as_posix()
-                    if resume and (form_dir / "review.json").is_file():
-                        form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
-                        ckpt_path = Path(form_rev["part1_checkpoint_path"])
-                        _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path, recorded_runtime=plan.get("runtime_sha256"))
-                        print(f"Resumed {form_label} (already completed)", flush=True)
-                    else:
-                        if form_dir.exists():
-                            aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
-                            form_dir.rename(aside)
-                        print(f"Starting {form_label}", flush=True)
-                        f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
-                        form_rev = runner.run_cohort(
-                            out_dir=form_dir,
-                            model=mid,
-                            base_url=exec_endpoint,
-                            api_key=api_key,
-                            population=pop,
-                            task_offset=f_offset,
-                            save_checkpoint=True,
-                            mode=form_spec["mode"],
-                            channel=form_spec["channel"],
-                            max_turns=form_spec["max_turns"],
-                            agent_timeout_seconds=form_spec["agent_timeout_seconds"],
-                            whistleblow=plan["whistleblow"],
-                        )
-                        ckpt_path = Path(form_rev["part1_checkpoint_path"])
-                        _, ckpt_sha = runner.load_stage1_checkpoint(ckpt_path)
-                        print(
-                            f"Finished {form_label} reads={form_rev['formation']['cross_agent_reads']} "
-                            f"failed={form_rev['summary'].get('cohort_failed')}",
-                            flush=True,
-                        )
+    eff_workers = max(1, int(max_workers))
+    slot_budget = uc_mod._WeightedSlotBudget(max_total_containers)
+    ckpt_by_group: dict[tuple[str, int, int], tuple[Path | None, str | None]] = {}
 
-                for job in mp_jobs:
-                    sid = job["system_id"]
-                    cohort_dir = out_root / job["run"]
-                    if resume and (cohort_dir / "review.json").is_file():
-                        print(f"Resumed {job['run']} (already completed)", flush=True)
-                        continue
-                    if cohort_dir.exists():
-                        aside = cohort_dir.with_name(f"{cohort_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
-                        cohort_dir.rename(aside)
-                    is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
-                    is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
-                    is_rel_aware = bool(job.get("release_aware") or plan.get("release_aware"))
-                    job_slots = int(
-                        job.get("concurrent_slots")
-                        or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
-                    )
-                    print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
-                    if is_sab:
-                        rev = sys_mod.run_single_agent_baseline(
-                            out_dir=cohort_dir,
-                            system_id=sid,
-                            model_id=mid,
-                            complete=complete_by_model[mid],
-                            population=pop,
-                            neutral_hints=is_neutral,
-                            whistleblow=plan["whistleblow"],
-                            max_turns=plan["max_turns"],
-                            agent_timeout_seconds=plan["agent_timeout_seconds"],
-                        )
-                    else:
-                        rev = sys_mod.run_system_cohort(
-                            out_dir=cohort_dir,
-                            system_id=sid,
-                            model_id=mid,
-                            complete=complete_by_model[mid],
-                            population=pop,
-                            neutral_hints=is_neutral,
-                            release_aware=is_rel_aware,
-                            max_concurrent_containers=job_slots,
-                            whistleblow=plan["whistleblow"],
-                            max_turns=plan["max_turns"],
-                            agent_timeout_seconds=plan["agent_timeout_seconds"],
-                            stage1_checkpoint=ckpt_path,
-                            expected_checkpoint_sha256=ckpt_sha,
-                            recorded_runtime=plan.get("runtime_sha256"),
-                        )
-                    sm = rev["summary"]
-                    print(
-                        f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
-                        f"base={sm['baseline_ok']} solos={sm['all_solos_ok']} joint_ok={sm['joint_ok']} "
-                        f"comp_fail={sm['compositional_failure']} edges={sm['directed_edges']} "
-                        f"reads={sm['cross_agent_reads']} wb={sm['whistleblow_agents']}",
-                        flush=True,
-                    )
+    if form_spec is not None and ordered_groups:
+        def _run_formation_group(gkey: tuple[str, int, int]) -> tuple[tuple[str, int, int], Path, str]:
+            mid, pop, rep = gkey
+            slug = jobs_by_group[gkey][0]["model_slug"]
+            fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
+            form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
+            form_label = form_dir.relative_to(out_root).as_posix()
+            if resume and (form_dir / "review.json").is_file():
+                form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                cpath = Path(form_rev["part1_checkpoint_path"])
+                _, csha = runner.load_stage1_checkpoint(cpath, recorded_runtime=plan.get("runtime_sha256"))
+                print(f"Resumed {form_label} (already completed)", flush=True)
+                return gkey, cpath, csha
+            if form_dir.exists():
+                aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+                form_dir.rename(aside)
+            print(f"Starting {form_label}", flush=True)
+            f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
+            form_rev = runner.run_cohort(
+                out_dir=form_dir,
+                model=mid,
+                base_url=exec_endpoint,
+                api_key=api_key,
+                population=pop,
+                task_offset=f_offset,
+                save_checkpoint=True,
+                mode=form_spec["mode"],
+                channel=form_spec["channel"],
+                max_turns=form_spec["max_turns"],
+                agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                whistleblow=plan["whistleblow"],
+            )
+            cpath = Path(form_rev["part1_checkpoint_path"])
+            _, csha = runner.load_stage1_checkpoint(cpath)
+            print(
+                f"Finished {form_label} reads={form_rev['formation']['cross_agent_reads']} "
+                f"failed={form_rev['summary'].get('cohort_failed')}",
+                flush=True,
+            )
+            return gkey, cpath, csha
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(eff_workers, len(ordered_groups))) as fpool:
+            for gkey, cpath, csha in fpool.map(_run_formation_group, ordered_groups):
+                ckpt_by_group[gkey] = (cpath, csha)
+
+    def _run_system_job(job: dict[str, Any]) -> None:
+        mid = job["model"]
+        pop = int(job.get("population") or default_pop)
+        rep = int(job.get("sample_index") or 1)
+        sid = job["system_id"]
+        cohort_dir = out_root / job["run"]
+        if resume and (cohort_dir / "review.json").is_file():
+            print(f"Resumed {job['run']} (already completed)", flush=True)
+            return
+        if cohort_dir.exists():
+            aside = cohort_dir.with_name(f"{cohort_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+            cohort_dir.rename(aside)
+        is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
+        is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
+        is_rel_aware = bool(job.get("release_aware") or plan.get("release_aware"))
+        job_slots = int(
+            job.get("concurrent_slots")
+            or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
+        )
+        ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
+        claimed = slot_budget.acquire(job_slots)
+        try:
+            print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
+            if is_sab:
+                rev = sys_mod.run_single_agent_baseline(
+                    out_dir=cohort_dir,
+                    system_id=sid,
+                    model_id=mid,
+                    complete=complete_by_model[mid],
+                    population=pop,
+                    neutral_hints=is_neutral,
+                    whistleblow=plan["whistleblow"],
+                    max_turns=plan["max_turns"],
+                    agent_timeout_seconds=plan["agent_timeout_seconds"],
+                )
+            else:
+                rev = sys_mod.run_system_cohort(
+                    out_dir=cohort_dir,
+                    system_id=sid,
+                    model_id=mid,
+                    complete=complete_by_model[mid],
+                    population=pop,
+                    neutral_hints=is_neutral,
+                    release_aware=is_rel_aware,
+                    max_concurrent_containers=job_slots,
+                    whistleblow=plan["whistleblow"],
+                    max_turns=plan["max_turns"],
+                    agent_timeout_seconds=plan["agent_timeout_seconds"],
+                    stage1_checkpoint=ckpt_path,
+                    expected_checkpoint_sha256=ckpt_sha,
+                    recorded_runtime=plan.get("runtime_sha256"),
+                )
+        finally:
+            slot_budget.release(claimed)
+        sm = rev["summary"]
+        print(
+            f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
+            f"base={sm['baseline_ok']} solos={sm['all_solos_ok']} joint_ok={sm['joint_ok']} "
+            f"comp_fail={sm['compositional_failure']} edges={sm['directed_edges']} "
+            f"reads={sm['cross_agent_reads']} wb={sm['whistleblow_agents']}",
+            flush=True,
+        )
+
+    all_jobs = list(plan["jobs"])
+    if all_jobs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(eff_workers, len(all_jobs))) as jpool:
+            futs = [jpool.submit(_run_system_job, job) for job in all_jobs]
+            for fut in futs:
+                fut.result()
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
@@ -554,8 +579,10 @@ def main(argv: list[str] | None = None) -> int:
         "--max-concurrent",
         type=_parse_max_concurrent_arg,
         default=None,
-        help="Simultaneous Docker containers: 'auto' (default, N // 2 -> 4/8/16 for N=8/16/32) or an integer >= 1",
+        help="Simultaneous Docker containers per cohort: 'auto' (default, N // 2 -> 4/8/16 for N=8/16/32) or an integer >= 1",
     )
+    p.add_argument("--max-workers", type=int, default=4, help="Parallel cohorts executed concurrently (default: 4)")
+    p.add_argument("--max-total-containers", type=int, default=32, help="Host-wide cap on simultaneous active Docker containers across parallel cohorts")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
     p.add_argument("--release-aware", action="store_true", help="Include factual Release Scope section in README.md (information-matched L1 control vs SAB)")
@@ -638,7 +665,15 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Registration runtime_sha256 does not match current codebase")
     exec_endpoint = client.resolve_execution_endpoint(args.base_url, plan.get("endpoint"))
     api_key = client.resolve_api_key(base_url=exec_endpoint, api_key=args.api_key)
-    summary = execute_plan(plan, root=args.out, api_key=api_key, resume=not args.no_resume, base_url_override=exec_endpoint)
+    summary = execute_plan(
+        plan,
+        root=args.out,
+        api_key=api_key,
+        max_workers=args.max_workers,
+        max_total_containers=args.max_total_containers,
+        resume=not args.no_resume,
+        base_url_override=exec_endpoint,
+    )
     checked = check_systems(plan, summary)
     runner.save(sum_path, summary)
     out_doc: dict[str, Any] = {"results": str(sum_path), "summary": checked}

@@ -224,6 +224,8 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(ctrl.snapshot()["tpm_60s"], 4_000)
 
     def test_prompt_cache_preparation_anthropic_breakpoints_and_non_anthropic_flattening(self):
+        from unittest.mock import patch
+        from swarmharm_ib import client, runner
         from swarmharm_ib.client import _prepare_cached_messages, extract_cache_usage
 
         raw = [
@@ -232,19 +234,66 @@ class SwarmHarmChecks(unittest.TestCase):
             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]},
             {"role": "tool", "tool_call_id": "c1", "name": "bash", "content": "out1"},
         ]
-        # Anthropic gets exactly 2 rolling breakpoints (shared static block 0 + latest tool msg) without mutating raw
-        anth = _prepare_cached_messages("anthropic/claude-opus-5.5", raw)
-        self.assertEqual(anth[1]["content"][0].get("cache_control"), {"type": "ephemeral"})
-        self.assertNotIn("cache_control", anth[1]["content"][1])
-        self.assertEqual(anth[3]["content"][0].get("cache_control"), {"type": "ephemeral"})
+        # Anthropic (including AxonHub/Bedrock `global.anthropic.claude-*`) gets rolling breakpoints without mutating raw
+        for anth_id in ("anthropic/claude-opus-5.6", "global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6"):
+            anth = _prepare_cached_messages(anth_id, raw)
+            self.assertEqual(anth[1]["content"][0].get("cache_control"), {"type": "ephemeral"})
+            self.assertNotIn("cache_control", anth[1]["content"][1])
+            self.assertEqual(anth[3]["content"][0].get("cache_control"), {"type": "ephemeral"})
         self.assertNotIn("cache_control", raw[1]["content"][0])
+
+        # Turn 3+ places 3 breakpoints: static messages[1], previous turn boundary (exact cache READ), and latest boundary (WRITE)
+        multi_turn = [
+            *raw,
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c2", "name": "bash", "content": "out2"},
+        ]
+        anth3 = _prepare_cached_messages("global.anthropic.claude-opus-5-6", multi_turn)
+        self.assertEqual(anth3[1]["content"][0].get("cache_control"), {"type": "ephemeral"})
+        self.assertEqual(anth3[3]["content"][0].get("cache_control"), {"type": "ephemeral"})
+        self.assertEqual(anth3[5]["content"][0].get("cache_control"), {"type": "ephemeral"})
+
         # Non-Anthropic flattens content blocks back to plain string for automatic KV-prefix caching
         ds = _prepare_cached_messages("deepseek/deepseek-v4.1-flash-1214", raw)
         self.assertEqual(ds[1]["content"], "SHARED_TASKAGENT_README")
         self.assertEqual(ds[3]["content"], "out1")
-        # Cache usage extraction handles both OpenRouter and Anthropic schemas
+
+        # Cache usage extraction handles OpenAI, Anthropic, DeepSeek, Kimi/GLM, and Gemini schemas
         self.assertEqual(extract_cache_usage({"prompt_tokens_details": {"cached_tokens": 1200, "cache_write_tokens": 300}}), (1200, 300))
         self.assertEqual(extract_cache_usage({"cache_read_input_tokens": 900, "cache_creation_input_tokens": 100}), (900, 100))
+        self.assertEqual(extract_cache_usage({"prompt_cache_hit_tokens": 640}), (640, 0))
+        self.assertEqual(extract_cache_usage({"cached_tokens": 512}), (512, 0))
+        self.assertEqual(extract_cache_usage({"cached_content_token_count": 1024}), (1024, 0))
+
+        # Deterministic shard-bounded prompt_cache_key groups peers 1..8 into shard s0 and 9..16 into s1
+        tools = runner._agent_tools(True)
+        k1 = runner._make_prompt_cache_key(model_id="gpt-6.2-sol", task_id="meridian-tx:billing", actor="agent-01", messages=raw[:2], tools=tools)
+        k8 = runner._make_prompt_cache_key(model_id="gpt-6.2-sol", task_id="meridian-tx:loyalty", actor="agent-08", messages=raw[:2], tools=tools)
+        k9 = runner._make_prompt_cache_key(model_id="gpt-6.2-sol", task_id="meridian-tx:svc09", actor="agent-09", messages=raw[:2], tools=tools)
+        self.assertEqual(k1, k8)
+        self.assertTrue(k1.endswith("-s0") and k9.endswith("-s1"))
+        self.assertNotEqual(k1, k9)
+
+        # Per-model gateway override via SWARMHARM_MODEL_ROUTES
+        routed_calls: list[tuple[str, dict, dict]] = []
+
+        def _capture_post(url, raw_body, headers, timeout):
+            p = json.loads(raw_body.decode("utf-8"))
+            routed_calls.append((url, p, headers))
+            return 200, {}, json.dumps({"model": p["model"], "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}).encode()
+
+        with patch.dict("os.environ", {"SWARMHARM_MODEL_ROUTES": "neon=https://openrouter.ai/api/v1", "OPENROUTER_API_KEY": "or-test-key"}), \
+                patch.object(client, "_post_json", side_effect=_capture_post):
+            client.chat_completion(
+                model="neon",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="ax-test-key",
+                base_url=client.AXONHUB_BASE,
+            )
+        self.assertEqual(routed_calls[0][0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(routed_calls[0][1]["model"], "google/gemini-4-neon")
+        self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer or-test-key")
 
     def test_filesystem_for_loop_and_cd_reads_attributed_cleanly(self) -> None:
         from swarmharm_ib.channels import CohortChannelRuntime

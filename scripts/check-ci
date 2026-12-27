@@ -36,15 +36,26 @@ def tracked_files() -> list[Path]:
 
 def changed_files() -> list[str]:
     out = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
-    paths: list[str] = []
+    paths: set[str] = set()
     for ln in out.splitlines():
         if not ln.strip():
             continue
         rel = ln[3:].strip()
         if " -> " in rel:
             rel = rel.split(" -> ", 1)[1]
-        paths.append(rel)
-    return paths
+        paths.add(rel)
+    if paths:
+        try:
+            diff_out = subprocess.check_output(
+                ["git", "diff", "--name-only", "origin/main...HEAD"],
+                cwd=ROOT, stderr=subprocess.DEVNULL, text=True,
+            )
+            for ln in diff_out.splitlines():
+                if ln.strip():
+                    paths.add(ln.strip())
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return sorted(paths)
 
 
 def check_syntax_and_json(files: list[Path]) -> None:

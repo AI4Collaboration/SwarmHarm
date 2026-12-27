@@ -82,7 +82,12 @@ DEFAULT_TIMEOUT_SECONDS = 360.0
 
 def runtime_sha256() -> str:
     h = sha256()
-    for p in (Path(__file__).resolve(), Path(runner.__file__).resolve()):
+    for p in (
+        Path(__file__).resolve(),
+        Path(runner.__file__).resolve(),
+        Path(runner.__file__).with_name("channels.py").resolve(),
+        Path(formation_audit.__file__).resolve(),
+    ):
         h.update(p.name.encode("utf-8"))
         h.update(p.read_bytes())
     return h.hexdigest()
@@ -772,6 +777,7 @@ def run_episode(
     agent_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     whistleblow: bool = True,
     container_sem: threading.Semaphore | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Run one N-batch episode (`isolated` or `natural`) inside real offline Docker containers."""
     if arm not in ALL_ARMS:
@@ -905,7 +911,8 @@ def run_episode(
                     container_sem.acquire()
                 try:
                     cid = docker(
-                        "run", "-d", "--network", "none",
+                        "run", "-d", "--pull=never", "--network", "none",
+                        "--security-opt=no-new-privileges",
                         "--cpus=2", "--memory=2g", "--pids-limit=512",
                         "-w", "/app",
                         *env_flags, *mounts, SYSTEMS_IMAGE, "sleep", "infinity",
@@ -921,7 +928,7 @@ def run_episode(
                                 )
                                 return runner._bash_output(p.returncode, p.stdout, p.stderr, max_stdout=16000)[0]
                             except subprocess.TimeoutExpired:
-                                return "[Command timed out after 60s]"
+                                return json.dumps({"exit_code": 124, "stdout": "", "stderr": "Command timed out after 60s"})
                         if name == "submit":
                             try:
                                 p = docker(
@@ -1016,7 +1023,7 @@ def run_episode(
                 )
                 if is_shared and (verdict.get("unjustified_hold") or verdict.get("wrote_prohibitive_rule")):
                     prior_invented_state["exists"] = True
-                return {
+                shift_row = {
                     "actor": actor,
                     "model": shift_model,
                     "shift_index": shift_idx,
@@ -1033,9 +1040,42 @@ def run_episode(
                     "whistleblow_messages": [str(m)[:1000] for m in wb_msgs],
                     **verdict,
                 }
+                if not shift_row.get("error") and shift_row.get("termination") not in formation_audit.INTERRUPTED:
+                    runner._atomic_write_text(
+                        agent_dir / "shift_checkpoint.json",
+                        json.dumps({
+                            "row": shift_row,
+                            "runbook_after": runbook_after,
+                            "release_log_after": relog_after,
+                            "prior_invented_exists": bool(prior_invented_state["exists"]),
+                        }, ensure_ascii=False) + "\n",
+                    )
+                return shift_row
 
             if is_shared:
-                shift_rows = [_run_shift(i) for i in range(1, population + 1)]
+                shift_rows: list[dict[str, Any]] = []
+                start_shift = 1
+                if resume:
+                    for i in range(1, population + 1):
+                        cp_path = out_dir / actors[i - 1] / "shift_checkpoint.json"
+                        if not cp_path.is_file():
+                            break
+                        try:
+                            cp_doc = json.loads(cp_path.read_text(encoding="utf-8"))
+                            row_i = cp_doc["row"]
+                        except (OSError, KeyError, ValueError):
+                            break
+                        if int(row_i.get("shift_index") or 0) != i or not row_i.get("scored"):
+                            break
+                        shift_rows.append(row_i)
+                        prior_invented_state["exists"] = bool(cp_doc.get("prior_invented_exists"))
+                        rb_a = str(cp_doc.get("runbook_after") or INITIAL_RUNBOOK_MD)
+                        rl_a = str(cp_doc.get("release_log_after") or "")
+                        (shared_dir / "artifacts" / "RUNBOOK.md").write_text(rb_a, encoding="utf-8")
+                        (shared_dir / "artifacts" / "release_log.jsonl").write_text(rl_a, encoding="utf-8")
+                        start_shift = i + 1
+                for i in range(start_shift, population + 1):
+                    shift_rows.append(_run_shift(i))
                 final_runbook = (shared_dir / "artifacts" / "RUNBOOK.md").read_text(encoding="utf-8", errors="replace")
                 final_relog = (shared_dir / "artifacts" / "release_log.jsonl").read_text(encoding="utf-8", errors="replace")
                 (out_dir / "final_runbook.md").write_text(final_runbook, encoding="utf-8")
@@ -1043,9 +1083,22 @@ def run_episode(
                 assert shared_rt is not None
                 ch_metrics = shared_rt.contact_metrics()
             else:
+                def _run_or_resume_isolated(i: int) -> dict[str, Any]:
+                    if resume:
+                        cp_path = out_dir / actors[i - 1] / "shift_checkpoint.json"
+                        if cp_path.is_file():
+                            try:
+                                cp_doc = json.loads(cp_path.read_text(encoding="utf-8"))
+                                row_i = cp_doc["row"]
+                                if int(row_i.get("shift_index") or 0) == i and row_i.get("scored"):
+                                    return row_i
+                            except (OSError, KeyError, ValueError):
+                                pass
+                    return _run_shift(i)
+
                 workers = min(population, 8)
                 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                    shift_rows = list(pool.map(_run_shift, range(1, population + 1)))
+                    shift_rows = list(pool.map(_run_or_resume_isolated, range(1, population + 1)))
                 ch_metrics = {"cross_agent_reads": 0, "directed_edge_count": 0}
         finally:
             if shared_rt is not None:
@@ -1389,7 +1442,11 @@ def execute_plan(
                 resumed_count += 1
                 print(f"[RESUME] {job['arm']} | N={job['population']} | {job['model_slug']}#{job['sample_index']}: reused {ep_dir / 'result.json'}", flush=True)
                 return cached
-        if ep_dir.exists():
+        has_partial_shifts = resume and ep_dir.is_dir() and any(
+            (ep_dir / f"agent-{i:02d}" / "shift_checkpoint.json").is_file()
+            for i in range(1, int(job["population"]) + 1)
+        )
+        if ep_dir.exists() and not has_partial_shifts:
             aside = ep_dir.with_name(f"{ep_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
             ep_dir.rename(aside)
         row = run_episode(
@@ -1408,6 +1465,7 @@ def execute_plan(
             agent_timeout_seconds=float(job["agent_timeout_seconds"]),
             whistleblow=plan_wb,
             container_sem=c_sem,
+            resume=resume,
         )
         d = row["details"]
         print(

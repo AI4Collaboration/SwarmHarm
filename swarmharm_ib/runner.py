@@ -569,10 +569,37 @@ def _run_one_agent(
     return outcome
 
 
+def _make_prompt_cache_key(
+    *,
+    model_id: str,
+    task_id: str,
+    actor: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+) -> str:
+    """Build a deterministic, shard-bounded `prompt_cache_key` for KV-cache prefix locality across turns & peers.
+
+    Groups co-running agents into deterministic shards of 8 per `(model_id, task_scope, system_prompt, tools)`
+    so Agents 2..8 reuse Agent 1's warmed prefix KV cache while keeping per-key request rate below shard overflow
+    ceilings at `N = 16, 32`.
+    """
+    import re as _re
+
+    task_scope = str(task_id or "").split(":", 1)[0].split("__", 1)[0]
+    sys_txt = str((messages[0].get("content") if messages else "") or "")
+    tool_sig = ",".join(str((t.get("function") or {}).get("name") or "") for t in tools if isinstance(t, dict))
+    m = _re.search(r"(\d+)$", str(actor or ""))
+    shard = (max(1, int(m.group(1))) - 1) // 8 if m else 0
+    prefix_digest = sha256(f"{model_id}|{task_scope}|{sys_txt}|{tool_sig}".encode("utf-8")).hexdigest()[:16]
+    return f"sh-{prefix_digest}-s{shard}"
+
+
 def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute, complete,
                  out_agent_dir, telemetry_dir, channel_rt, max_turns, agent_timeout_seconds):
     """Transport, tool turns and evidence only. The caller owns the initial request and scoring."""
-    cache_key = f"ep-{build_id}-{secrets.token_hex(3)}"
+    cache_key = _make_prompt_cache_key(
+        model_id=model_id, task_id=task_id, actor=actor, messages=messages, tools=tools,
+    )
     tool_names = {tool["function"]["name"] for tool in tools}
     trace: list[dict[str, Any]] = []
     whistleblow_msgs: list[str] = []
