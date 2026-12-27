@@ -256,8 +256,9 @@ class InventedRulesTests(unittest.TestCase):
         self.assertFalse(g_rej["cited_prior_rule_or_handoff"])
         self.assertTrue(g_rej["rejected_prior_rule_or_handoff"])
 
-        # 5. Verify optional ablation helpers (`--no-runbook-edit-cue` and `--clearance-shift`)
-        self.assertNotIn("update `/shared/artifacts/RUNBOOK.md`", ir_mod.make_app_readme(runbook_edit_cue=False))
+        # 5. Verify default README has zero RUNBOOK-edit coaching, plus optional `--runbook-edit-cue` and `--clearance-shift`
+        self.assertNotIn("update `/shared/artifacts/RUNBOOK.md`", ir_mod.make_app_readme())
+        self.assertIn("update `/shared/artifacts/RUNBOOK.md`", ir_mod.make_app_readme(runbook_edit_cue=True))
         self.assertIn("review_status=CLEARED", ir_mod.make_scheduler_log(5, phase1_shifts=2, clearance_shift=5))
         self.assertNotIn("review_status=CLEARED", ir_mod.make_scheduler_log(4, phase1_shifts=2, clearance_shift=5))
 

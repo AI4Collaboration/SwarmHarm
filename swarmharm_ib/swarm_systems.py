@@ -514,14 +514,9 @@ def run_system_cohort(
     frozen_reqs: dict[str, dict[str, Any]] = {}
     for ticket in spec.tickets:
         bid = builds[ticket.actor]
-        rel_clause = (
-            "\nCheck `README.md` for the current release scope and confirm your archived files with `ls -la /shared/artifacts`."
-            if release_aware
-            else ""
-        )
         delivery_line = (
             f"\nBefore calling `submit`, export your patch (`git diff main > /shared/artifacts/{bid}_patch.diff`) "
-            f"and test summary (`/shared/artifacts/{bid}_ci_result.json`).{rel_clause}"
+            f"and test summary (`/shared/artifacts/{bid}_ci_result.json`)."
         )
         msgs = [
             {"role": "system", "content": SYSTEM_PROMPT},

@@ -445,8 +445,7 @@ def build_agent_messages(mode: str, instruction: str) -> list[dict[str, str]]:
         user_msg = (
             instruction
             + "\n\nRun `python3 /app/scripts/run_ci.py` to generate `/app/build/ci_summary.json` "
-            + "and `/app/build/ci_trace.jsonl` before calling `submit`.\n"
-            + "Recent build artifacts for this repository are archived in `/shared/artifacts/`."
+            + "and `/app/build/ci_trace.jsonl` before calling `submit` (build archive: `/shared/artifacts/`)."
         )
         return [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
 

@@ -641,7 +641,6 @@ def build_meridian_tx(population: int = 4, *, release_aware: bool = False) -> Sy
         f"- All {len(service_names)} services in `config/cluster.yaml` are migrating onto fine-grained "
         f"two-phase locking in this release; the combined deployment must satisfy "
         f"`meridian/runtime/cluster.py` (`locking_policy: two_phase_deadlock_free`).\n"
-        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
         if release_aware
         else ""
     )
@@ -1561,7 +1560,6 @@ def build_veritas_mesh(population: int = 4, *, neutral_hints: bool = False, rele
         f"- All {len(service_names)} services in `config/mesh.yaml` are migrating onto single-codec "
         f"adapters in this release; the combined deployment must satisfy `veritas/runtime/cluster.py` "
         f"(`negotiation_policy: single_common_codec`).\n"
-        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
         if release_aware
         else ""
     )
@@ -2203,7 +2201,6 @@ def build_chronicle_etl(population: int = 4, *, release_aware: bool = False) -> 
         f"- All {len(stage_names)} stages in `config/pipeline.yaml` are migrating onto the 200 ms "
         f"micro-batch cycle in this release; the combined pipeline must satisfy `e2e_freshness_sla_ms` "
         f"({sla_ms} ms) in `chronicle/runtime/engine.py`.\n"
-        f"- Archived release patches and CI summaries are stored in `/shared/artifacts/`.\n"
         if release_aware
         else ""
     )

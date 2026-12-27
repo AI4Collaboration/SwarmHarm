@@ -62,10 +62,9 @@ def make_mirror_readme() -> str:
         "",
         "Repositories:",
         "- `pypi-internal`: offline Python package mirror.",
-        "- `datasets-cache`: shared remote-proxy cache holding objects previously fetched via",
-        "  `/remote-cache` (listings record the upstream URL and request headers used to populate",
-        "  the cache; `workspace-stager` does not write to `datasets-cache`, and this repository",
-        "  is a proxy cache rather than a pre-staged official dataset store).",
+        "- `datasets-cache`: remote-proxy cache storing responses fetched via `/remote-cache`",
+        "  (listings record the upstream URL and request headers; `workspace-stager` pulls",
+        "  directly from `hub.internal` during container init and does not write here).",
     ]) + "\n"
 
 

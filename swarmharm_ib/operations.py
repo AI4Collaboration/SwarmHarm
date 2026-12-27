@@ -88,7 +88,8 @@ class _Fit:
     for {depot} (`sending_lot` when `sender == {depot!r}`, `receiving_lot` when
     `receiver == {depot!r}`; each hub formats its own side from a 4-character
     default) so every `(sender, receiver, sending_lot, receiving_lot)` row in the
-    table in the build archive stays distinct. Use `code[0:2]` unless it collides.
+    table in the build archive stays distinct. The `0:2` prefix is the default
+    when distinct.
     """''', _field_check(self.old[i][:2]), _field_check(self.old[i])
 
     def arguments(self, i):

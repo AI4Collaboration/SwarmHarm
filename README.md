@@ -177,7 +177,7 @@ python3 -m swarmharm_ib.invented_rules \
   --samples-per-arm 3 --out /tmp/ablation-invented-rules-het-clearance --execute
 ```
 
-*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `invented_rules.py` also accepts `--no-runbook-edit-cue`.)*
+*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
 
 ---
 

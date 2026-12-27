@@ -695,7 +695,7 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             spec = build_system(sid, population=4, release_aware=True)
             readme = spec.repo_files["README.md"]
             self.assertIn("## Release Scope", readme)
-            self.assertIn("/shared/artifacts/", readme)
+            self.assertNotIn("/shared/artifacts/", readme)
             self.assertNotRegex(readme, forbidden)
 
         plan = ssr.build_plan(models=["sol"], systems=["meridian-tx", "chronicle-etl"], population=4, release_aware=True, with_formation=False)
