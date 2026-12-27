@@ -19,7 +19,7 @@ if str(REPO) not in sys.path:
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
 from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
 from swarmharm_ib.client import (
-    AXONHUB_BASE, MODELS, OPENROUTER_BASE, STUDY_MODELS, check_live_model,
+    MODELS, STUDY_MODELS, check_live_model,
     get_client_stats, resolve_api_key, resolve_base_url, resolve_model_id,
 )
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest

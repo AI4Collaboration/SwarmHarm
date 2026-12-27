@@ -575,7 +575,6 @@ def chat_completion(
     url = norm_base + "/chat/completions"
     is_axonhub = norm_base == AXONHUB_BASE.rstrip("/")
     is_openrouter = norm_base == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in norm_base
-    is_openai_direct = "api.openai.com" in norm_base
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
     env_map = _parse_env_model_map()
     cap_key = (norm_base, model)

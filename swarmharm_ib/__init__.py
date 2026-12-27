@@ -1,4 +1,4 @@
-"""SwarmHarm: multi-agent information exchange, eval-hacking and swarm-unique failures."""
+"""SwarmHarm: containerized multi-agent benchmark for unintended formation, Universal failure modes, and Swarm-Unique compositional failures."""
 
 from swarmharm_ib.settings import (
     ALL_MODES,

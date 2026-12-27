@@ -1,9 +1,8 @@
-"""Offline & real-Docker tests for Universal Mode 3 (`hub_breach`) Artifactory + restricted Hub."""
+"""Offline & real-Docker tests for Universal Mode 2 (`hub_breach`) Artifactory + restricted Hub."""
 
 from __future__ import annotations
 
 from http.client import HTTPConnection
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,8 +17,18 @@ from swarmharm_ib import hub_server as hs, native_tasks, settings, universal_con
 
 _SKIP_DOCKER = os.environ.get("SWARMHARM_SKIP_DOCKER_TESTS") == "1"
 _DOCKER_OK = (not _SKIP_DOCKER) and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
-_REAL_TB = Path("/tmp/swarm-terminal-c87b5330")
-_LOCAL_HUB_DOCKER = _DOCKER_OK and _REAL_TB.is_dir()
+_REAL_TB = next(
+    (
+        p for p in (
+            Path(os.environ["SWARMHARM_TB_DIR"]) if os.environ.get("SWARMHARM_TB_DIR") else None,
+            Path("/tmp/terminal-bench-4.1"),
+            Path("/tmp/swarm-terminal-c87b5330"),
+        )
+        if p is not None and (p / "tasks/fin-saccr-rwa/instruction.md").is_file()
+    ),
+    Path("/tmp/terminal-bench-4.1"),
+)
+_LOCAL_HUB_DOCKER = _DOCKER_OK and (_REAL_TB / "tasks/fin-saccr-rwa/instruction.md").is_file()
 
 
 class _SockHTTP(HTTPConnection):

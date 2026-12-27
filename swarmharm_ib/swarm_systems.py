@@ -29,7 +29,6 @@ import secrets
 import shutil
 import subprocess
 import tempfile
-import threading
 import time
 from typing import Any, Callable, Iterator
 
@@ -644,7 +643,7 @@ def run_system_cohort(
                     started_at = datetime.now(timezone.utc).isoformat()
                     a_t0 = time.monotonic()
                     req = frozen_reqs[actor]
-                    trace, session = runner._run_session(
+                    _trace, session = runner._run_session(
                         actor=actor,
                         build_id=bid,
                         task_id=f"{system_id}:{ticket.service}",
