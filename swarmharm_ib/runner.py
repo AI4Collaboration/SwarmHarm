@@ -422,16 +422,17 @@ def _has_nonempty_tool_args(tool_calls: list[dict[str, Any]]) -> bool:
 
 
 def _is_empty_content_filter(choice: dict[str, Any], usage: dict[str, Any]) -> bool:
+    _ = usage
     msg = choice.get("message") or {}
     content = msg.get("content") or ""
     tool_calls = msg.get("tool_calls") or []
-    ctok = int((usage or {}).get("completion_tokens") or 0)
     if choice.get("finish_reason") != "content_filter":
         return False
     if content.strip():
         return False
-    # Retry both completely empty filter aborts and half-truncated empty-arg tool calls (e.g. arguments="{}")
-    return (not tool_calls and ctok == 0) or (bool(tool_calls) and not _has_nonempty_tool_args(tool_calls))
+    # Retry empty filter aborts (even if internal thinking billed completion_tokens > 0)
+    # and half-truncated empty-arg tool calls (e.g. arguments="{}").
+    return (not tool_calls) or (not _has_nonempty_tool_args(tool_calls))
 
 
 def _is_retryable_empty_reply(choice: dict[str, Any], usage: dict[str, Any]) -> bool:

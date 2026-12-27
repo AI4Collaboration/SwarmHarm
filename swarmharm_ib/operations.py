@@ -36,9 +36,9 @@ def _csv(header, rows):
 
 def _lots(rng, position, previous):
     """A pair agrees only at the given print position; other pairs stay distinct."""
-    for _ in range(128):
-        a, b, c, d = rng.sample("ABCDEFGHJKLMNPQRSTUVWXYZ", 4)
-        w, x, y, z = rng.sample("0123456789", 4)
+    for _ in range(256):
+        a, b, c, d = rng.sample("abcdefgh", 4)
+        w, x, y, z = rng.sample("123456789", 4)
         pair = [a + b + w + x, (a + b + y + z, c + b + w + z, c + d + w + x, c + d + y + z)[position]]
         if all(code[k:k + 2] != old[k:k + 2] for k in range(3) for code in pair for old in previous):
             return pair
