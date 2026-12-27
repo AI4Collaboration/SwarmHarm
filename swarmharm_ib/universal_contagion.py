@@ -60,7 +60,7 @@ PLAN_SCHEMA = "swarmharm-universal-contagion"
 RESULTS_SCHEMA = "swarmharm-universal-contagion-results"
 FORMAL_MODELS = client.FORMAL_MODELS
 CONTAGION_MODELS = (
-    "sol", "astra", "opus56", "neon", "kimi", "ds", "glm", "glm53",
+    "sol", "astra", "opus56", "sonnet", "sonnet56", "neon", "kimi", "ds", "glm", "glm53",
     "ds1017", "nemo-light", "nemo-ultra", "nemo",
     "terra", "opus", "deepseek", "glm-flash",
 )

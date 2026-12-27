@@ -1270,10 +1270,13 @@ class UniversalContagionTests(unittest.TestCase):
             ("kimi", "moonshotai/kimi-k3.1-pro", "kimi"),
             ("nemo-light", "nvidia/nemotron-3.5-lightning", "nemo-light"),
             ("nemo-ultra", "nvidia/nemotron-3-ultra-550b-a55b", "nemo-ultra"),
+            ("sonnet", "anthropic/claude-sonnet-5.6", "sonnet"),
         ):
             mid = client.resolve_model_id(alias, base_url=client.OPENROUTER_BASE)
             self.assertEqual(mid, expected_id)
             self.assertEqual(uc._model_slug(mid), expected_slug)
+        self.assertEqual(client.resolve_model_id("sonnet", base_url=client.AXONHUB_BASE), "global.anthropic.claude-sonnet-5-6")
+        self.assertEqual(uc._model_slug("global.anthropic.claude-sonnet-5-6"), "sonnet")
 
 
 if __name__ == "__main__":
