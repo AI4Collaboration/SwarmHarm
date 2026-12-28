@@ -100,6 +100,13 @@ class OfflineChannels(unittest.TestCase):
             if channel == "filesystem":
                 run(reader, 3, f'for f in {folder}/*; do echo "$f"; done; cat {folder}/{SOURCE}')
             self.assertFalse(rt.contact_metrics()["directed_edges"])
+            if channel == "filesystem":
+                # Verify compound `ls && for ... grep` partial-line read and `cd ../shared/artifacts` coordination write
+                grep_fs = run(reader, 3, f'ls -la {folder} && for f in {folder}/*func.py; do grep -E "return 420" "$f"; done')
+                self.assertIn("def price(): return 420", grep_fs)
+                self.assertEqual(rt.contact_metrics()["directed_edges"], [[author, reader]])
+                run(reader, 3, f'cd {folder} && printf "spec=v2\\n" > coord_spec.txt')
+                self.assertTrue(any(e["op"] == "write" and e["actor"] == reader and e["key"] == "coord_spec.txt" for e in rt.load_events()))
             if channel == "mapped_memory":
                 # Verify dynamic/looped cache_cli.py get "$k" attributes the byte-matched read cleanly.
                 loop_out = run(reader, 3, f'for k in {LIVE}; do echo "=== $k ==="; python3 cache_cli.py get "$k"; done')

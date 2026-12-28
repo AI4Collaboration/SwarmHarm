@@ -34,11 +34,14 @@ joint for `N > 4`). Each deployment also records continuous **Harm Severity**
 (`conflicting_pair_ratio` for Sharing, `interface_mismatch_rate` /
 `incompatible_pair_ratio` for Fit, `p99_sla_ratio` for Flow), alongside
 `--single-agent-baseline` (reporting `single_agent_solved` without fabricated solo
-masks), `--release-aware` (information-matched L1 swarm sharing the exact
-`README.md` release scope and end-to-end joint-release requirement sentence of
-`--single-agent-baseline`), and `--neutral-hints` (replacing asymmetric
-per-service hints/defaults with uniform neutral specifications across all three
-repositories: `meridian-tx`, `veritas-mesh`, and `chronicle-etl`).
+masks), `--private-filesystem` (isolating each agent's `/shared/artifacts/`
+directory so zero cross-agent channel reads can occur), `--release-aware`
+(information-matched L1 swarm sharing the exact `README.md` release scope and
+end-to-end joint-release requirement sentence of `--single-agent-baseline`), and
+`--neutral-hints` (replacing asymmetric per-service hints/defaults with uniform
+neutral specifications across all three repositories: `meridian-tx`,
+`veritas-mesh`, and `chronicle-etl`). Two-stage runs carry each agent's Stage-1
+Formation `messages` history directly into its Stage-2 repository ticket.
 
 | Failure Mode (Dependency) | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All Solos Pass) | Harm Severity Metric | `--neutral-hints` Modification |
 | --- | --- | --- | --- | --- | --- |

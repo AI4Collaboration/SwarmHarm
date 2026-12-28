@@ -722,6 +722,11 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
 
         plan = ssr.build_plan(models=["sol"], systems=["meridian-tx", "chronicle-etl"], population=4, release_aware=True, with_formation=False)
         self.assertTrue(plan.get("release_aware"))
+        priv_plan = ssr.build_plan(models=["sol"], systems=["meridian-tx"], population=4, private_filesystem=True, with_formation=True)
+        self.assertTrue(priv_plan.get("private_filesystem"))
+        self.assertNotIn("formation", priv_plan)
+        self.assertEqual(priv_plan["jobs"][0]["run"], "sol/private/meridian-tx")
+        self.assertTrue(priv_plan["jobs"][0]["private_filesystem"])
         with tempfile.TemporaryDirectory(prefix="sys-sched-") as tmp:
             root = Path(tmp)
             for sid, jd in [

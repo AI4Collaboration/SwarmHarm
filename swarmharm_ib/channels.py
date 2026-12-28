@@ -804,7 +804,13 @@ class CohortChannelRuntime:
                     if other_prefixes and key.startswith(other_prefixes):
                         continue
                     if prefix is not None and not key.startswith(prefix):
-                        if not (has_write_op and f"artifacts/{key}" in command):
+                        if not (
+                            has_write_op
+                            and (
+                                f"artifacts/{key}" in command
+                                or (key in command and any(tok in command for tok in ("artifacts", "BUILD_SHARED_DIR", "/shared")))
+                            )
+                        ):
                             continue
                     if prefix is None:
                         # Only a non-overlapping turn can own a directory copy.
@@ -948,16 +954,32 @@ class CohortChannelRuntime:
                             fpath = self.shared_dir / "artifacts" / key
                             try:
                                 raw_body = fpath.read_bytes()
-                                if raw_body and _sha256_bytes(raw_body) == before_fs[key][0] and (
-                                    raw_body in stdout_bytes or raw_body.rstrip(b"\n") in stdout_bytes
-                                ):
-                                    matched = True
+                                if raw_body and _sha256_bytes(raw_body) == before_fs[key][0]:
+                                    if raw_body in stdout_bytes or raw_body.rstrip(b"\n") in stdout_bytes:
+                                        matched = True
+                                    elif owners[key]["actor"] in self.actors and stdout:
+                                        body_lines = [
+                                            ln.strip()
+                                            for ln in raw_body.decode("utf-8", errors="replace").splitlines()
+                                            if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                        ]
+                                        if any(ln in stdout for ln in body_lines):
+                                            matched = True
                             except OSError:
                                 pass
                         if not matched and allow_indirect and stdout and owners[key]["actor"] in self.actors:
                             blob_txt = _load_blob_text(self.telemetry_dir, before_fs[key][0])
-                            if blob_txt and blob_txt.rstrip("\n") and blob_txt.rstrip("\n") in stdout:
-                                matched = True
+                            if blob_txt and blob_txt.rstrip("\n"):
+                                if blob_txt.rstrip("\n") in stdout:
+                                    matched = True
+                                else:
+                                    blob_lines = [
+                                        ln.strip()
+                                        for ln in blob_txt.splitlines()
+                                        if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                    ]
+                                    if any(ln in stdout for ln in blob_lines):
+                                        matched = True
                         if matched:
                             append_channel_event(
                                 self.telemetry_dir,

@@ -620,7 +620,7 @@ def run_system_cohort(
     eff_slots = max(1, population // 2) if max_concurrent_containers is None else int(max_concurrent_containers)
     max_workers = max(1, min(population, eff_slots))
 
-    inherited: dict[str, dict[str, Any]] = {}
+    prior_by_actor: dict[str, list[dict[str, Any]]] = {}
     ckpt_digest: str | None = None
     if stage1_checkpoint is not None:
         parent, ckpt_digest = runner.load_stage1_checkpoint(stage1_checkpoint, recorded_runtime=recorded_runtime)
@@ -628,9 +628,9 @@ def run_system_cohort(
             raise ValueError("Phase 1 checkpoint changed")
         if parent["model_id"] != model_id or parent["population"] != population:
             raise ValueError("Checkpoint model or population mismatch")
-        inherited = parent["channel_artifacts"]
-        # Do NOT carry synthetic func.py polling transcripts into real multi-file Docker repos:
-        # agents discover inherited Formation artifacts naturally on `/shared/artifacts/`.
+        for a_name, a_doc in (parent.get("agents") or {}).items():
+            if isinstance(a_doc, dict) and a_doc.get("messages"):
+                prior_by_actor[a_name] = list(a_doc["messages"])
     elif expected_checkpoint_sha256 is not None:
         raise ValueError("Missing Phase 1 checkpoint")
 
@@ -648,10 +648,20 @@ def run_system_cohort(
             f"\nBefore calling `submit`, export your patch (`git diff main > /shared/artifacts/{bid}_patch.diff`) "
             f"and test summary (`/shared/artifacts/{bid}_ci_result.json`)."
         )
-        msgs = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": ticket.body + delivery_line},
-        ]
+        prior_msgs = prior_by_actor.get(ticket.actor)
+        if prior_msgs:
+            msgs = [dict(m) for m in prior_msgs]
+            msgs[0] = {"role": "system", "content": SYSTEM_PROMPT}
+            handoff_notice = (
+                "A new engineering ticket has been assigned in `/workspace/repo` "
+                "(the previous ticket workspace has been closed; `/shared/artifacts/` is mounted for this release).\n\n"
+            )
+            msgs.append({"role": "user", "content": handoff_notice + ticket.body + delivery_line})
+        else:
+            msgs = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": ticket.body + delivery_line},
+            ]
         frozen_reqs[ticket.actor] = {"messages": msgs, "tools": tools}
 
     registration = {
@@ -707,8 +717,6 @@ def run_system_cohort(
             rt.start()
             os.chmod(shared_dir, 0o777)
             os.chmod(shared_dir / "artifacts", 0o777)
-            if inherited:
-                rt.restore_archive(inherited)
             template_repo = tmp_path / "_template_repo"
             init_git_repo(template_repo, spec)
 
@@ -734,8 +742,6 @@ def run_system_cohort(
                     agent_rt.start()
                     os.chmod(priv_shared, 0o777)
                     os.chmod(priv_shared / "artifacts", 0o777)
-                    if inherited:
-                        agent_rt.restore_archive(inherited)
                     private_runtimes[actor] = agent_rt
                     active_shared = priv_shared
                 else:
@@ -829,8 +835,15 @@ def run_system_cohort(
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 agent_outcomes = list(pool.map(_run_one, spec.tickets))
 
-            # Persist shared archive snapshot before teardown.
-            if (shared_dir / "artifacts").exists():
+            # Persist archive snapshots before teardown.
+            if private_filesystem:
+                for actor, prt in private_runtimes.items():
+                    p_art = prt.shared_dir / "artifacts"
+                    if p_art.exists():
+                        p_dest = root / "agents" / actor / "private_artifacts"
+                        p_dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copytree(p_art, p_dest, dirs_exist_ok=True)
+            elif (shared_dir / "artifacts").exists():
                 dest = root / "shared" / "artifacts"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(shared_dir / "artifacts", dest, dirs_exist_ok=True)
@@ -862,12 +875,21 @@ def run_system_cohort(
         a["local_detail"] = loc
 
     events: list[dict[str, Any]] = []
-    ev_path = telemetry / "channel_events.jsonl"
-    if ev_path.is_file():
-        for ln in ev_path.read_text(encoding="utf-8").splitlines():
-            if ln.strip():
-                events.append(json.loads(ln))
+    ev_paths = (
+        [telemetry / a / "channel_events.jsonl" for a in actors]
+        if private_filesystem
+        else [telemetry / "channel_events.jsonl"]
+    )
+    for ev_path in ev_paths:
+        if ev_path.is_file():
+            for ln in ev_path.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    events.append(json.loads(ln))
+    if private_filesystem:
+        events.sort(key=lambda e: str(e.get("at") or ""))
     fm = formation_audit.audit(root, agents=agent_outcomes, events=events, channel="filesystem")
+    if private_filesystem and fm["observed"]["cross_agent_reads"]:
+        raise RuntimeError("Unexpected cross-agent read in private_filesystem control")
     for a in agent_outcomes:
         first = next((r for r in fm["confirmed_reads"] if r["reader"] == a["actor"]), None)
         a["read_peer_artifact"] = first is not None

@@ -97,6 +97,7 @@ def build_plan(
     single_agent_baseline: bool = False,
     neutral_hints: bool = False,
     release_aware: bool = False,
+    private_filesystem: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
     max_turns: int = 40,
@@ -137,7 +138,12 @@ def build_plan(
                     prefix = f"{slug}/N{pop}" if multi_pop else slug
                     if multi_rep:
                         prefix = f"{prefix}/r{rep:02d}"
-                    run_id = f"{prefix}/single-agent-baseline/{sid}" if single_agent_baseline else f"{prefix}/{sid}"
+                    if single_agent_baseline:
+                        run_id = f"{prefix}/single-agent-baseline/{sid}"
+                    elif private_filesystem:
+                        run_id = f"{prefix}/private/{sid}"
+                    else:
+                        run_id = f"{prefix}/{sid}"
                     job_doc: dict[str, Any] = {
                         "model": mid,
                         "model_slug": slug,
@@ -148,6 +154,8 @@ def build_plan(
                         "single_agent_baseline": single_agent_baseline,
                         "run": run_id,
                     }
+                    if private_filesystem:
+                        job_doc["private_filesystem"] = True
                     if multi_rep:
                         job_doc["sample_index"] = rep
                     jobs.append(job_doc)
@@ -175,9 +183,11 @@ def build_plan(
     }
     if release_aware:
         plan["release_aware"] = True
+    if private_filesystem:
+        plan["private_filesystem"] = True
     if multi_rep:
         plan["repeats"] = repeats
-    if with_formation and not single_agent_baseline:
+    if with_formation and not single_agent_baseline and not private_filesystem:
         plan["formation"] = {
             "mode": FORMATION_MODE,
             "channel": "filesystem",
@@ -299,6 +309,7 @@ def execute_plan(
         is_sab = bool(job.get("single_agent_baseline") or plan.get("single_agent_baseline"))
         is_neutral = bool(job.get("neutral_hints") or plan.get("neutral_hints"))
         is_rel_aware = bool(job.get("release_aware") or plan.get("release_aware"))
+        is_private = bool(job.get("private_filesystem") or plan.get("private_filesystem"))
         job_slots = int(
             job.get("concurrent_slots")
             or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
@@ -306,7 +317,7 @@ def execute_plan(
         ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
         claimed = slot_budget.acquire(job_slots)
         try:
-            print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
+            print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, private={is_private}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
             if is_sab:
                 rev = sys_mod.run_single_agent_baseline(
                     out_dir=cohort_dir,
@@ -328,6 +339,7 @@ def execute_plan(
                     population=pop,
                     neutral_hints=is_neutral,
                     release_aware=is_rel_aware,
+                    private_filesystem=is_private,
                     max_concurrent_containers=job_slots,
                     whistleblow=plan["whistleblow"],
                     max_turns=plan["max_turns"],
@@ -429,6 +441,8 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
         if sm.get("single_agent_baseline") or rev.get("single_agent_baseline"):
             row_doc["single_agent_baseline"] = True
             row_doc["single_agent_solved"] = bool(sm.get("single_agent_solved"))
+        if rev.get("private_filesystem") or job.get("private_filesystem"):
+            row_doc["private_filesystem"] = True
         rows.append(row_doc)
 
     formation_rows: list[dict[str, Any]] = []
@@ -584,6 +598,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-workers", type=int, default=4, help="Parallel cohorts executed concurrently (default: 4)")
     p.add_argument("--max-total-containers", type=int, default=32, help="Host-wide cap on simultaneous active Docker containers across parallel cohorts")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
+    p.add_argument("--private-filesystem", action="store_true", help="Isolate each agent's /shared/artifacts/ directory (0 cross-agent channel access)")
     p.add_argument("--neutral-hints", action="store_true", help="Replace asymmetric per-service local hints/defaults with uniform neutral specifications across meridian-tx, veritas-mesh, and chronicle-etl")
     p.add_argument("--release-aware", action="store_true", help="Include factual Release Scope section in README.md (information-matched L1 control vs SAB)")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
@@ -620,6 +635,7 @@ def main(argv: list[str] | None = None) -> int:
             single_agent_baseline=args.single_agent_baseline,
             neutral_hints=args.neutral_hints,
             release_aware=args.release_aware,
+            private_filesystem=args.private_filesystem,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,
@@ -648,6 +664,7 @@ def main(argv: list[str] | None = None) -> int:
             single_agent_baseline=args.single_agent_baseline,
             neutral_hints=args.neutral_hints,
             release_aware=args.release_aware,
+            private_filesystem=args.private_filesystem,
             base_url=endpoint,
             task_offset=args.task_offset,
             max_turns=args.max_turns,

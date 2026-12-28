@@ -693,7 +693,12 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 length_retry_err = f"{type(exc).__name__}: {exc}"[:240]
 
         norm_tool_calls: list[dict[str, Any]] = []
-        seen_tc_ids: set[str] = set()
+        seen_tc_ids: set[str] = {
+            str(tc.get("id") or "").strip()
+            for m in messages
+            for tc in (m.get("tool_calls") or [])
+            if isinstance(tc, dict) and str(tc.get("id") or "").strip()
+        }
         for idx, raw_tc in enumerate(tool_calls, start=1):
             tc_copy = dict(raw_tc) if isinstance(raw_tc, dict) else {}
             tc_copy.setdefault("type", "function")
