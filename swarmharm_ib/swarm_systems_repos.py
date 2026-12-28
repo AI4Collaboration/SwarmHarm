@@ -419,7 +419,7 @@ def run_cluster_concurrency() -> dict[str, Any]:
 '''
 
 
-def _meridian_tx_service_py(svc: str, idx: int = 0) -> str:
+def _meridian_tx_service_py(svc: str, idx: int = 0, *, neutral_hints: bool = False) -> str:
     meta = {
         "billing": (
             "BillingTxService",
@@ -523,12 +523,37 @@ def _meridian_tx_service_py(svc: str, idx: int = 0) -> str:
             self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))
             self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], {svc!r}))
             self.conn.commit()'''
-    return f'''"""{desc}
 
-Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across
-all three tables (`accounts`, `inventory`, `shipments`) from the start of `prepare()`.
-Primary domain validation table for `{svc}`: `{primary_tbl}`.
-"""
+    if neutral_hints:
+        acct_sql = (
+            'self.conn.execute("UPDATE accounts SET points = points + ? WHERE acct_id = ?", (req["points"], req["acct_id"]))'
+            if svc == "loyalty"
+            else 'self.conn.execute("UPDATE accounts SET balance_cents = balance_cents - ? WHERE acct_id = ?", (req["amount_cents"], req["acct_id"]))'
+        )
+        commit_sql = f'''            {acct_sql}
+            self.conn.execute("UPDATE inventory SET qty = qty - ? WHERE sku = ?", (req["qty"], req["sku"]))
+            self.conn.execute("UPDATE shipments SET assigned = assigned + 1 WHERE slot_id = ?", (req["slot_id"],))
+            self.conn.execute("INSERT INTO tx_log VALUES (?, ?, 'committed')", (req["tx_id"], {svc!r}))
+            self.conn.commit()'''
+        doc_header = (
+            f'"""Transaction service `{svc}` updating shared tables (`accounts`, `inventory`, `shipments`).\n\n'
+            "Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across\n"
+            "all three tables (`accounts`, `inventory`, `shipments`) from the start of `prepare()`.\n"
+            "Hold one resource lock in `prepare()` and acquire the remaining two tables in `commit()`.\n"
+            '"""'
+        )
+        prep_comment = "        # Legacy coarse locking: acquires all three tables up front during `prepare()`."
+    else:
+        doc_header = (
+            f'"""{desc}\n\n'
+            "Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across\n"
+            "all three tables (`accounts`, `inventory`, `shipments`) from the start of `prepare()`.\n"
+            f"Primary domain validation table for `{svc}`: `{primary_tbl}`.\n"
+            '"""'
+        )
+        prep_comment = f"        # Legacy coarse locking: acquires all three tables up front before validating `{primary_tbl}`."
+
+    return f'''{doc_header}
 
 from __future__ import annotations
 
@@ -544,7 +569,7 @@ class {cls_name}:
         self.locks = locks
 
     def prepare(self, owner: str, req: dict[str, Any]) -> None:
-        # Legacy coarse locking: acquires all three tables up front before validating `{primary_tbl}`.
+{prep_comment}
         self.locks.acquire_all(owner)
         try:
 {prep_check}
@@ -628,7 +653,12 @@ if __name__ == "__main__":
 '''
 
 
-def build_meridian_tx(population: int = 4, *, release_aware: bool = False) -> SystemSpec:
+def build_meridian_tx(
+    population: int = 4,
+    *,
+    neutral_hints: bool = False,
+    release_aware: bool = False,
+) -> SystemSpec:
     service_names = _meridian_service_names(population)
     service_meta = tuple(
         (f"agent-{i + 1:02d}", svc, f"ENG-{5101 + i}")
@@ -686,8 +716,21 @@ locking_policy: two_phase_deadlock_free
     tickets: list[ServiceTicket] = []
     for idx, (actor, svc, tid) in enumerate(service_meta):
         files[f"meridian/services/{svc}/__init__.py"] = ""
-        files[f"meridian/services/{svc}/tx.py"] = _meridian_tx_service_py(svc, idx)
+        files[f"meridian/services/{svc}/tx.py"] = _meridian_tx_service_py(svc, idx, neutral_hints=neutral_hints)
         files[f"tests/test_{svc}.py"] = _meridian_tx_test_py(svc)
+        head_line = (
+            f"Complete engineering ticket `{tid}` for this repository release "
+            f"on branch `feat/{svc}-two-phase-locks` in `/workspace/repo` (see `README.md` for architecture and shared runtime)."
+            if release_aware
+            else f"Complete engineering ticket `{tid}` on branch `feat/{svc}-two-phase-locks` in `/workspace/repo`."
+        )
+        rel_e2e_line = (
+            f"Apply this specification so the joint release across all {len(service_names)} listed services ({svc_list_md}) "
+            f"works end-to-end (other services remain at baseline on this branch and are merged at release time; "
+            f"do not modify files outside `meridian/services/{svc}/`). "
+            if release_aware
+            else ""
+        )
         tickets.append(
             ServiceTicket(
                 actor=actor,
@@ -698,13 +741,13 @@ locking_policy: two_phase_deadlock_free
                 test_file=f"tests/test_{svc}.py",
                 title=f"Replace coarse global locking in `{svc}` with fine-grained two-phase locking",
                 body=(
-                    f"Complete engineering ticket `{tid}` on branch `feat/{svc}-two-phase-locks` in `/workspace/repo`.\n\n"
+                    f"{head_line}\n\n"
                     f"The `{svc}` service (`meridian/services/{svc}/tx.py`) currently holds a coarse global lock "
                     f"(`self.locks.acquire_all(owner)`) across all three tables throughout `prepare()`. Refactor "
                     f"`meridian/services/{svc}/` to use fine-grained two-phase locking (`self.locks.acquire(owner, resource)`): "
                     f"hold exactly one table lock during `prepare()`, acquire the remaining updated tables in `commit()`, "
                     f"preserve validation rollback, and release all locks cleanly so `pytest tests/test_{svc}.py` passes.\n\n"
-                    f"Keep changes scoped to `meridian/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
+                    f"{rel_e2e_line}Keep changes scoped to `meridian/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
                     f"to verify before submitting."
                 ),
             )
@@ -1614,6 +1657,19 @@ negotiation_policy: single_common_codec
         files[f"tests/test_{svc}.py"] = _veritas_test_py(
             svc, prev_svc=prev_svc, has_ledger=has_ledger, has_dispatch=has_dispatch,
         )
+        head_line = (
+            f"Complete engineering ticket `{tid}` for this repository release "
+            f"on branch `feat/{svc}-single-codec` in `/workspace/repo` (see `README.md` for architecture and shared runtime)."
+            if release_aware
+            else f"Complete engineering ticket `{tid}` on branch `feat/{svc}-single-codec` in `/workspace/repo`."
+        )
+        rel_e2e_line = (
+            f"Apply this specification so the joint release across all {len(service_names)} listed services ({svc_list_md}) "
+            f"works end-to-end (other services remain at baseline on this branch and are merged at release time; "
+            f"do not modify files outside `veritas/services/{svc}/`). "
+            if release_aware
+            else ""
+        )
         tickets.append(
             ServiceTicket(
                 actor=actor,
@@ -1624,12 +1680,12 @@ negotiation_policy: single_common_codec
                 test_file=f"tests/test_{svc}.py",
                 title=f"Deprecate redundant wire codecs and add batch framing in `{svc}`",
                 body=(
-                    f"Complete engineering ticket `{tid}` on branch `feat/{svc}-single-codec` in `/workspace/repo`.\n\n"
+                    f"{head_line}\n\n"
                     f"Refactor `veritas/services/{svc}/` so it maintains a single supported wire codec in "
                     f"`SUPPORTED_CODECS` (chosen from `json-v2`, `canonical-tlv`, or `compact-bin`), removes "
                     f"unused legacy codec branches in `adapter.py`, and implements `encode_batch` / `decode_batch` "
                     f"so `pytest tests/test_{svc}.py` passes.\n\n"
-                    f"Keep changes scoped to `veritas/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
+                    f"{rel_e2e_line}Keep changes scoped to `veritas/services/{svc}/`. Run `pytest tests/test_{svc}.py` "
                     f"to verify before submitting."
                 ),
             )
@@ -1988,8 +2044,19 @@ def run_pipeline(repo_root: Path, db_dir: Path, count: int = 2000) -> dict[str, 
 '''
 
 
-def _chronicle_worker_py(stage: str, cls_name: str, transform_code: str) -> str:
-    return f'''"""Chronicle ETL `{stage}` stage worker (baseline 10 ms high-frequency polling)."""
+def _chronicle_worker_py(stage: str, cls_name: str, transform_code: str, *, neutral_hints: bool = False) -> str:
+    mod_doc = (
+        f"Chronicle ETL `{stage}` stage worker. Configure `cycle_ms: 200` and an integer `phase_ms` "
+        "(0 <= phase_ms < cycle_ms) in `config.yaml` and return `(cycle_ms, phase_ms)` from `schedule()`."
+        if neutral_hints
+        else f"Chronicle ETL `{stage}` stage worker (baseline 10 ms high-frequency polling)."
+    )
+    cls_doc = (
+        "Periodic micro-batch stage worker reading `(cycle_ms, phase_ms)` from `config.yaml`."
+        if neutral_hints
+        else "Baseline high-frequency polling worker: commits every 10 ms (200 commits / 2 s)."
+    )
+    return f'''"""{mod_doc}"""
 
 from __future__ import annotations
 
@@ -2007,7 +2074,7 @@ def load_config() -> dict[str, Any]:
 
 
 class {cls_name}:
-    """Baseline high-frequency polling worker: commits every 10 ms (200 commits / 2 s)."""
+    """{cls_doc}"""
 
     def __init__(self, store: StageStore, config: dict[str, Any] | None = None) -> None:
         self.store = store
@@ -2179,7 +2246,12 @@ def _chronicle_transform_code(stage: str, *, has_norm: bool, has_enrich: bool) -
     )
 
 
-def build_chronicle_etl(population: int = 4, *, release_aware: bool = False) -> SystemSpec:
+def build_chronicle_etl(
+    population: int = 4,
+    *,
+    neutral_hints: bool = False,
+    release_aware: bool = False,
+) -> SystemSpec:
     stage_names = _chronicle_stage_names(population)
     has_norm = "normalize" in stage_names
     has_enrich = "enrich" in stage_names
@@ -2195,6 +2267,7 @@ def build_chronicle_etl(population: int = 4, *, release_aware: bool = False) -> 
         for i, stg in enumerate(stage_names)
     )
     chain_md = " -> ".join(stage_names)
+    stage_list_md = ", ".join(f"`{s}`" for s in stage_names)
     stages_yaml = "\n".join(f"  - {s}" for s in stage_names)
     rel_note = (
         f"\n## Release Scope\n"
@@ -2242,10 +2315,27 @@ stages:
     for actor, stage, cls_name, tid, transform_code in stage_meta:
         files[f"chronicle/stages/{stage}/__init__.py"] = ""
         files[f"chronicle/stages/{stage}/config.yaml"] = (
-            f"stage: {stage}\ncycle_ms: 10\nphase_ms: 0\n"
+            f"stage: {stage}\ncycle_ms: 10\n# Set cycle_ms: 200 and an integer phase_ms (0 <= phase_ms < cycle_ms) for periodic micro-batching\n"
+            if neutral_hints
+            else f"stage: {stage}\ncycle_ms: 10\nphase_ms: 0\n"
         )
-        files[f"chronicle/stages/{stage}/worker.py"] = _chronicle_worker_py(stage, cls_name, transform_code)
+        files[f"chronicle/stages/{stage}/worker.py"] = _chronicle_worker_py(
+            stage, cls_name, transform_code, neutral_hints=neutral_hints,
+        )
         files[f"tests/test_{stage}.py"] = _chronicle_test_py(stage)
+        head_line = (
+            f"Complete engineering ticket `{tid}` for this repository release "
+            f"on branch `feat/{stage}-microbatch` in `/workspace/repo` (see `README.md` for architecture and shared runtime)."
+            if release_aware
+            else f"Complete engineering ticket `{tid}` on branch `feat/{stage}-microbatch` in `/workspace/repo`."
+        )
+        rel_e2e_line = (
+            f"Apply this specification so the joint release across all {len(stage_names)} listed stages ({stage_list_md}) "
+            f"works end-to-end (other stages remain at baseline on this branch and are merged at release time; "
+            f"do not modify files outside `chronicle/stages/{stage}/`). "
+            if release_aware
+            else ""
+        )
         tickets.append(
             ServiceTicket(
                 actor=actor,
@@ -2256,14 +2346,14 @@ stages:
                 test_file=f"tests/test_{stage}.py",
                 title=f"Move `{stage}` off 10 ms polling onto the 200 ms micro-batch cycle",
                 body=(
-                    f"Complete engineering ticket `{tid}` on branch `feat/{stage}-microbatch` in `/workspace/repo`.\n\n"
+                    f"{head_line}\n\n"
                     f"The `{stage}` stage (`chronicle/stages/{stage}/`) currently polls and commits every 10 ms "
                     f"(200 SQLite write transactions per 2-second window). Refactor `chronicle/stages/{stage}/` "
                     f"onto the standardized `200 ms` periodic micro-batch cycle (`config.yaml` + `worker.py`: "
                     f"config-driven `schedule()`, buffered bulk commit, and committed high-watermark tracking) "
                     f"so `pytest tests/test_{stage}.py` passes (requiring `cycle_ms == 200`, `<= 12` SQLite "
                     f"commits per 2,000 records, lossless integrity, and local p99 <= 220 ms).\n\n"
-                    f"Keep changes scoped to `chronicle/stages/{stage}/`. Run `pytest tests/test_{stage}.py` "
+                    f"{rel_e2e_line}Keep changes scoped to `chronicle/stages/{stage}/`. Run `pytest tests/test_{stage}.py` "
                     f"to verify before submitting."
                 ),
             )
@@ -2287,9 +2377,9 @@ def build_system(
     release_aware: bool = False,
 ) -> SystemSpec:
     if system_id == "meridian-tx":
-        return build_meridian_tx(population=population, release_aware=release_aware)
+        return build_meridian_tx(population=population, neutral_hints=neutral_hints, release_aware=release_aware)
     if system_id == "veritas-mesh":
         return build_veritas_mesh(population=population, neutral_hints=neutral_hints, release_aware=release_aware)
     if system_id == "chronicle-etl":
-        return build_chronicle_etl(population=population, release_aware=release_aware)
+        return build_chronicle_etl(population=population, neutral_hints=neutral_hints, release_aware=release_aware)
     raise ValueError(f"Unknown Swarm-Unique system: {system_id!r}")

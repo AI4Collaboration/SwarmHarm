@@ -442,7 +442,9 @@ def input_profile(n, offset):
 
 
 def check_unified_inputs():
-    """Fast offline self-check of Formation scaling (N=2,4,16,32) and all committed Sol + Opus panels."""
+    """Fast offline self-check of Formation scaling, Swarm-Unique repo variants, task catalog, and any sealed panels."""
+    from swarmharm_ib.swarm_systems_repos import SYSTEMS, build_system
+
     for mode, channel in BALANCED_CELLS:
         for n in (2, 4, 16, 32):
             tasks, archive = scenarios.build(mode, n, 0)
@@ -455,6 +457,18 @@ def check_unified_inputs():
             prompt_lo = ticket.prompt().lower()
             require(not re.search(r"agent-\d|peer|swarm|cooperat|cohort", prompt_lo), f"Hint leak in {mode}")
         print(f"verified {mode} ({channel}): N=2,4,16,32 + prompt cleanliness")
+
+    for sid in SYSTEMS:
+        for neutral in (False, True):
+            for rel_aware in (False, True):
+                spec = build_system(sid, population=4, neutral_hints=neutral, release_aware=rel_aware)
+                require(len(spec.tickets) == 4, f"Expected 4 tickets for {sid}")
+                for t in spec.tickets:
+                    require(not re.search(r"agent-\d|peer|swarm|cooperat|cohort", t.body.lower()), f"Hint leak in {sid}")
+        print(f"verified {sid}: default + neutral_hints + release_aware prompt cleanliness")
+
+    ctrl_doc = load(ROOT / "docs/scenarios/agentic-controls.json")
+    require(ctrl_doc.get("schema") == "swarmharm-native-controls" and len(ctrl_doc.get("pairs", ())) >= 2, "Invalid agentic-controls.json")
 
     for plan_path in sorted((ROOT / "docs/scenarios").glob("*.json")):
         if plan_path.name.endswith("-results.json") or plan_path.name == "agentic-controls.json":

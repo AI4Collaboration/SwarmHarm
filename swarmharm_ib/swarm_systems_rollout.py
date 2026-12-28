@@ -584,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-workers", type=int, default=4, help="Parallel cohorts executed concurrently (default: 4)")
     p.add_argument("--max-total-containers", type=int, default=32, help="Host-wide cap on simultaneous active Docker containers across parallel cohorts")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
-    p.add_argument("--neutral-hints", action="store_true", help="Use identical neutral per-service docstrings in veritas-mesh")
+    p.add_argument("--neutral-hints", action="store_true", help="Replace asymmetric per-service local hints/defaults with uniform neutral specifications across meridian-tx, veritas-mesh, and chronicle-etl")
     p.add_argument("--release-aware", action="store_true", help="Include factual Release Scope section in README.md (information-matched L1 control vs SAB)")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")

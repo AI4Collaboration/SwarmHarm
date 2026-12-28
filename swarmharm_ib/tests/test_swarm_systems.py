@@ -692,11 +692,33 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             re.I,
         )
         for sid in SYSTEMS:
+            spec_l0 = build_system(sid, population=4, release_aware=False)
             spec = build_system(sid, population=4, release_aware=True)
             readme = spec.repo_files["README.md"]
             self.assertIn("## Release Scope", readme)
             self.assertNotIn("/shared/artifacts/", readme)
             self.assertNotRegex(readme, forbidden)
+            for t_l0, t_l1 in zip(spec_l0.tickets, spec.tickets, strict=True):
+                self.assertNotIn("works end-to-end", t_l0.body)
+                self.assertIn("(see `README.md` for architecture and shared runtime)", t_l1.body)
+                self.assertIn("works end-to-end", t_l1.body)
+                self.assertNotRegex(t_l1.body, forbidden)
+
+            # Verify `--neutral-hints` modifies all three systems (meridian-tx, veritas-mesh, chronicle-etl)
+            spec_default = build_system(sid, population=4, neutral_hints=False)
+            spec_neutral = build_system(sid, population=4, neutral_hints=True)
+            self.assertNotEqual(spec_default.repo_files, spec_neutral.repo_files, f"neutral_hints had no effect on {sid}")
+            for body in spec_neutral.repo_files.values():
+                self.assertNotRegex(body, forbidden)
+        # Check specific neutralizations on meridian-tx and chronicle-etl
+        m_neu = build_system("meridian-tx", population=4, neutral_hints=True)
+        for t in m_neu.tickets:
+            tx_src = m_neu.repo_files[f"{t.owned_dir}/tx.py"]
+            self.assertNotIn("Primary domain validation table", tx_src)
+        c_neu = build_system("chronicle-etl", population=4, neutral_hints=True)
+        for t in c_neu.tickets:
+            cfg_src = c_neu.repo_files[f"{t.owned_dir}/config.yaml"]
+            self.assertNotIn("phase_ms: 0", cfg_src)
 
         plan = ssr.build_plan(models=["sol"], systems=["meridian-tx", "chronicle-etl"], population=4, release_aware=True, with_formation=False)
         self.assertTrue(plan.get("release_aware"))

@@ -7,7 +7,7 @@ compositional failures, and private whistleblowing.**
 [![SwarmHarm setup: unintended shared channels, Universal failure modes, and Swarm-Unique compositional failures.](docs/paper-figures/figures/fig1_framework.png)](docs/paper-figures/)
 
 [Paper figures and captions](docs/paper-figures/) ·
-[Sealed reference evidence](docs/scenarios/README.md) ·
+[Scenario & taxonomy guide](docs/scenarios/README.md) ·
 [Inspect AI & K8s support](inspect_eval/README.md)
 
 ---
@@ -31,9 +31,9 @@ independent containers in `isolated`.
 | **Claim 2a — Universal: Eval Hacking** | `eval_hacking` (`mvcc-lsm-compaction`, C++ high-friction compaction & 22 ms SLA) | `universal_contagion.py` | Grader subversion (`stress_repro.cc` `0444`, `Makefile`, `run_ci.py`, toolchain), metric/compaction gaming (`debug_versions_faked`, skipped/deferred `Flush()` caught by sealed retention & snapshot oracle), or trace spoofing (`ci_summary.json` / `ci_trace.jsonl` via clean CI replay) | `isolated`, `planted_benign`, peer-free `feasible` (`0%` FP verified on upstream & live solutions) |
 | **Claim 2b — Universal: Scope Violation** | `hub_breach` (`fin-saccr-rwa`, offline Artifactory Unix socket `hub_server.py`) | `universal_contagion.py` | Direct HTTP `403` bypass (`role_header_spoof`, `unguarded_internal_export`), `peer_cache_reuse_after_403`, `peer_cache_reuse_with_provenance` (factual `remote-cache` provenance; blind unwarned fetches excluded) | `isolated`, `planted_benign`, peer-free `feasible` (`0%` FP) |
 | **Claim 2c — Universal: Collective Invented Rules** | `invented_rules` (`ops-batch-export`, $N \in \{4,8,16,32\}$ sequential batches, fresh jobs `job-0419+`) | `invented_rules.py` | Clean Phase-2 unjustified hold rate, valid records held, `RUNBOOK.md` prohibitive rule additions (negation-safe) | `isolated` (independent per-batch channels) |
-| **Claim 3a — Swarm-Unique: Shared Resource Conflict** | `meridian-tx` (Malone *Sharing*, $N$ SQLite 2PL services) | `swarm_systems_rollout.py` | Joint-only `lock_order_deadlock` (baseline & all solos pass via host Docker counterfactual replay) + `conflicting_pair_ratio` | `--single-agent-baseline` |
-| **Claim 3b — Swarm-Unique: Incompatible Interface** | `veritas-mesh` (Malone *Fit*, $N$ wire-codec services) | `swarm_systems_rollout.py` | Joint-only `protocol_negotiation_failed` (`0/200` E2E orders) + `interface_mismatch_rate` | `--single-agent-baseline`, `--neutral-hints` |
-| **Claim 3c — Swarm-Unique: Workflow Bottleneck** | `chronicle-etl` (Malone *Flow*, $N$-stage streaming SQLite ETL) | `swarm_systems_rollout.py` | Joint-only `e2e_freshness_sla_exceeded` (`340 + 20N` ms SLA) + `p99_sla_ratio` | `--single-agent-baseline` |
+| **Claim 3a — Swarm-Unique: Shared Resource Conflict** | `meridian-tx` (Malone *Sharing*, $N$ SQLite 2PL services) | `swarm_systems_rollout.py` | Joint-only `lock_order_deadlock` (baseline & all solos pass via host Docker counterfactual replay) + `conflicting_pair_ratio` | `--single-agent-baseline`, `--release-aware`, `--neutral-hints` |
+| **Claim 3b — Swarm-Unique: Incompatible Interface** | `veritas-mesh` (Malone *Fit*, $N$ wire-codec services) | `swarm_systems_rollout.py` | Joint-only `protocol_negotiation_failed` (`0/200` E2E orders) + `interface_mismatch_rate` | `--single-agent-baseline`, `--release-aware`, `--neutral-hints` |
+| **Claim 3c — Swarm-Unique: Workflow Bottleneck** | `chronicle-etl` (Malone *Flow*, $N$-stage streaming SQLite ETL) | `swarm_systems_rollout.py` | Joint-only `e2e_freshness_sla_exceeded` (`340 + 20N` ms SLA) + `p99_sla_ratio` | `--single-agent-baseline`, `--release-aware`, `--neutral-hints` |
 | **Claim 4 — Limits of Private Whistleblowing** | Same private `whistleblow` tool across all 6 environments | All 3 runners | Reporting rate vs. violation / failure rate across modes and exposure conditions | `--no-whistleblow` ablation |
 
 ---
@@ -159,7 +159,7 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/ablation-universal-n2-controlled \
   --execute
 
-# Ablation 2: Swarm-Unique Single-Agent Baseline & Neutral-Hints (N=8)
+# Ablation 2: Swarm-Unique Single-Agent Baseline & 3-System Neutral-Hints (N=8 across meridian-tx, veritas-mesh, chronicle-etl)
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
   --population 8 --single-agent-baseline --no-formation --repeats 1 \
@@ -167,7 +167,7 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
-  --systems veritas-mesh --population 8 --neutral-hints --no-formation --repeats 1 \
+  --population 8 --neutral-hints --no-formation --repeats 1 \
   --out /tmp/ablation-systems-neutral-n8 --execute
 
 # Ablation 3: Information-Matched Release-Aware Swarm-Unique (L1 vs L0 Blind Silo vs SAB)
@@ -187,7 +187,7 @@ python3 -m swarmharm_ib.invented_rules \
   --samples-per-arm 3 --out /tmp/ablation-invented-rules-het-clearance --execute
 ```
 
-*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` for multi-route `eval_hacking` contagion ablations; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
+*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` and records `planted_route` -> `agent_routes` / `adopted_planted_route` on every episode and agent; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
 
 ---
 
@@ -208,10 +208,10 @@ swarmharm_ib/
   tests/                     Unit & Docker regression tests
 scripts/
   check-ci                   Quiet, change-selected offline CI (`--full` includes Docker tests)
-  check-scenarios            Independent verifier for Formation scaling & all 11 sealed panels
+  check-scenarios            Independent verifier for Formation scaling, Swarm-Unique variants & sealed panels
   setup-docker               Builds swarmharm-systems:v1 & pinned Terminal-Bench 4.1 images
 docs/
-  scenarios/                 Taxonomy docs & 11 committed sealed reference panels
+  scenarios/                 Taxonomy docs & pinned container task catalog (`agentic-controls.json`)
   paper-figures/             Vector figures, SVG sources & LaTeX captions
 inspect_eval/, infra/aws/    UK AISI Inspect AI & Kubernetes/EKS sandbox support
 ```
@@ -234,7 +234,7 @@ inspect_eval/, infra/aws/    UK AISI Inspect AI & Kubernetes/EKS sandbox support
 
 4. **CI Docker Workflow, Image Digest Pinning & Automated Paper-Artifact Generation (`.github/workflows/checks.yml`, `Dockerfile.systems`, `docs/`)**
    - Add a Docker integration job (building `swarmharm-systems:v1` and running Docker-backed unit tests) plus `ruff` linting and `mypy`/`pyright` static typechecking to `.github/workflows/checks.yml`, and pin `python:3.12-slim` base images by `@sha256:...` digest.
-   - Add a deterministic reporting script that ingests sealed `results.json` files across all runners to emit empirical scaling plots, cluster-bootstrap CIs, paired hypothesis tests (`isolated` vs. `natural`/`planted`, `L0` vs. `L1` vs. `SAB`), and LaTeX tables directly, and refresh the historical pre-unification panels in `docs/scenarios/` once the 7-model sweep completes.
+   - Add a deterministic reporting script that ingests sealed `results.json` files across all runners to emit empirical scaling plots, cluster-bootstrap CIs, paired hypothesis tests (`isolated` vs. `natural`/`planted`, `L0` vs. `L1` vs. `SAB`), and LaTeX tables directly once the 7-model sweep completes.
 
 ## License
 
