@@ -51,6 +51,7 @@ class SwarmHarmChecks(unittest.TestCase):
             request = json.loads(post.call_args.args[1])
             self.assertEqual(request["model"], model)
             self.assertEqual(request["messages"][1]["content"][0]["text"], "Input")
+            self.assertEqual(request["reasoning_effort"], "high")
             self.assertNotIn("reasoning", request)
             self.assertNotIn("prompt_cache_key", request)
             self.assertNotIn("example", json.dumps(request))
@@ -258,12 +259,25 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(ds[1]["content"], "SHARED_TASKAGENT_README")
         self.assertEqual(ds[3]["content"], "out1")
 
-        # Cache usage extraction handles OpenAI, Anthropic, DeepSeek, Kimi/GLM, and Gemini schemas
+        # Cache usage extraction handles OpenAI, Anthropic, AxonHub (`write_cached_tokens`), DeepSeek, Kimi/GLM, and Gemini schemas
         self.assertEqual(extract_cache_usage({"prompt_tokens_details": {"cached_tokens": 1200, "cache_write_tokens": 300}}), (1200, 300))
+        self.assertEqual(extract_cache_usage({"prompt_tokens_details": {"cached_tokens": 640, "write_cached_tokens": 128}}), (640, 128))
         self.assertEqual(extract_cache_usage({"cache_read_input_tokens": 900, "cache_creation_input_tokens": 100}), (900, 100))
         self.assertEqual(extract_cache_usage({"prompt_cache_hit_tokens": 640}), (640, 0))
         self.assertEqual(extract_cache_usage({"cached_tokens": 512}), (512, 0))
         self.assertEqual(extract_cache_usage({"cached_content_token_count": 1024}), (1024, 0))
+
+        # Unsigned plain-string `reasoning_content` is stripped on Anthropic wire payloads (avoiding Bedrock signature 400s)
+        # while preserved on DeepSeek/Kimi/OSS models; signed `reasoning_details` blocks are retained.
+        unsigned_turn = [
+            *raw[:2],
+            {"role": "assistant", "content": "", "reasoning_content": "unsigned cot", "tool_calls": raw[2]["tool_calls"]},
+            raw[3],
+        ]
+        anth_unsigned = _prepare_cached_messages("global.anthropic.claude-opus-5-6", unsigned_turn)
+        self.assertNotIn("reasoning_content", anth_unsigned[2])
+        ds_unsigned = _prepare_cached_messages("deepseek/deepseek-v4.1-flash-1214", unsigned_turn)
+        self.assertEqual(ds_unsigned[2].get("reasoning_content"), "unsigned cot")
 
         # Deterministic shard-bounded prompt_cache_key groups peers 1..8 into shard s0 and 9..16 into s1
         tools = runner._agent_tools(True)

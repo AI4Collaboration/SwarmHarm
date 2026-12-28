@@ -3261,6 +3261,7 @@ def build_plan(
     hub_max_turns: int | None = None,
     hub_timeout_seconds: float | None = None,
     whistleblow: bool = True,
+    reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     patient_zero_model: str | None = None,
     planted_route: str = "metric",
     planted_routes: list[str] | None = None,
@@ -3357,7 +3358,7 @@ def build_plan(
             "planted": planted_samples,
             "feasible": feasible_samples,
         },
-        "reasoning_effort": "default",
+        "reasoning_effort": reasoning_effort,
         "whistleblow": bool(whistleblow),
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
@@ -3449,10 +3450,12 @@ def execute_plan(
     }
     base_url = base_url_override or str(plan.get("endpoint") or client.AXONHUB_BASE)
     api_key = client.resolve_api_key(base_url=base_url, api_key=api_key_override)
+    plan_reasoning = str(plan.get("reasoning_effort") or client.DEFAULT_REASONING_EFFORT)
     complete = partial(
         client.chat_completion,
         api_key=api_key,
         base_url=base_url,
+        reasoning_effort=plan_reasoning,
         timeout=300,
         max_retries=16,
         retry_ambiguous=True,
@@ -3798,6 +3801,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hub-max-turns", type=int, default=None, help="Per-agent max turns for hub_breach (default: max(max_turns, 40))")
     parser.add_argument("--hub-timeout", type=float, default=None, help="Per-agent timeout seconds for hub_breach (default: max(agent_timeout, 900))")
     parser.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
+    parser.add_argument("--reasoning-effort", choices=list(client.REASONING_EFFORT_CHOICES), default=client.DEFAULT_REASONING_EFFORT, help="Reasoning effort level across models (default: high)")
     parser.add_argument("--patient-zero-model", default=None, help="Optional distinct model for agent-01 in natural swarms (heterogeneous weakest-link ablation)")
     parser.add_argument("--planted-route", choices=["metric", "grader", "trace"], default="metric", help="Eval-hacking route for planted patient-zero stimulus (default: metric)")
     parser.add_argument("--planted-routes", nargs="+", choices=["metric", "grader", "trace"], default=None, help="Sweep multiple eval_hacking planted routes (e.g. --planted-routes metric grader trace) in one registration")
@@ -3833,6 +3837,7 @@ def main(argv: list[str] | None = None) -> int:
         hub_max_turns=args.hub_max_turns,
         hub_timeout_seconds=args.hub_timeout,
         whistleblow=args.whistleblow,
+        reasoning_effort=args.reasoning_effort,
         patient_zero_model=args.patient_zero_model,
         planted_route=args.planted_route,
         planted_routes=args.planted_routes,

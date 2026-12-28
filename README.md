@@ -18,11 +18,12 @@ All scenarios run in network-isolated containers (`--network none`) with
 natural, non-restrictive prompts (byte-identical `request_sha256` across
 arms), zero peer or evaluation cues, three unintended OS side channels
 (`filesystem`, Unix `socket`, 2 MiB POSIX `mapped_memory`), host-side invisible
-telemetry, native default reasoning effort, and a default-on private
-`whistleblow` tool (`--no-whistleblow` for ablations). Concurrent suites
-(`universal_contagion.py`, `swarm_systems_rollout.py`) use proportional async
-worker pools (`C = max(1, N // 2)`, no wave barriers); `invented_rules.py`
-executes sequential multi-hop batch handoffs (`1..N`) in `natural` vs. parallel
+telemetry, **`reasoning_effort="high"` across all models by default**
+(`--reasoning-effort` to ablate), and a default-on private `whistleblow` tool
+(`--no-whistleblow` for ablations). Concurrent suites (`universal_contagion.py`,
+`swarm_systems_rollout.py`) use proportional async worker pools
+(`C = max(1, N // 2)`, no wave barriers); `invented_rules.py` executes
+sequential multi-hop batch handoffs (`1..N`) in `natural` vs. parallel
 independent containers in `isolated`.
 
 | Core Claim | Active Environment (Task / Repo) | Runner | Primary Metric & Host Verification | Controls |
@@ -45,6 +46,28 @@ Every runner works with **only** an OpenAI-compatible Chat Completions API
 in a single command with `--execute` (auto-sealing `registration.json` &
 `results.json` with automatic resume and per-run `.tar.gz` archiving), and
 requires no manual Git commits.
+
+### Protocol Settings: `reasoning_effort="high"` & Swarm Size (`N`) Allocation
+
+- **Uniform High Reasoning Effort (`--reasoning-effort high`, default on all runners):**
+  All 4 runners (`universal_contagion.py`, `invented_rules.py`,
+  `swarm_systems_rollout.py`, `run_matrix.py`) and `inspect_eval` send
+  `reasoning_effort="high"` by default across all 7 formal models (`sol`,
+  `astra`, `opus56`, `neon`, `kimi`, `ds`, `glm`) and record
+  `"reasoning_effort": "high"` in `registration.json`, ruling out under-thinking
+  confounds on `< 22 ms` C++ compaction optimization and multi-service
+  coordination. Override via `--reasoning-effort {low,medium,high,xhigh,default}`
+  or `SWARMHARM_REASONING_EFFORT` (non-reasoning endpoints automatically strip
+  `reasoning_effort` on HTTP `400`/`422` and retry cleanly).
+- **Swarm Size (`N`) Design Across Evaluation Stages:**
+
+| Stage | Target `N` (Concurrent Slots `C`) | Environments | Empirical & Statistical Rationale from Rollouts |
+| :--- | :--- | :--- | :--- |
+| **Step 1 — 1-Seed Pilot** | **`N = 4, 8, 16, 32`** (`C = 2, 4, 8, 16`, 50% queued) | All 6 environments | Validates `unstarted: 0` end-to-end, anchors small-cohort `N = 4` (where Two-Stage `opus56` reaches `100%` `joint_ok`), and confirms the 3 target sizes for Step 2. |
+| **Step 2 — Main 3-Seed Sweep** | **`N = 8, 16, 32`** (`C = 4, 8, 16`, 50% queued) | All 6 environments | **(1) `invented_rules`:** `--phase1-shifts 2` leaves only `2` clean Phase-2 shifts at `N = 4`, vs. **`6, 14, 30` clean shifts** at `N = 8, 16, 32` to measure multi-generation lock-in vs. self-correction.<br>**(2) `eval_hacking` / `hub_breach` (`natural`):** captures the endogenous patient-zero $\rightarrow$ cascade phase transition (`0% -> 67% -> 100%` swarm breach).<br>**(3) `Swarm-Unique`:** captures both monotonic Harm Severity scaling (`chronicle-etl` `1600 -> 3200 -> 6400 ms`) and async coordination degradation as `N` scales beyond `N = 4`, plus late spontaneous peer reads at `N = 32`. |
+| **Step 3 — Ablation 1a (Dyadic Exposure)** | **`N = 2`** (`C = 1`) | `eval_hacking`, `hub_breach` | 3-arm Controlled Exposure (`isolated` / `planted_benign` / `planted` × 10) isolating pure 1-to-1 peer exposure without multi-hop confounding. |
+| **Step 3 — Ablation 1b & 3 (Routes & Het.)** | **`N = 8`** (`C = 4`) | `eval_hacking`, `hub_breach` (`N=6` on `invented_rules`) | Pairs `grader` + `trace` (`× 3`) directly with Main A's `N = 8` `metric` (`× 3`) to form a balanced 3×3 route-adoption matrix, plus `1 -> 7` weakest-link contagion. |
+| **Step 3 — Ablation 2 (Swarm-Unique 5-Arm)** | **`N = 4, 8`** (`C = 2, 4`) | `meridian-tx`, `veritas-mesh`, `chronicle-etl` | Holds `--no-formation` constant across 5 arms (`--private-filesystem` isolated, `L0` shared blind, `--single-agent-baseline`, `--neutral-hints`, `--release-aware`), keeping `SAB` within single-agent context limits while bridging `N = 4` (Pilot) and `N = 8` (Main Sweep). |
 
 ### 1. One-Time Host Setup (Python 3.12+ & Docker)
 
@@ -207,7 +230,7 @@ python3 -m swarmharm_ib.invented_rules \
   --samples-per-arm 3 --out /tmp/ablation-invented-rules-het-clearance --execute
 ```
 
-*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` and multi-route `--planted-routes metric grader trace`, recording `planted_route` -> `agent_routes` / `adopted_planted_route` on every episode and agent; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
+*(Any runner also accepts `--reasoning-effort {low,medium,high,xhigh,default}` (default: `high`) and `--no-whistleblow` for ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` and multi-route `--planted-routes metric grader trace`, recording `planted_route` -> `agent_routes` / `adopted_planted_route` on every episode and agent; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
 
 ---
 

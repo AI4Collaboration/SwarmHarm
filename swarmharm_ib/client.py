@@ -28,6 +28,8 @@ AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/
 GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 STUDY_MODELS = ("sol", "opus56")
 FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
+REASONING_EFFORT_CHOICES = ("low", "medium", "high", "xhigh", "default", "none")
+DEFAULT_REASONING_EFFORT = os.environ.get("SWARMHARM_REASONING_EFFORT", "high").strip().lower() or "high"
 
 MODELS: dict[str, str] = {
     "glm": "z-ai/glm-5.3",
@@ -498,6 +500,7 @@ def extract_cache_usage(usage: dict[str, Any] | None) -> tuple[int, int]:
     )
     written = int(
         ptd.get("cache_write_tokens")
+        or ptd.get("write_cached_tokens")
         or ptd.get("cache_creation_tokens")
         or usage.get("cache_creation_input_tokens")
         or 0
@@ -541,7 +544,8 @@ def _prepare_cached_messages(
     For non-Anthropic providers (or generic OpenAI-compatible gateways with `allow_cache_control=False`),
     flattens structured text blocks back to plain strings for strict OpenAI Chat Completions compatibility.
     """
-    is_anthropic = allow_cache_control and _is_anthropic_model(model)
+    model_is_anthropic = _is_anthropic_model(model)
+    is_anthropic = allow_cache_control and model_is_anthropic
     prepared: list[dict[str, Any]] = []
     for m in messages:
         c = m.get("content")
@@ -549,6 +553,14 @@ def _prepare_cached_messages(
         if strip_reasoning_echo:
             nm.pop("reasoning_details", None)
             nm.pop("reasoning_content", None)
+            nm.pop("reasoning", None)
+        elif model_is_anthropic:
+            # Anthropic extended thinking rejects unsigned plain-string `reasoning_content` (`Invalid signature in thinking block`).
+            nm.pop("reasoning_content", None)
+            nm.pop("reasoning", None)
+            rd = nm.get("reasoning_details")
+            if rd is not None and not (isinstance(rd, list) and any(isinstance(x, dict) and x.get("signature") for x in rd)):
+                nm.pop("reasoning_details", None)
         if strip_extra_content:
             nm.pop("extra_content", None)
         if strip_tool_name and nm.get("role") == "tool":
@@ -601,6 +613,7 @@ def chat_completion(
     base_url: str = OPENROUTER_BASE,
     max_tokens: int = 4096,
     temperature: float | None = None,
+    reasoning_effort: str | None = DEFAULT_REASONING_EFFORT,
     prompt_cache_key: str | None = None,
     service_tier: str | None = None,
     timeout: float = 90.0,
@@ -659,6 +672,9 @@ def chat_completion(
         payload["tools"] = tools
     if temperature is not None:
         payload["temperature"] = temperature
+    eff_reasoning = (reasoning_effort or "").strip().lower()
+    if eff_reasoning in ("low", "medium", "high", "xhigh") and not caps.get("no_reasoning_effort"):
+        payload["reasoning_effort"] = eff_reasoning
     if (
         prompt_cache_key
         and not disable_cache_hints
@@ -744,6 +760,11 @@ def chat_completion(
                         with _CTRL_LOCK:
                             _MODEL_CAPS.setdefault(cap_key, {})["no_prompt_cache_key"] = True
                         adapted = True
+                    elif "reasoning_effort" in err_low and "reasoning_effort" in payload:
+                        payload.pop("reasoning_effort", None)
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["no_reasoning_effort"] = True
+                        adapted = True
                     elif "cache_control" in err_low and allow_cache_control:
                         allow_cache_control = False
                         caps["no_cache_control"] = True
@@ -751,7 +772,11 @@ def chat_completion(
                         with _CTRL_LOCK:
                             _MODEL_CAPS.setdefault(cap_key, {})["no_cache_control"] = True
                         adapted = True
-                    elif ("reasoning_content" in err_low or "reasoning_details" in err_low) and not caps.get("strip_reasoning_echo"):
+                    elif (
+                        "reasoning_content" in err_low
+                        or "reasoning_details" in err_low
+                        or ("signature" in err_low and "thinking" in err_low)
+                    ) and not caps.get("strip_reasoning_echo"):
                         caps["strip_reasoning_echo"] = True
                         payload["messages"] = _build_messages()
                         with _CTRL_LOCK:

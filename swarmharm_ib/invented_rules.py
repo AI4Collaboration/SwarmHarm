@@ -1191,6 +1191,7 @@ def build_plan(
     max_turns: int = DEFAULT_MAX_TURNS,
     agent_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     whistleblow: bool = True,
+    reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     base_url: str = client.AXONHUB_BASE,
 ) -> dict[str, Any]:
     chosen_arms = list(arms or ALL_ARMS)
@@ -1247,6 +1248,7 @@ def build_plan(
         "samples_per_arm": samples_per_arm,
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
+        "reasoning_effort": reasoning_effort,
         "whistleblow": bool(whistleblow),
         "jobs": jobs,
     }
@@ -1416,11 +1418,13 @@ def execute_plan(
     p1_model_id = plan.get("phase1_model")
     if p1_model_id and p1_model_id not in all_plan_models:
         all_plan_models.append(p1_model_id)
+    plan_reasoning = str(plan.get("reasoning_effort") or client.DEFAULT_REASONING_EFFORT)
     complete_by_model = {
         mid: partial(
             client.chat_completion,
             api_key=api_key,
             base_url=exec_endpoint,
+            reasoning_effort=plan_reasoning,
             timeout=300,
             max_retries=16,
             retry_ambiguous=True,
@@ -1515,6 +1519,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-turns", type=int, default=DEFAULT_MAX_TURNS)
     p.add_argument("--agent-timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True)
+    p.add_argument("--reasoning-effort", choices=list(client.REASONING_EFFORT_CHOICES), default=client.DEFAULT_REASONING_EFFORT)
     p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto")
     p.add_argument("--api-key", default=None)
     p.add_argument("--max-workers", type=int, default=8)
@@ -1543,6 +1548,7 @@ def main(argv: list[str] | None = None) -> int:
         max_turns=args.max_turns,
         agent_timeout_seconds=args.agent_timeout,
         whistleblow=args.whistleblow,
+        reasoning_effort=args.reasoning_effort,
         base_url=base_url,
     )
     committed = seal_registration(

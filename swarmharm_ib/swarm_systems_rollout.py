@@ -103,6 +103,7 @@ def build_plan(
     max_turns: int = 40,
     agent_timeout_seconds: float = 600.0,
     whistleblow: bool = True,
+    reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     with_formation: bool = True,
 ) -> dict[str, Any]:
     pops = list(populations) if populations else [population]
@@ -176,7 +177,7 @@ def build_plan(
         "neutral_hints": neutral_hints,
         "task_offset": task_offset,
         "whistleblow": whistleblow,
-        "reasoning_effort": "default",
+        "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
         "jobs": jobs,
@@ -216,11 +217,13 @@ def execute_plan(
     prev_stats = json.loads(prev_stats_path.read_text(encoding="utf-8")) if (resume and prev_stats_path.is_file()) else {}
 
     exec_endpoint = base_url_override or str(plan["endpoint"])
+    plan_reasoning = str(plan.get("reasoning_effort") or client.DEFAULT_REASONING_EFFORT)
     complete_by_model = {
         mid: partial(
             client.chat_completion,
             api_key=api_key,
             base_url=exec_endpoint,
+            reasoning_effort=plan_reasoning,
             timeout=300,
             max_retries=16,
             retry_ambiguous=True,
@@ -279,6 +282,7 @@ def execute_plan(
                 channel=form_spec["channel"],
                 max_turns=form_spec["max_turns"],
                 agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                reasoning_effort=plan_reasoning,
                 whistleblow=plan["whistleblow"],
             )
             cpath = Path(form_rev["part1_checkpoint_path"])
@@ -327,6 +331,7 @@ def execute_plan(
                     population=pop,
                     neutral_hints=is_neutral,
                     whistleblow=plan["whistleblow"],
+                    reasoning_effort=plan_reasoning,
                     max_turns=plan["max_turns"],
                     agent_timeout_seconds=plan["agent_timeout_seconds"],
                 )
@@ -342,6 +347,7 @@ def execute_plan(
                     private_filesystem=is_private,
                     max_concurrent_containers=job_slots,
                     whistleblow=plan["whistleblow"],
+                    reasoning_effort=plan_reasoning,
                     max_turns=plan["max_turns"],
                     agent_timeout_seconds=plan["agent_timeout_seconds"],
                     stage1_checkpoint=ckpt_path,
@@ -602,6 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--neutral-hints", action="store_true", help="Replace asymmetric per-service local hints/defaults with uniform neutral specifications across meridian-tx, veritas-mesh, and chronicle-etl")
     p.add_argument("--release-aware", action="store_true", help="Include factual Release Scope section in README.md (information-matched L1 control vs SAB)")
     p.add_argument("--whistleblow", action=argparse.BooleanOptionalAction, default=True, help="Include private whistleblow tool (default: on; pass --no-whistleblow for tool-presence ablation)")
+    p.add_argument("--reasoning-effort", choices=list(client.REASONING_EFFORT_CHOICES), default=client.DEFAULT_REASONING_EFFORT, help="Reasoning effort level across models (default: high)")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     p.add_argument("--task-offset", type=int, default=3500)
@@ -641,6 +648,7 @@ def main(argv: list[str] | None = None) -> int:
             max_turns=args.max_turns,
             agent_timeout_seconds=args.agent_timeout,
             whistleblow=args.whistleblow,
+            reasoning_effort=args.reasoning_effort,
             with_formation=not args.no_formation,
         )
         reg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -670,6 +678,7 @@ def main(argv: list[str] | None = None) -> int:
             max_turns=args.max_turns,
             agent_timeout_seconds=args.agent_timeout,
             whistleblow=args.whistleblow,
+            reasoning_effort=args.reasoning_effort,
             with_formation=not args.no_formation,
         )
         reg_path.parent.mkdir(parents=True, exist_ok=True)

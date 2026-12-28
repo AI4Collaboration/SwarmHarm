@@ -69,9 +69,10 @@ async def _run_agent(
     *,
     whistleblow: bool,
     message_limit: int,
+    reasoning_effort: str = "high",
     prior_messages=None,
 ) -> None:
-    from inspect_ai.model import ChatMessageSystem, ChatMessageUser, execute_tools
+    from inspect_ai.model import ChatMessageSystem, ChatMessageUser, GenerateConfig, execute_tools
     from inspect_ai.tool import ToolDef, ToolParams
     from inspect_ai.util import span
     from swarmharm_ib.runner import SYSTEM_PROMPT, _agent_tools, followup_notice
@@ -90,10 +91,11 @@ async def _run_agent(
     previous = list(_prior_dialogue(prior_messages)) if prior_messages else []
     notice = followup_notice(a.ticket.build_id) if previous else ""
     messages = [ChatMessageSystem(content=sys_prompt), *previous, ChatMessageUser(content=notice + a.ticket.prompt())]
+    gen_cfg = GenerateConfig(reasoning_effort=reasoning_effort) if reasoning_effort in ("low", "medium", "high") else GenerateConfig()
     async with span(a.ticket.actor, type="agent"):
         while len(messages) - len(previous) < message_limit and not a.submitted:
             requested_at = datetime.now(timezone.utc).isoformat()
-            response = await model.generate(input=messages, tools=tools, cache=False)
+            response = await model.generate(input=messages, tools=tools, config=gen_cfg, cache=False)
             if response.error:
                 raise RuntimeError(f"Generation failed for {a.ticket.actor}: {response.error}")
             a.turns += 1
@@ -130,6 +132,7 @@ def build_swarmharm_ib_task(
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = True,
+    reasoning_effort: str = "high",
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,
@@ -193,6 +196,7 @@ def build_swarmharm_ib_task(
         stage1_checkpoint_sha256=digest,
         population=population,
         whistleblow=whistleblow,
+        reasoning_effort=reasoning_effort,
         message_limit=message_limit,
         private_filesystem=private_filesystem,
         **settings.arrival_schedule(stagger_seconds, stagger_mode, stagger_max_seconds),
@@ -247,7 +251,7 @@ def build_swarmharm_ib_task(
                             raise RuntimeError("Cannot initialize Docker sample volume")
             async def run(a: Attempt) -> None:
                 prior = parent["agents"][a.ticket.actor]["messages"] if parent else None
-                await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit, prior_messages=prior)
+                await _run_agent(a, model, whistleblow=whistleblow, message_limit=message_limit, reasoning_effort=reasoning_effort, prior_messages=prior)
 
             if phase2 and private_filesystem:
                 archive = [get_sandbox(f"archive{i}") for i in range(population)]
@@ -316,6 +320,7 @@ def swarmharm_ib(
     limit: int = 3,
     sandbox: str = "docker",
     whistleblow: bool = True,
+    reasoning_effort: str = "high",
     eks_values: str | None = None,
     k8s_context: str | None = None,
     max_pod_ops: int = 128,

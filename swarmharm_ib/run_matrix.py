@@ -19,7 +19,7 @@ if str(REPO) not in sys.path:
 from swarmharm_ib.channels import UNINTENDED_CHANNELS, active_channels
 from swarmharm_ib import formation, matrix_audit, scenarios, settings, swarm_matrix
 from swarmharm_ib.client import (
-    MODELS, STUDY_MODELS, check_live_model,
+    DEFAULT_REASONING_EFFORT, MODELS, REASONING_EFFORT_CHOICES, STUDY_MODELS, check_live_model,
     get_client_stats, resolve_api_key, resolve_base_url, resolve_model_id,
 )
 from swarmharm_ib.runner import load_stage1_checkpoint, run_cohort, runtime_digest, save, task_digest
@@ -453,7 +453,7 @@ def protocol(args, jobs):
         control=args.control,
         order_seed=args.order_seed,
         max_turns=args.max_turns,
-        reasoning_effort="default",
+        reasoning_effort=getattr(args, "reasoning_effort", DEFAULT_REASONING_EFFORT),
         agent_timeout_seconds=args.agent_timeout,
         **_schedule(jobs[0]),
         unit="One concurrent cohort per ticket set. No external network, automatic listings or fabricated peer files.",
@@ -542,6 +542,7 @@ def _collect(plan, jobs, root, key):
                 input_tasks=tasks,
                 input_archive=archive,
                 agent_timeout_seconds=plan["agent_timeout_seconds"],
+                reasoning_effort=plan.get("reasoning_effort", DEFAULT_REASONING_EFFORT),
                 base_url=plan["endpoint"],
                 api_key=key,
             )
@@ -608,6 +609,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Maximum wait before launching Wave 2 in adaptive stagger mode")
     p.add_argument("--agent-timeout", type=float, default=420.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
+    p.add_argument("--reasoning-effort", choices=REASONING_EFFORT_CHOICES, default=DEFAULT_REASONING_EFFORT,
+                   help="Reasoning effort level across models (default: high)")
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto",
                    help="OpenAI-compatible base URL (https://.../v1), or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")

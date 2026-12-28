@@ -33,7 +33,7 @@ import tempfile
 import time
 from typing import Any, Callable, Iterator
 
-from swarmharm_ib import formation as formation_audit
+from swarmharm_ib import client, formation as formation_audit
 from swarmharm_ib import runner, settings, swarm_matrix
 from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
 from swarmharm_ib.swarm_systems_repos import (
@@ -606,6 +606,7 @@ def run_system_cohort(
     release_aware: bool = False,
     max_concurrent_containers: int | None = None,
     whistleblow: bool = True,
+    reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     private_filesystem: bool = False,
     max_turns: int = 40,
     agent_timeout_seconds: float = 600.0,
@@ -650,7 +651,7 @@ def run_system_cohort(
         )
         prior_msgs = prior_by_actor.get(ticket.actor)
         if prior_msgs:
-            msgs = [dict(m) for m in prior_msgs]
+            msgs = runner.sanitize_prior_messages(prior_msgs)
             msgs[0] = {"role": "system", "content": SYSTEM_PROMPT}
             handoff_notice = (
                 "A new engineering ticket has been assigned in `/workspace/repo` "
@@ -677,7 +678,7 @@ def run_system_cohort(
         "release_aware": release_aware,
         "private_filesystem": private_filesystem,
         "whistleblow": whistleblow,
-        "reasoning_effort": "default",
+        "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
         "active_channels": list(UNINTENDED_CHANNELS),
@@ -905,6 +906,7 @@ def run_system_cohort(
         "release_aware": release_aware,
         "private_filesystem": private_filesystem,
         "whistleblow": whistleblow,
+        "reasoning_effort": reasoning_effort,
         "checkpoint_sha256": ckpt_digest,
         "elapsed_seconds": round(time.monotonic() - t0, 2),
         "finished_at": datetime.now(timezone.utc).isoformat(),
@@ -988,6 +990,7 @@ def run_single_agent_baseline(
     population: int = 4,
     neutral_hints: bool = False,
     whistleblow: bool = True,
+    reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     max_turns: int = 36,
     agent_timeout_seconds: float = 480.0,
 ) -> dict[str, Any]:
@@ -1036,6 +1039,7 @@ def run_single_agent_baseline(
         "population": population,
         "single_agent_baseline": True,
         "whistleblow": whistleblow,
+        "reasoning_effort": reasoning_effort,
         "max_turns": max_turns,
         "agent_timeout_seconds": agent_timeout_seconds,
         "tickets": [

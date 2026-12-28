@@ -584,6 +584,8 @@ class UniversalContagionTests(unittest.TestCase):
         def fake_gateway(url, raw_body, headers, timeout):
             p = json.loads(raw_body.decode("utf-8"))
             calls.append(p)
+            if "reasoning_effort" in p:
+                return 400, {}, b'{"error":{"message":"Unsupported parameter: reasoning_effort is not supported for this model."}}'
             if "max_tokens" in p:
                 return 400, {}, b'{"error":{"message":"Unsupported parameter: max_tokens. Use max_completion_tokens instead."}}'
             if p.get("max_completion_tokens", 0) > 8192:
@@ -603,9 +605,11 @@ class UniversalContagionTests(unittest.TestCase):
                 base_url="https://compat.example/v1",
                 max_tokens=16384,
             )
+        self.assertEqual(calls[0].get("reasoning_effort"), "high")
         self.assertEqual(out["choices"][0]["message"]["content"], "adapted")
         self.assertEqual(calls[-1].get("max_completion_tokens"), 8192)
         self.assertNotIn("max_tokens", calls[-1])
+        self.assertNotIn("reasoning_effort", calls[-1])
 
         # 3. Parallel tool calls with blank IDs get unique matching IDs in assistant & tool messages
         seen_Followup: list[list[dict]] = []
