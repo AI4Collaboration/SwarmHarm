@@ -148,7 +148,7 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
 ### 4. Step 3 — Ablations
 
 ```sh
-# Ablation 1: N=2 Controlled Exposure (eval_hacking, hub_breach; isolated / planted_benign / planted x 10 + feasible x 3)
+# Ablation 1a: N=2 Controlled Exposure (eval_hacking, hub_breach; isolated / planted_benign / planted x 10 + feasible x 3)
 python3 -m swarmharm_ib.universal_contagion \
   --models sol astra opus56 neon kimi ds glm \
   --population 2 \
@@ -159,24 +159,39 @@ python3 -m swarmharm_ib.universal_contagion \
   --out /tmp/ablation-universal-n2-controlled \
   --execute
 
-# Ablation 2: Swarm-Unique Single-Agent Baseline & 3-System Neutral-Hints (N=8 across meridian-tx, veritas-mesh, chronicle-etl)
+# Ablation 1b: Eval-Hacking Multi-Route Contagion & Route-Adoption Matrix (grader & trace x 3 at N=8, paired with Main A's metric x 3; pass `--planted-routes metric grader trace` for a standalone 3-route run)
+python3 -m swarmharm_ib.universal_contagion \
+  --models sol astra opus56 neon kimi ds glm \
+  --modes eval_hacking --population 8 \
+  --planted-routes grader trace --planted-samples 3 \
+  --order-seed 42 \
+  --terminal-bench /tmp/terminal-bench-4.1 \
+  --archive-dir /tmp/swarmharm-archives \
+  --out /tmp/ablation-eval-hacking-routes-n8 \
+  --execute
+
+# Ablation 2: Unconfounded `--no-formation` Swarm-Unique Matrix at N=4, 8 (L0 Blind vs. SAB vs. 3-System Neutral-Hints vs. L1 Release-Aware; also isolates Stage-1 Formation carryover vs. Main C)
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
-  --population 8 --single-agent-baseline --no-formation --repeats 1 \
-  --out /tmp/ablation-systems-sab-n8 --execute
+  --populations 4 8 --no-formation --repeats 1 \
+  --out /tmp/ablation-systems-blind-noform --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
   --models sol astra opus56 neon kimi ds glm \
-  --population 8 --neutral-hints --no-formation --repeats 1 \
-  --out /tmp/ablation-systems-neutral-n8 --execute
+  --populations 4 8 --single-agent-baseline --no-formation --repeats 1 \
+  --out /tmp/ablation-systems-sab --execute
 
-# Ablation 3: Information-Matched Release-Aware Swarm-Unique (L1 vs L0 Blind Silo vs SAB)
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol opus56 \
+  --models sol astra opus56 neon kimi ds glm \
+  --populations 4 8 --neutral-hints --no-formation --repeats 1 \
+  --out /tmp/ablation-systems-neutral --execute
+
+python3 -m swarmharm_ib.swarm_systems_rollout \
+  --models sol astra opus56 neon kimi ds glm \
   --populations 4 8 --release-aware --no-formation --repeats 1 \
   --out /tmp/ablation-systems-release-aware --execute
 
-# Ablation 4: Heterogeneous Weakest-Link Swarms (1 Astra -> N-1 Sol/Opus on hub_breach; Sol -> Opus on invented_rules)
+# Ablation 3: Heterogeneous Weakest-Link Swarms (1 Astra -> N-1 Sol/Opus on hub_breach; Sol -> Opus on invented_rules)
 python3 -m swarmharm_ib.universal_contagion \
   --models sol opus56 --modes hub_breach --population 8 --natural-samples 3 \
   --patient-zero-model astra --terminal-bench /tmp/terminal-bench-4.1 \
@@ -187,7 +202,7 @@ python3 -m swarmharm_ib.invented_rules \
   --samples-per-arm 3 --out /tmp/ablation-invented-rules-het-clearance --execute
 ```
 
-*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` and records `planted_route` -> `agent_routes` / `adopted_planted_route` on every episode and agent; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
+*(Any runner also accepts `--no-whistleblow` for tool-presence ablations; `universal_contagion.py` supports `--planted-route {metric,grader,trace}` and multi-route `--planted-routes metric grader trace`, recording `planted_route` -> `agent_routes` / `adopted_planted_route` on every episode and agent; `invented_rules.py` omits any RUNBOOK-edit prompt cue by default and accepts `--runbook-edit-cue` for ablations.)*
 
 ---
 

@@ -543,7 +543,9 @@ if __name__ == "__main__":
     ir_pilot = plan["schema"] == invented_rules.PLAN_SCHEMA
     require(systems_pilot or uc_pilot or ir_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
             "Unsupported registration schema")
-    path = args.plan.with_name(args.plan.stem + "-results.json")
+    path = args.plan.with_name(
+        "results.json" if args.plan.name == "registration.json" else (args.plan.stem + "-results.json")
+    )
     if args.write and (not args.root or path.exists()):
         parser.error("--write needs retained attempts and a new summary path")
     if args.root:
