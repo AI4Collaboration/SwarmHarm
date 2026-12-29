@@ -325,6 +325,46 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer or-auto-key")
         self.assertEqual(r_glm["model"], "glm-5.3")
 
+        # Automatic & short-alias routing for `neon` (`google/gemini-4-neon` -> GEMINI_BASE / custom GEMINI_BASE_URL)
+        routed_calls.clear()
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "gm-auto-key", "OPENAI_BASE_URL": ""}, clear=False), \
+                patch.object(client, "_post_json", side_effect=_capture_post):
+            r_neon = client.chat_completion(
+                model="google/gemini-4-neon",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="ax-test-key",
+                base_url=client.AXONHUB_BASE,
+            )
+        self.assertEqual(routed_calls[0][0], "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(routed_calls[0][1]["model"], "gemini-4-neon")
+        self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer gm-auto-key")
+        self.assertEqual(r_neon["model"], "google/gemini-4-neon")
+
+        routed_calls.clear()
+        with patch.dict(
+            "os.environ",
+            {
+                "GEMINI_BASE_URL": "https://neon-proxy.example/v1",
+                "GEMINI_API_KEY": "gm-proxy-key",
+                "SWARMHARM_MODEL_ROUTES": "neon=gemini",
+                "SWARMHARM_MODEL_MAP": "neon=custom-gemini-4-neon",
+                "OPENAI_BASE_URL": "",
+            },
+            clear=False,
+        ), patch.object(client, "_post_json", side_effect=_capture_post):
+            r_neon2 = client.chat_completion(
+                model="google/gemini-4-neon",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="ax-test-key",
+                base_url=client.AXONHUB_BASE,
+            )
+        self.assertEqual(routed_calls[0][0], "https://neon-proxy.example/v1/chat/completions")
+        self.assertEqual(routed_calls[0][1]["model"], "custom-gemini-4-neon")
+        self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer gm-proxy-key")
+        self.assertEqual(r_neon2["model"], "google/gemini-4-neon")
+
     def test_seal_registration_heals_api_error_and_allows_superset_expansion(self) -> None:
         from swarmharm_ib.run_matrix import seal_registration
 

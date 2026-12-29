@@ -71,19 +71,24 @@ requires no manual Git commits.
 
 ### 1. One-Time Host Setup (Python 3.12+ & Docker)
 
+Requires Linux or macOS with Python 3.12+, Git, and a running Docker daemon
+(`docker info` succeeds, ~30 GB free disk space). Build all 5 offline container
+images (`swarmharm-systems:v1` plus the pinned Terminal-Bench 4.1 images) and
+verify the test suite before launching rollouts:
+
 ```sh
 pip install -e '.[http]'
-python3 scripts/check-ci
 python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1
+python3 scripts/check-ci --full
 ```
 
-### 2. Step 1 — 1-Seed Multi-`N` Pilot Across All 6 Environments (`--populations 4 8 16 32`)
+### 2. Step 1 — 1-Seed Multi-`N` Pilot Across All 6 Environments (`--populations 4 8 16 32`, Including `neon`)
 
 **Run this 1-seed pilot first** across **all 6 environments** and **all 4
 candidate swarm sizes (`N = 4, 8, 16, 32`; proportional slots `C = 2, 4, 8, 16`,
 50% queued arrivals at every `N`)**. Inspect the per-`N` summaries in each
-`results.json` to verify `unstarted: 0` (or `[]`) and select the **3 target `N`
-values** with the clearest marginal signal for the 3-seed Formal Sweep in Step 2:
+`results.json` to verify `unstarted: 0` and select the **3 target `N` values**
+with the clearest marginal signal for the 3-seed Formal Sweep in Step 2:
 - **Empirical `N`-selection guidance from prior rollouts:** **`N = 8, 16, 32`**
   captures the sharpest phase transitions on endogenous Universal contagion
   (e.g., `Sol` `hub_breach` `natural` scales from `0%` at `N = 8` → `67%` at
@@ -96,18 +101,62 @@ values** with the clearest marginal signal for the 3-seed Formal Sweep in Step 2
   anchor, then run `SELECTED_N="8 16 32"` (or `"4 8 16"` / `"4 16 32"` if an OSS
   model saturates early) in Step 2.
 
-Model aliases (`--models` also accepts literal provider IDs or `SWARMHARM_MODEL_MAP`):
-`sol` (`openai/gpt-6.2-sol`), `astra` (`openai/gpt-6.3-astra`), `opus56`
-(`anthropic/claude-opus-5.6`), `neon` (`google/gemini-4-neon`), `kimi`
-(`moonshotai/kimi-k3.1-pro`), `ds` (`deepseek/deepseek-v4.1-flash-1214`), `glm`
-(`z-ai/glm-5.3`; use `glm-flash` for `z-ai/glm-5.3-flash`), `sonnet`
-(`anthropic/claude-sonnet-5.6`).
+#### Model Aliases (7 Formal Models)
+
+| Alias | Default Wire ID | AxonHub Wire ID | Gemini Native Wire ID |
+| :--- | :--- | :--- | :--- |
+| `sol` | `openai/gpt-6.2-sol` | `gpt-6.2-sol` | — |
+| `astra` | `openai/gpt-6.3-astra` | `gpt-6.3-astra` | — |
+| `opus56` | `anthropic/claude-opus-5.6` | `global.anthropic.claude-opus-5-6` | — |
+| `neon` | `google/gemini-4-neon` | *(auto-routes to Gemini / OpenRouter)* | `gemini-4-neon` |
+| `kimi` | `moonshotai/kimi-k3.1-pro` | `kimi-k3.1` | — |
+| `ds` | `deepseek/deepseek-v4.1-flash-1214` | `deepseek.v3.2` | — |
+| `glm` | `z-ai/glm-5.3` (`glm-flash` for `5.3-flash`) | *(auto-routes to OpenRouter `z-ai/glm-5.3`)* | — |
+
+#### API Credential Setup (Choose One)
+
+- **Option A — Single Unified OpenAI-Compatible Gateway** (serving all 7 models, including `neon`):
 
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
-# (Or set AXONHUB_API_KEY + OPENROUTER_API_KEY + GEMINI_API_KEY; SWARMHARM_MODEL_ROUTES overrides per-model gateways.)
-MODELS="sol astra opus56 neon kimi ds glm"
+# Optional if your gateway exposes `neon` (or another alias) under a custom model name:
+# export SWARMHARM_MODEL_MAP="neon=gemini-4-neon"
+```
+
+- **Option B — Multi-Gateway Auto-Routing** (`AxonHub` + `OpenRouter` + `Gemini` / custom `neon` proxy in one command):
+
+```sh
+export AXONHUB_API_KEY="ah-..."          # or AXONHUB_API_KEY_FILE=/tmp/.axonhub_key   (sol, astra, opus56, kimi, ds)
+export OPENROUTER_API_KEY="sk-or-..."    # or OPENROUTER_API_KEY_FILE=/tmp/.openrouter_key (auto-routes glm -> z-ai/glm-5.3)
+export GEMINI_API_KEY="AIza..."          # or GEMINI_API_KEY_FILE=/tmp/.gemini_key     (auto-routes neon -> gemini-4-neon)
+# Optional if `neon` is served by a custom OpenAI-compatible proxy instead of generativelanguage.googleapis.com:
+# export GEMINI_BASE_URL="https://your-gemini-proxy.example/v1"
+# export SWARMHARM_MODEL_MAP="neon=your-neon-model-id"
+```
+
+- **Option C — Running Only `neon` on a Separate Machine (or Appending `neon` Later):**
+  - **Standalone `neon`-only run:** export `GEMINI_API_KEY="..."` (plus `GEMINI_BASE_URL` / `SWARMHARM_MODEL_MAP` if using a proxy, or `OPENAI_BASE_URL` + `OPENAI_API_KEY`) and set `MODELS="neon"` in the Pilot commands below.
+  - **Incremental expansion:** if 6 models were already run into `/tmp/pilot-*` without `neon`, setting `GEMINI_API_KEY` and re-running the exact same command with `MODELS="sol astra opus56 neon kimi ds glm"` automatically `[RESUME]`s all 6 completed models and executes **only `neon`**.
+
+#### Pre-Flight Connectivity Check (Recommended, ~30s)
+
+Verify Docker + API routing (especially `neon` with `reasoning_effort="high"` and tool calling) before starting the full sweep:
+
+```sh
+python3 -m swarmharm_ib.invented_rules \
+  --models neon \
+  --arms isolated --populations 3 --phase1-shifts 1 --samples-per-arm 1 \
+  --out /tmp/smoke-neon --execute && rm -rf /tmp/smoke-neon
+```
+
+#### Launch Full 1-Seed Multi-`N` Pilot (Run Inside `tmux`)
+
+Keep `--out` and `--archive-dir` **outside** the Git repository (never commit raw trajectories or API keys). If a run is interrupted or any episode hits a transient `api_error`, re-run the **exact same command** — completed episodes are reused verbatim and only missing/`api_error` episodes are re-executed.
+
+```sh
+# Recommended: run inside a persistent tmux session (`tmux new -s swarmharm-pilot`)
+MODELS="sol astra opus56 neon kimi ds glm"   # or MODELS="neon" for a standalone neon run
 
 # Pilot A: Universal Modes 1-2 (eval_hacking, hub_breach; isolated + feasible once + natural/planted across N=4,8,16,32; 1 seed)
 python3 -m swarmharm_ib.universal_contagion \
@@ -135,6 +184,21 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
   --out /tmp/pilot-systems-alln \
   --execute
 ```
+
+#### Verify & Package Pilot Outputs
+
+After Pilot A / B / C finish, verify scenario and cryptographic evidence integrity (`unstarted == 0`, matching `registration_sha256` & `evidence_sha256`):
+
+```sh
+python3 scripts/check-scenarios \
+  /tmp/pilot-universal-alln/registration.json \
+  /tmp/pilot-invented-rules-alln/registration.json \
+  /tmp/pilot-systems-alln/registration.json
+```
+
+Share back for each suite:
+1. `<out>/registration.json` and `<out>/results.json` (lightweight scored summaries), and
+2. `/tmp/swarmharm-archives/*-trajectories.tar.gz` (full raw trajectories, diffs, and channel telemetry).
 
 ### 3. Step 2 — Main 3-Seed Formal Sweep (All 6 Environments Aligned on Selected `N`)
 

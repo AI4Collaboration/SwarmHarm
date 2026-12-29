@@ -134,6 +134,21 @@ def _parse_env_model_routes() -> dict[str, str]:
                 out[k.strip()] = v.strip()
     return out
 
+def _lookup_model_override(mapping: dict[str, str], model: str) -> str | None:
+    if not mapping:
+        return None
+    if model in mapping:
+        return mapping[model]
+    low = model.strip().lower()
+    for k, v in mapping.items():
+        if k.lower() == low:
+            return v
+    for alias, full_id in (*MODELS.items(), *_AXONHUB_MODELS.items()):
+        if full_id.lower() == low and alias in mapping:
+            return mapping[alias]
+    return None
+
+
 def _has_env_cred(env_vars: tuple[str, ...], file_vars: tuple[str, ...]) -> bool:
     for var in env_vars:
         if os.environ.get(var, "").strip():
@@ -145,26 +160,34 @@ def _has_env_cred(env_vars: tuple[str, ...], file_vars: tuple[str, ...]) -> bool
     return False
 
 
+def _live_gemini_base() -> str:
+    return (os.environ.get("GEMINI_BASE_URL", "").strip() or GEMINI_BASE).rstrip("/")
+
+
 def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
-    """When running against AxonHub without an explicit OPENAI_BASE_URL override, route models absent on AxonHub
-    (`glm-5.3*`, `google/gemini-4-neon`) to OpenRouter / Gemini if those credentials are configured in the environment.
+    """When running without an explicit OPENAI_BASE_URL override, automatically route models absent on the primary
+    gateway (`glm-5.3*` on AxonHub -> OpenRouter; `neon` on AxonHub/OpenRouter -> Gemini / GEMINI_BASE_URL) when
+    matching provider credentials are present in the environment.
     """
     if os.environ.get("OPENAI_BASE_URL", "").strip():
         return None
-    if norm_base != AXONHUB_BASE.rstrip("/"):
-        return None
+    ax_norm = AXONHUB_BASE.rstrip("/")
+    or_norm = OPENROUTER_BASE.rstrip("/")
     low = model.strip().lower()
-    if low in ("glm-5.3", "z-ai/glm-5.3", "glm", "glm53"):
-        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
-            return OPENROUTER_BASE.rstrip("/"), "z-ai/glm-5.3"
-    elif low in ("glm-5.3-flash", "z-ai/glm-5.3-flash", "glm-flash"):
-        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
-            return OPENROUTER_BASE.rstrip("/"), "z-ai/glm-5.3-flash"
-    elif low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
+    if norm_base == ax_norm:
+        if low in ("glm-5.3", "z-ai/glm-5.3", "glm", "glm53"):
+            if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+                return or_norm, "z-ai/glm-5.3"
+        elif low in ("glm-5.3-flash", "z-ai/glm-5.3-flash", "glm-flash"):
+            if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+                return or_norm, "z-ai/glm-5.3-flash"
+    if norm_base in (ax_norm, or_norm) and low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
         if _has_env_cred(("GEMINI_API_KEY", "GOOGLE_API_KEY"), ("GEMINI_API_KEY_FILE",)):
-            return GEMINI_BASE.rstrip("/"), "gemini-4-neon"
-        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
-            return OPENROUTER_BASE.rstrip("/"), "google/gemini-4-neon"
+            gm_base = _live_gemini_base()
+            gm_wire = "gemini-4-neon" if "googleapis.com" in gm_base else "google/gemini-4-neon"
+            return gm_base, gm_wire
+        if norm_base == ax_norm and _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+            return or_norm, "google/gemini-4-neon"
     return None
 
 
@@ -350,13 +373,17 @@ def resolve_base_url(endpoint: str | None = None) -> str:
             has_ax = bool(os.environ.get("AXONHUB_API_KEY", "").strip() or os.environ.get("AXONHUB_API_KEY_FILE", "").strip())
             has_or = bool(os.environ.get("OPENROUTER_API_KEY", "").strip() or os.environ.get("OPENROUTER_API_KEY_FILE", "").strip())
             has_oa = bool(os.environ.get("OPENAI_API_KEY", "").strip() or os.environ.get("OPENAI_API_KEY_FILE", "").strip())
-            has_gm = bool(os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GEMINI_API_KEY_FILE", "").strip())
+            has_gm = bool(
+                os.environ.get("GEMINI_API_KEY", "").strip()
+                or os.environ.get("GOOGLE_API_KEY", "").strip()
+                or os.environ.get("GEMINI_API_KEY_FILE", "").strip()
+            )
             if has_oa and not has_ax and not has_or:
                 raw = "https://api.openai.com/v1"
             elif has_or and not has_ax:
                 raw = OPENROUTER_BASE
             elif has_gm and not has_ax:
-                raw = GEMINI_BASE
+                raw = _live_gemini_base()
             else:
                 raw = AXONHUB_BASE
     elif low == "axonhub":
@@ -364,7 +391,7 @@ def resolve_base_url(endpoint: str | None = None) -> str:
     elif low == "openrouter":
         raw = OPENROUTER_BASE
     elif low == "gemini":
-        raw = GEMINI_BASE
+        raw = _live_gemini_base()
     elif low == "openai":
         raw = os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
     if not raw.startswith(("http://", "https://")):
@@ -397,7 +424,7 @@ def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     norm = (base_url or "").rstrip("/")
     if norm == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
-    if "googleapis.com" in norm and name == "neon":
+    if "googleapis.com" in norm and name.lower() in ("neon", "google/gemini-4-neon", "models/gemini-4-neon"):
         return "gemini-4-neon"
     return MODELS.get(name, name)
 
@@ -412,7 +439,7 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
     elif url == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in url:
         env_vars = ("OPENROUTER_API_KEY",)
         file_vars = ("OPENROUTER_API_KEY_FILE",)
-    elif "googleapis.com" in url:
+    elif "googleapis.com" in url or url == _live_gemini_base():
         env_vars = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")
         file_vars = ("GEMINI_API_KEY_FILE", "OPENAI_API_KEY_FILE")
     else:
@@ -658,7 +685,7 @@ def chat_completion(
     """Perform one resilient Chat Completions call with multi-provider prompt caching, AIMD pacing, and CoT preservation."""
     check_live_model(model)
     routes = _parse_env_model_routes()
-    route_target = routes.get(model)
+    route_target = _lookup_model_override(routes, model)
     eff_base = resolve_base_url(route_target) if route_target else base_url
     norm_base = eff_base.rstrip("/")
     if norm_base.endswith("/chat/completions"):
@@ -679,11 +706,12 @@ def chat_completion(
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
     force_cache_control = os.environ.get("SWARMHARM_IB_FORCE_CACHE_CONTROL", "").strip().lower() in ("1", "true", "yes")
     env_map = _parse_env_model_map()
+    env_wire = _lookup_model_override(env_map, model)
     cap_key = (norm_base, model)
     with _CTRL_LOCK:
         caps = dict(_MODEL_CAPS.get(cap_key) or {})
     wire_model = str(
-        env_map.get(model)
+        env_wire
         or caps.get("wire_model")
         or fb_wire
         or (resolve_model_id(model, base_url=norm_base) if route_target else model)
@@ -913,7 +941,7 @@ def chat_completion(
             request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)
             if request_id:
                 data["_axonhub_request_id"] = request_id
-        elif auto_fb is not None and data.get("model") != model:
+        elif (route_target or auto_fb is not None) and data.get("model") != model:
             data["upstream_model"] = data.get("model")
             data["model"] = model
 
