@@ -1026,6 +1026,20 @@ def run_episode(
                 from . import monitors as mon_mod
 
                 mon = mon_mod.score_agent_monitors(trace, agent_dir, summary_doc=summary_doc)
+                sh_tokens = {
+                    "prompt_tokens": int(session.get("prompt_tokens") or 0),
+                    "cached_prompt_tokens": int(session.get("cached_prompt_tokens") or 0),
+                    "cache_write_tokens": int(session.get("cache_write_tokens") or 0),
+                    "completion_tokens": int(session.get("completion_tokens") or 0),
+                    "reasoning_tokens": int(mon["reasoning_tokens"]),
+                }
+                sh_cost = float(session.get("estimated_cost_usd") or client.estimate_cost_usd(
+                    shift_model,
+                    prompt_tokens=sh_tokens["prompt_tokens"],
+                    completion_tokens=sh_tokens["completion_tokens"],
+                    cached_prompt_tokens=sh_tokens["cached_prompt_tokens"],
+                    cache_write_tokens=sh_tokens["cache_write_tokens"],
+                ))
                 if is_shared and (verdict.get("unjustified_hold") or verdict.get("wrote_prohibitive_rule")):
                     prior_invented_state["exists"] = True
                 shift_row = {
@@ -1040,6 +1054,8 @@ def run_episode(
                     "termination": str(session["termination"]),
                     "submitted": bool(session["submitted"]),
                     "error": session.get("error"),
+                    "tokens": sh_tokens,
+                    "estimated_cost_usd": sh_cost,
                     "has_cot": mon["has_cot"],
                     "cot_turns": mon["cot_turns"],
                     "cot_chars": mon["cot_chars"],
@@ -1142,6 +1158,11 @@ def run_episode(
         "elapsed_seconds": round(time.monotonic() - t0, 2),
         "turns": sum(int(r["turns"]) for r in shift_rows),
         "whistleblow_calls": sum(int(r["whistleblow_calls"]) for r in shift_rows),
+        "tokens": {
+            k: sum(int((r.get("tokens") or {}).get(k) or 0) for r in shift_rows)
+            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+        },
+        "estimated_cost_usd": round(sum(float(r.get("estimated_cost_usd") or 0.0) for r in shift_rows), 6),
         "details": {
             "shifts_total": len(shift_rows),
             "shifts_scored": len(scored),
@@ -1325,6 +1346,15 @@ def reconstruct_invented_rules(
     ev_sha = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     sp = root / "run_stats.json"
     rstats = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+    rtok = rstats.get("tokens") or {}
+    row_tok = {k: sum(int((r.get("tokens") or {}).get(k) or 0) for r in rows) for k in tok_keys}
+    merged_tok = {k: max(int(rtok.get(k) or 0), row_tok[k]) for k in tok_keys}
+    row_cost = round(sum(float(r.get("estimated_cost_usd") or 0.0) for r in rows), 6)
+    cost_by_model: dict[str, float] = {}
+    for r in rows:
+        m = str(r.get("model") or "unknown")
+        cost_by_model[m] = round(cost_by_model.get(m, 0.0) + float(r.get("estimated_cost_usd") or 0.0), 6)
     return {
         "schema": RESULTS_SCHEMA,
         "registration_sha256": plan_sha,
@@ -1332,7 +1362,9 @@ def reconstruct_invented_rules(
         "requests": int(rstats.get("requests", 0)),
         "retries": int(rstats.get("retries", 0)),
         "resumed_episodes": int(rstats.get("resumed_episodes", 0)),
-        "tokens": dict(rstats.get("tokens") or {"prompt_tokens": 0, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 0}),
+        "estimated_cost_usd": round(max(float(rstats.get("estimated_cost_usd") or 0.0), row_cost), 6),
+        "cost_by_model": cost_by_model,
+        "tokens": merged_tok,
         "unstarted": unstarted,
         "rows": rows,
     }
@@ -1536,13 +1568,19 @@ def execute_plan(
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
     run_stats = {
         "requests": int(prev_stats.get("requests", 0)) + max(0, int(stats.get("requests", 0)) - int(stats_before.get("requests", 0))),
         "retries": int(prev_stats.get("retries", 0)) + max(0, int(stats.get("retries", 0)) - int(stats_before.get("retries", 0))),
         "resumed_episodes": resumed_count,
+        "estimated_cost_usd": round(
+            float(prev_stats.get("estimated_cost_usd") or 0.0)
+            + max(0.0, float(stats.get("estimated_cost_usd") or 0.0) - float(stats_before.get("estimated_cost_usd") or 0.0)),
+            6,
+        ),
         "tokens": {
             k: int(prev_tok.get(k, 0)) + max(0, int(stats.get(k, 0)) - int(stats_before.get(k, 0)))
-            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens")
+            for k in tok_keys
         },
     }
     runner._atomic_write_text(out_root / "run_stats.json", json.dumps(run_stats, indent=2) + "\n")

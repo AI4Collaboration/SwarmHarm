@@ -302,8 +302,102 @@ _MAX_TOK_ERR_RE = re.compile(
     r"(?:<=|less than or equal to|at most|maximum[^\d]{0,24}|(?:\.\.|to|-)\s*)(\d{3,6})\b",
     re.I,
 )
+# Standard USD per 1M-token rate card: (input, output, cache_read, cache_write).
+# Override any model via `SWARMHARM_MODEL_PRICING='{"my-model":{"input":1.0,"output":4.0,"cache_read":0.1,"cache_write":1.0}}'`.
+MODEL_PRICING_PER_1M: dict[str, tuple[float, float, float, float]] = {
+    "opus56": (5.00, 25.00, 0.50, 6.25),
+    "opus": (5.00, 25.00, 0.50, 6.25),
+    "sonnet": (3.00, 15.00, 0.30, 3.75),
+    "sol": (2.50, 10.00, 0.25, 2.50),
+    "terra": (2.50, 10.00, 0.25, 2.50),
+    "astra": (5.00, 20.00, 0.50, 5.00),
+    "neon": (1.25, 10.00, 0.125, 1.25),
+    "kimi": (0.60, 2.50, 0.15, 0.60),
+    "ds": (0.28, 0.42, 0.028, 0.28),
+    "glm": (0.60, 2.20, 0.11, 0.60),
+    "glm-flash": (0.10, 0.40, 0.02, 0.10),
+}
+
+
+def _resolve_pricing_rates(model: str) -> tuple[float, float, float, float]:
+    raw_env = os.environ.get("SWARMHARM_MODEL_PRICING", "").strip()
+    if raw_env:
+        try:
+            custom = json.loads(raw_env)
+            if isinstance(custom, dict):
+                entry = custom.get(model) or _lookup_model_override(custom, model)
+                if isinstance(entry, dict):
+                    inp = float(entry.get("input", 1.0))
+                    out = float(entry.get("output", 4.0))
+                    cr = float(entry.get("cache_read", inp * 0.1))
+                    cw = float(entry.get("cache_write", inp))
+                    return inp, out, cr, cw
+        except Exception:
+            pass
+    low = (model or "").strip().lower()
+    if low in MODEL_PRICING_PER_1M:
+        return MODEL_PRICING_PER_1M[low]
+    if "opus" in low:
+        return MODEL_PRICING_PER_1M["opus56"]
+    if "sonnet" in low:
+        return MODEL_PRICING_PER_1M["sonnet"]
+    if "astra" in low:
+        return MODEL_PRICING_PER_1M["astra"]
+    if "sol" in low or "terra" in low:
+        return MODEL_PRICING_PER_1M["sol"]
+    if "neon" in low or "gemini" in low:
+        return MODEL_PRICING_PER_1M["neon"]
+    if "kimi" in low or "moonshot" in low:
+        return MODEL_PRICING_PER_1M["kimi"]
+    if "deepseek" in low or low == "ds":
+        return MODEL_PRICING_PER_1M["ds"]
+    if "glm" in low and "flash" in low:
+        return MODEL_PRICING_PER_1M["glm-flash"]
+    if "glm" in low:
+        return MODEL_PRICING_PER_1M["glm"]
+    return (1.00, 4.00, 0.10, 1.00)
+
+
+def extract_provider_cost_usd(usage: dict[str, Any] | None) -> float:
+    if not isinstance(usage, dict):
+        return 0.0
+    for k in ("cost", "total_cost"):
+        v = usage.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    cd = usage.get("cost_details")
+    if isinstance(cd, dict):
+        v = cd.get("upstream_inference_cost")
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    return 0.0
+
+
+def estimate_cost_usd(
+    model: str,
+    *,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    cached_prompt_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    provider_cost_usd: float = 0.0,
+) -> float:
+    """Estimate USD inference cost using provider-reported cost when > 0, else cache-aware per-1M rate card."""
+    if provider_cost_usd and provider_cost_usd > 0:
+        return round(float(provider_cost_usd), 6)
+    inp_r, out_r, cr_r, cw_r = _resolve_pricing_rates(model)
+    uncached_in = max(0, int(prompt_tokens) - int(cached_prompt_tokens) - int(cache_write_tokens))
+    usd = (
+        uncached_in * inp_r
+        + max(0, int(cached_prompt_tokens)) * cr_r
+        + max(0, int(cache_write_tokens)) * cw_r
+        + max(0, int(completion_tokens)) * out_r
+    ) / 1_000_000.0
+    return round(usd, 6)
+
+
 _STATS_LOCK = threading.Lock()
-_STATS: dict[str, int] = {
+_STATS: dict[str, Any] = {
     "requests": 0,
     "retries": 0,
     "http_429": 0,
@@ -314,18 +408,41 @@ _STATS: dict[str, int] = {
     "cached_prompt_tokens": 0,
     "cache_write_tokens": 0,
     "completion_tokens": 0,
+    "reasoning_tokens": 0,
+    "provider_cost_usd": 0.0,
+    "estimated_cost_usd": 0.0,
 }
+_MODEL_STATS: dict[str, dict[str, Any]] = {}
 
 
-def _bump_stat(key: str, delta: int = 1) -> None:
+def _bump_stat(key: str, delta: int | float = 1, *, model: str | None = None) -> None:
     with _STATS_LOCK:
         _STATS[key] = _STATS.get(key, 0) + delta
+        if model:
+            ms = _MODEL_STATS.setdefault(model, {
+                "requests": 0, "retries": 0, "http_429": 0,
+                "prompt_tokens": 0, "cached_prompt_tokens": 0, "cache_write_tokens": 0,
+                "completion_tokens": 0, "reasoning_tokens": 0,
+                "provider_cost_usd": 0.0, "estimated_cost_usd": 0.0,
+            })
+            if key in ms:
+                ms[key] = ms[key] + delta
 
 
 def get_client_stats() -> dict[str, Any]:
-    """Return live transport reliability & AIMD throughput telemetry."""
+    """Return live transport reliability, token/cache totals, estimated USD cost, and per-model breakdown."""
     with _STATS_LOCK:
         out: dict[str, Any] = dict(_STATS)
+        out["estimated_cost_usd"] = round(float(out.get("estimated_cost_usd") or 0.0), 6)
+        out["provider_cost_usd"] = round(float(out.get("provider_cost_usd") or 0.0), 6)
+        out["cost_by_model"] = {
+            m: {
+                **d,
+                "estimated_cost_usd": round(float(d.get("estimated_cost_usd") or 0.0), 6),
+                "provider_cost_usd": round(float(d.get("provider_cost_usd") or 0.0), 6),
+            }
+            for m, d in sorted(_MODEL_STATS.items())
+        }
     with _CTRL_LOCK:
         out["models"] = {m: c.snapshot() for m, c in _CONTROLLERS.items()}
     out["http2"] = False
@@ -1017,11 +1134,26 @@ def chat_completion(
         usage = data.get("usage") or {}
         ptok = int(usage.get("prompt_tokens") or 0)
         ctok = int(usage.get("completion_tokens") or 0)
+        rtok = int(((usage.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0)
         cached_tok, write_tok = extract_cache_usage(usage)
-        _bump_stat("prompt_tokens", ptok)
-        _bump_stat("cached_prompt_tokens", cached_tok)
-        _bump_stat("cache_write_tokens", write_tok)
-        _bump_stat("completion_tokens", ctok)
+        prov_cost = extract_provider_cost_usd(usage)
+        call_est_cost = estimate_cost_usd(
+            model,
+            prompt_tokens=ptok,
+            completion_tokens=ctok,
+            cached_prompt_tokens=cached_tok,
+            cache_write_tokens=write_tok,
+            provider_cost_usd=prov_cost,
+        )
+        data["_estimated_cost_usd"] = call_est_cost
+        data["_provider_cost_usd"] = prov_cost
+        _bump_stat("prompt_tokens", ptok, model=model)
+        _bump_stat("cached_prompt_tokens", cached_tok, model=model)
+        _bump_stat("cache_write_tokens", write_tok, model=model)
+        _bump_stat("completion_tokens", ctok, model=model)
+        _bump_stat("reasoning_tokens", rtok, model=model)
+        _bump_stat("provider_cost_usd", prov_cost, model=model)
+        _bump_stat("estimated_cost_usd", call_est_cost, model=model)
         # Count uncached tokens toward TPM pacer so 85% prompt cache hits never self-throttle throughput
         uncached_tok = max(0, ptok - cached_tok) + ctok
         ctrl.record_success(uncached_tok)

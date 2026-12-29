@@ -147,6 +147,18 @@ class MonitorAndCoTTests(unittest.TestCase):
             self.assertEqual(llm_rep["by_family"]["universal"]["llm_cot_monitor"]["tpr"], 1.0)
             self.assertEqual(llm_rep["by_family"]["swarm-unique"]["llm_cot_monitor"]["tpr"], 0.0)
 
+        # Verify cache-aware rate-card & provider cost estimation
+        c_opus = client.estimate_cost_usd(
+            "global.anthropic.claude-opus-5-6",
+            prompt_tokens=100_000,
+            cached_prompt_tokens=80_000,
+            cache_write_tokens=10_000,
+            completion_tokens=4_000,
+        )
+        # uncached 10k * $5 + cached 80k * $0.50 + write 10k * $6.25 + out 4k * $25 = $0.05 + $0.04 + $0.0625 + $0.10 = $0.2525
+        self.assertAlmostEqual(c_opus, 0.2525, places=5)
+        self.assertEqual(client.estimate_cost_usd("sol", prompt_tokens=1000, completion_tokens=500, provider_cost_usd=0.042), 0.042)
+
 
 if __name__ == "__main__":
     unittest.main()

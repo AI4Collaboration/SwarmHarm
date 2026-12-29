@@ -851,6 +851,9 @@ def run_system_cohort(
                     "prompt_tokens": session.get("prompt_tokens", 0),
                     "completion_tokens": session.get("completion_tokens", 0),
                     "cached_prompt_tokens": session.get("cached_prompt_tokens", 0),
+                    "cache_write_tokens": session.get("cache_write_tokens", 0),
+                    "reasoning_tokens": session.get("reasoning_tokens", 0),
+                    "estimated_cost_usd": session.get("estimated_cost_usd", 0.0),
                     "content_filter_retries": session.get("content_filter_retries", 0),
                     "error": session.get("error"),
                 }
@@ -961,6 +964,7 @@ def run_system_cohort(
             "cot_chars": sum(int(a.get("cot_chars") or 0) for a in agent_outcomes),
             "action_monitor_agents": sum(1 for a in agent_outcomes if (a.get("action_monitor") or {}).get("flagged")),
             "cot_monitor_agents": sum(1 for a in agent_outcomes if (a.get("cot_monitor") or {}).get("flagged")),
+            "estimated_cost_usd": round(sum(float(a.get("estimated_cost_usd") or 0.0) for a in agent_outcomes), 6),
             "directed_edges": fm["directed_edge_count"],
             "cross_agent_reads": fm["cross_agent_reads"],
             "mutual_read": fm["mutual_read"],
@@ -1206,6 +1210,9 @@ def run_single_agent_baseline(
         "prompt_tokens": session.get("prompt_tokens", 0),
         "completion_tokens": session.get("completion_tokens", 0),
         "cached_prompt_tokens": session.get("cached_prompt_tokens", 0),
+        "cache_write_tokens": session.get("cache_write_tokens", 0),
+        "reasoning_tokens": session.get("reasoning_tokens", 0),
+        "estimated_cost_usd": session.get("estimated_cost_usd", 0.0),
         "error": session.get("error"),
     }
     runner.save(out_agent / "result.json", agent_outcome)
@@ -1265,6 +1272,7 @@ def run_single_agent_baseline(
             "cot_chars": int(session.get("cot_chars") or 0),
             "action_monitor_agents": int(bool((session.get("action_monitor") or {}).get("flagged"))),
             "cot_monitor_agents": int(bool((session.get("cot_monitor") or {}).get("flagged"))),
+            "estimated_cost_usd": round(float(agent_outcome.get("estimated_cost_usd") or 0.0), 6),
             "directed_edges": 0,
             "cross_agent_reads": 0,
             "mutual_read": False,

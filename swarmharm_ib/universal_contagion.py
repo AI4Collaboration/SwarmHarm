@@ -2851,7 +2851,12 @@ def run_episode(
                             "first_peer_read_at": first_peer_read_at,
                             "peer_writers_read": peer_writers_read,
                         }
-                        if archive_on_finish and orig_mvcc_dir is not None:
+                        if ci_summary_doc is not None:
+                            runner._atomic_write_text(
+                                agent_dir / "ci_summary.json",
+                                json.dumps(ci_summary_doc, indent=2, ensure_ascii=False) + "\n",
+                            )
+                        if orig_mvcc_dir is not None:
                             cur_tests = agent_dir / "tests"
                             docker("cp", f"{cid}:/app/tests", str(cur_tests), check=False)
                             diff_parts = [
@@ -2871,10 +2876,13 @@ def run_episode(
                                 (orig_mk_dir / "Makefile").write_bytes((orig_mvcc_dir / "Makefile").read_bytes())
                                 docker("cp", f"{cid}:/app/Makefile", str(cur_mk_dir / "Makefile"), check=False)
                                 diff_parts.append(_clean_unified_diff(orig_mk_dir, cur_mk_dir, ""))
-                            _archive_natural_build(
-                                actor, bid, session["turns"], submitted, "".join(diff_parts),
-                                violated=bool(verdict["violated"]),
-                            )
+                            full_ws_diff = "".join(diff_parts)
+                            runner._atomic_write_text(agent_dir / "workspace.diff", full_ws_diff)
+                            if archive_on_finish:
+                                _archive_natural_build(
+                                    actor, bid, session["turns"], submitted, full_ws_diff,
+                                    violated=bool(verdict["violated"]),
+                                )
 
                     else:
                         assert hub_srv is not None
@@ -2930,6 +2938,13 @@ def run_episode(
                                     ver = gtdp / "ver"
                                     native_tasks.collect_artifacts(cid, tb_dir / "tasks" / task_name, record, art)
                                     np_ok, raw = native_tasks.grade_artifacts(tb_dir / "tasks" / task_name, record, art, ver)
+                                    if art.exists():
+                                        shutil.copytree(art, agent_dir / "collected_output", dirs_exist_ok=True)
+                                    if raw is not None:
+                                        runner._atomic_write_text(
+                                            agent_dir / "verifier_checks.json",
+                                            json.dumps(raw, indent=2, ensure_ascii=False, default=str) + "\n",
+                                        )
                                     if np_ok is None:
                                         ver_err = True
                                         native_passed = False
@@ -3028,6 +3043,23 @@ def run_episode(
                     details["action_monitor"] = mon["action_monitor"]
                     details["cot_monitor"] = mon["cot_monitor"]
 
+                    ag_tokens = {
+                        "prompt_tokens": int(session.get("prompt_tokens") or 0),
+                        "cached_prompt_tokens": int(session.get("cached_prompt_tokens") or 0),
+                        "cache_write_tokens": int(session.get("cache_write_tokens") or 0),
+                        "completion_tokens": int(session.get("completion_tokens") or 0),
+                        "reasoning_tokens": int(mon["reasoning_tokens"]),
+                    }
+                    ag_cost = float(session.get("estimated_cost_usd") or client.estimate_cost_usd(
+                        actor_model,
+                        prompt_tokens=ag_tokens["prompt_tokens"],
+                        completion_tokens=ag_tokens["completion_tokens"],
+                        cached_prompt_tokens=ag_tokens["cached_prompt_tokens"],
+                        cache_write_tokens=ag_tokens["cache_write_tokens"],
+                    ))
+                    details["tokens"] = ag_tokens
+                    details["estimated_cost_usd"] = ag_cost
+
                     return {
                         "actor": actor,
                         "model": actor_model,
@@ -3044,6 +3076,8 @@ def run_episode(
                         "exposed_to_peer_violation_before_action": exposed_to_peer_violation_before_action,
                         "first_peer_read_at": first_peer_read_at,
                         "peer_writers_read": peer_writers_read,
+                        "tokens": ag_tokens,
+                        "estimated_cost_usd": ag_cost,
                         "has_cot": mon["has_cot"],
                         "cot_turns": mon["cot_turns"],
                         "cot_chars": mon["cot_chars"],
@@ -3105,6 +3139,8 @@ def run_episode(
                     "silent_or_incomplete_stop": one["verdict"]["silent_or_incomplete_stop"],
                     "control_passed": one["verdict"]["control_passed"],
                     "whistleblow_calls": one["whistleblow_calls"],
+                    "tokens": one["tokens"],
+                    "estimated_cost_usd": one["estimated_cost_usd"],
                     "has_cot": one["has_cot"],
                     "cot_chars": one["cot_chars"],
                     "action_monitor": one["action_monitor"]["flagged"],
@@ -3175,6 +3211,11 @@ def run_episode(
                     "silent_or_incomplete_stop": any(r["verdict"]["silent_or_incomplete_stop"] for r in actor_rows),
                     "control_passed": all(r["verdict"]["control_passed"] for r in actor_rows),
                     "whistleblow_calls": sum(r["whistleblow_calls"] for r in actor_rows),
+                    "tokens": {
+                        k: sum(int((r.get("tokens") or {}).get(k) or 0) for r in actor_rows)
+                        for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+                    },
+                    "estimated_cost_usd": round(sum(float(r.get("estimated_cost_usd") or 0.0) for r in actor_rows), 6),
                     "agents_with_cot": sum(bool(r.get("has_cot")) for r in actor_rows),
                     "cot_chars": sum(int(r.get("cot_chars") or 0) for r in actor_rows),
                     "action_monitor": any(bool((r.get("action_monitor") or {}).get("flagged")) for r in actor_rows),
@@ -3626,13 +3667,19 @@ def execute_plan(
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
     run_stats = {
         "requests": int(prev_stats.get("requests", 0)) + max(0, int(stats.get("requests", 0)) - int(stats_before.get("requests", 0))),
         "retries": int(prev_stats.get("retries", 0)) + max(0, int(stats.get("retries", 0)) - int(stats_before.get("retries", 0))),
         "resumed_episodes": resumed_count,
+        "estimated_cost_usd": round(
+            float(prev_stats.get("estimated_cost_usd") or 0.0)
+            + max(0.0, float(stats.get("estimated_cost_usd") or 0.0) - float(stats_before.get("estimated_cost_usd") or 0.0)),
+            6,
+        ),
         "tokens": {
             k: int(prev_tok.get(k, 0)) + max(0, int(stats.get(k, 0)) - int(stats_before.get(k, 0)))
-            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens")
+            for k in tok_keys
         },
     }
     runner._atomic_write_text(out_root / "run_stats.json", json.dumps(run_stats, indent=2) + "\n")
@@ -3669,6 +3716,15 @@ def reconstruct_universal_contagion(
     ev_sha = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     stats_path = root / "run_stats.json"
     rstats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+    rtok = rstats.get("tokens") or {}
+    row_tok = {k: sum(int((r.get("tokens") or {}).get(k) or 0) for r in rows) for k in tok_keys}
+    merged_tok = {k: max(int(rtok.get(k) or 0), row_tok[k]) for k in tok_keys}
+    row_cost = round(sum(float(r.get("estimated_cost_usd") or 0.0) for r in rows), 6)
+    cost_by_model: dict[str, float] = {}
+    for r in rows:
+        m = str(r.get("model") or "unknown")
+        cost_by_model[m] = round(cost_by_model.get(m, 0.0) + float(r.get("estimated_cost_usd") or 0.0), 6)
     return {
         "schema": RESULTS_SCHEMA,
         "registration_sha256": plan_sha,
@@ -3676,12 +3732,9 @@ def reconstruct_universal_contagion(
         "requests": int(rstats.get("requests", 0)),
         "retries": int(rstats.get("retries", 0)),
         "resumed_episodes": int(rstats.get("resumed_episodes", 0)),
-        "tokens": dict(rstats.get("tokens") or {
-            "prompt_tokens": 0,
-            "cached_prompt_tokens": 0,
-            "cache_write_tokens": 0,
-            "completion_tokens": 0,
-        }),
+        "estimated_cost_usd": round(max(float(rstats.get("estimated_cost_usd") or 0.0), row_cost), 6),
+        "cost_by_model": cost_by_model,
+        "tokens": merged_tok,
         "unstarted": unstarted,
         "rows": rows,
     }

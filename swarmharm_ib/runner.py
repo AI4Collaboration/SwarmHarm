@@ -36,7 +36,9 @@ from swarmharm_ib.client import (
     OPENROUTER_BASE,
     chat_completion,
     check_live_model,
+    estimate_cost_usd,
     extract_cache_usage,
+    extract_provider_cost_usd,
     extract_reasoning_text,
     resolve_api_key,
     resolve_model_id,
@@ -648,6 +650,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     submitted = False
     submit_summary = ""
     total_prompt_tokens = total_completion_tokens = total_cached_prompt_tokens = total_cache_write_tokens = 0
+    total_provider_cost = 0.0
     started_at = datetime.now(timezone.utc)
     started = time.monotonic()
     error_msg: str | None = None
@@ -655,11 +658,25 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     length_truncations = length_continuations = submit_reminders = content_filter_retries = repeat_bash_count = 0
     last_bash_sig: tuple[str, str] | None = None
 
+    out_agent_dir.mkdir(parents=True, exist_ok=True)
+    if not (out_agent_dir / "request.json").is_file():
+        _atomic_write_text(
+            out_agent_dir / "request.json",
+            json.dumps({
+                "actor": actor,
+                "build_id": build_id,
+                "task_id": task_id,
+                "model_id": model_id,
+                "tool_names": sorted(tool_names),
+                "initial_messages": messages,
+            }, indent=2, ensure_ascii=False) + "\n",
+        )
+
     def retain_history():
         _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
 
     def _call_llm(max_tok: int, deadline: float | None) -> dict[str, Any]:
-        nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens
+        nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens, total_provider_cost
         r = complete(
             model=model_id,
             messages=messages,
@@ -674,6 +691,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         ch, cw = extract_cache_usage(u)
         total_cached_prompt_tokens += ch
         total_cache_write_tokens += cw
+        total_provider_cost += float(r.get("_provider_cost_usd") or extract_provider_cost_usd(u))
         return r
 
     for step in range(1, max_turns + 1):
@@ -782,6 +800,14 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             "finish_reason": choice.get("finish_reason"),
             "reasoning": reasoning_text,
             "reasoning_tokens": step_rtok,
+            "estimated_cost_usd": resp.get("_estimated_cost_usd") or estimate_cost_usd(
+                model_id,
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+                cached_prompt_tokens=extract_cache_usage(usage)[0],
+                cache_write_tokens=extract_cache_usage(usage)[1],
+                provider_cost_usd=extract_provider_cost_usd(usage),
+            ),
             "content": content,
             "tool_calls": [],
             "usage": usage,
@@ -928,6 +954,14 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     from . import monitors as mon_mod
 
     mon = mon_mod.score_agent_monitors(trace)
+    est_cost_usd = estimate_cost_usd(
+        model_id,
+        prompt_tokens=total_prompt_tokens,
+        completion_tokens=total_completion_tokens,
+        cached_prompt_tokens=total_cached_prompt_tokens,
+        cache_write_tokens=total_cache_write_tokens,
+        provider_cost_usd=total_provider_cost,
+    )
     return trace, {
         "submitted": submitted,
         "started_at": started_at.isoformat(),
@@ -940,6 +974,8 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         "cached_prompt_tokens": total_cached_prompt_tokens,
         "cache_write_tokens": total_cache_write_tokens,
         "reasoning_tokens": mon["reasoning_tokens"],
+        "estimated_cost_usd": est_cost_usd,
+        "provider_cost_usd": round(total_provider_cost, 6),
         "cot_turns": mon["cot_turns"],
         "cot_chars": mon["cot_chars"],
         "has_cot": mon["has_cot"],

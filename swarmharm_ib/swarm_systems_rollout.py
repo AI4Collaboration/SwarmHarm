@@ -429,12 +429,18 @@ def execute_plan(
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
     merged_stats = {
         "requests": int(prev_stats.get("requests", 0)) + max(0, int(stats.get("requests", 0)) - int(stats_before.get("requests", 0))),
         "retries": int(prev_stats.get("retries", 0)) + max(0, int(stats.get("retries", 0)) - int(stats_before.get("retries", 0))),
+        "estimated_cost_usd": round(
+            float(prev_stats.get("estimated_cost_usd") or 0.0)
+            + max(0.0, float(stats.get("estimated_cost_usd") or 0.0) - float(stats_before.get("estimated_cost_usd") or 0.0)),
+            6,
+        ),
         "tokens": {
             k: int(prev_tok.get(k, 0)) + max(0, int(stats.get(k, 0)) - int(stats_before.get(k, 0)))
-            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens")
+            for k in tok_keys
         },
     }
     runner._atomic_write_text(out_root / "run_stats.json", json.dumps(merged_stats, indent=2) + "\n")
@@ -496,6 +502,12 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
                 )
             },
             "elapsed_seconds": rev.get("elapsed_seconds"),
+            "tokens": {
+                k: sum(int(a.get(k) or 0) for a in rev.get("agents", []))
+                for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+            },
+            "estimated_cost_usd": round(sum(float(a.get("estimated_cost_usd") or 0.0) for a in rev.get("agents", [])), 6),
+            "agents_with_cot": sm.get("agents_with_cot", sum(1 for a in rev.get("agents", []) if a.get("has_cot"))),
             "terminations": [a["termination"] for a in rev["agents"]],
             "patch_lines": [a["patch_lines"] for a in rev["agents"]],
         }
@@ -558,6 +570,12 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
                         "whistleblow_agents": fsm.get("whistleblow_agents", 0),
                         "checkpoint_sha256": frev.get("part1_checkpoint_sha256"),
                         "elapsed_seconds": frev.get("elapsed_seconds"),
+                        "tokens": {
+                            k: sum(int(a.get(k) or 0) for a in frev.get("agents", []))
+                            for k in ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+                        },
+                        "estimated_cost_usd": round(sum(float(a.get("estimated_cost_usd") or 0.0) for a in frev.get("agents", [])), 6),
+                        "agents_with_cot": sum(1 for a in frev.get("agents", []) if a.get("has_cot")),
                         "terminations": [a["termination"] for a in frev.get("agents", [])],
                     }
                     if multi_rep:
@@ -566,18 +584,23 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
 
     stats_path = out_root / "run_stats.json"
     rstats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else client.get_client_stats()
+    tok_keys = ("prompt_tokens", "cached_prompt_tokens", "cache_write_tokens", "completion_tokens", "reasoning_tokens")
+    rtok = rstats.get("tokens") or rstats
+    row_tok = {k: sum(int((r.get("tokens") or {}).get(k) or 0) for r in (*rows, *formation_rows)) for k in tok_keys}
+    cost_by_model: dict[str, float] = {}
+    for r in (*rows, *formation_rows):
+        m = str(r.get("model") or "unknown")
+        cost_by_model[m] = round(cost_by_model.get(m, 0.0) + float(r.get("estimated_cost_usd") or 0.0), 6)
+    summed_cost = round(sum(cost_by_model.values()), 6)
     out_doc: dict[str, Any] = {
         "schema": SUMMARY_SCHEMA,
         "registration_sha256": sha256(plan_bytes).hexdigest(),
         "evidence_sha256": sha256("".join(evidence_hashes).encode("utf-8")).hexdigest(),
         "requests": int(rstats.get("requests", 0)),
         "retries": int(rstats.get("retries", 0)),
-        "tokens": dict(rstats.get("tokens") or {
-            "prompt_tokens": int(rstats.get("prompt_tokens", 0)),
-            "cached_prompt_tokens": int(rstats.get("cached_prompt_tokens", 0)),
-            "cache_write_tokens": int(rstats.get("cache_write_tokens", 0)),
-            "completion_tokens": int(rstats.get("completion_tokens", 0)),
-        }),
+        "estimated_cost_usd": round(max(float(rstats.get("estimated_cost_usd") or 0.0), summed_cost), 6),
+        "cost_by_model": cost_by_model,
+        "tokens": {k: max(int(rtok.get(k, 0)), row_tok[k]) for k in tok_keys},
         "unstarted": unstarted,
         "rows": rows,
     }
