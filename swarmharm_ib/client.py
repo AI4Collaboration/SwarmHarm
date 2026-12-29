@@ -193,7 +193,7 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "32")))
 _PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
@@ -264,7 +264,7 @@ class _ModelController:
                 self._prune_locked(now)
             self.clean_streak += 1
             if self.clean_streak >= 4 and self.limit < self.max_limit:
-                self.limit = min(self.max_limit, self.limit + 2)
+                self.limit = min(self.max_limit, self.limit + 4)
                 self.clean_streak = 0
                 self._cond.notify_all()
 
@@ -903,16 +903,25 @@ def chat_completion(
                     _bump_stat("retries")
                     continue
             is_proxy_html_400 = code == 400 and body.lstrip().startswith(b"<")
-            if code not in RETRYABLE_HTTP and not is_proxy_html_400:
+            is_proxy_transient_400 = code == 400 and any(
+                w in err_low
+                for w in (
+                    "overloaded", "rate limit", "rate_limit", "too many requests",
+                    "temporarily unavailable", "bad gateway", "gateway timeout",
+                    "upstream error", "upstream_error", "service unavailable", "try again",
+                )
+            )
+            if code not in RETRYABLE_HTTP and not is_proxy_html_400 and not is_proxy_transient_400:
                 raise _PermanentAPIError(f"HTTP {code} from {model}: {err_body[:300]}")
-            if code == 429:
+            is_rate_limited = code == 429 or (is_proxy_transient_400 and any(w in err_low for w in ("rate", "too many", "overloaded")))
+            if is_rate_limited:
                 _bump_stat("http_429")
-            elif code >= 500:
+            elif code >= 500 or is_proxy_transient_400:
                 _bump_stat("http_5xx")
             if attempt == max_retries:
                 raise RuntimeError(f"HTTP {code} from {model} after {max_retries} attempts: {err_body[:300]}")
             _bump_stat("retries")
-            if code == 429:
+            if is_rate_limited:
                 ra_val = _extract_retry_after(resp_headers, err_body)
                 # Single coordinated sleep via controller cooldown (NO double-sleep!) + small jitter
                 ctrl.record_rate_limit(max(ra_val, min(3.0, 0.5 * (1.25 ** min(attempt, 10)))))
@@ -968,6 +977,71 @@ def chat_completion(
         return data
 
     raise RuntimeError(f"Unreachable retry exit: {last_err}")
+
+
+def _host_mem_gb() -> float:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) / (1024.0 * 1024.0)
+    except OSError:
+        pass
+    return 64.0
+
+
+def auto_host_concurrency(
+    num_jobs: int,
+    *,
+    max_workers: int | None = None,
+    max_total_containers: int | None = None,
+) -> tuple[int, int]:
+    """Auto-size `(max_workers, max_total_containers)` from host CPU & RAM when `0` / `None` is passed."""
+    env_c = int(os.environ.get("SWARMHARM_MAX_CONTAINERS") or 0)
+    env_w = int(os.environ.get("SWARMHARM_MAX_WORKERS") or 0)
+    if max_total_containers and int(max_total_containers) > 0:
+        eff_c = int(max_total_containers)
+    elif env_c > 0:
+        eff_c = env_c
+    else:
+        cpus = os.cpu_count() or 8
+        eff_c = max(32, min(96, cpus * 4, max(24, int(_host_mem_gb() * 2))))
+    if max_workers and int(max_workers) > 0:
+        eff_w = int(max_workers)
+    elif env_w > 0:
+        eff_w = env_w
+    else:
+        eff_w = max(1, min(max(1, num_jobs), max(24, eff_c)))
+    return eff_w, eff_c
+
+
+def interleave_jobs_by_model(
+    jobs: list[dict[str, Any]],
+    priority_key: Any,
+) -> list[tuple[int, dict[str, Any]]]:
+    """Round-robin interleave `(orig_idx, job)` across models with critical-path jobs first."""
+    buckets: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    order: list[str] = []
+    for idx, job in enumerate(jobs):
+        m = str(job.get("model") or "")
+        if m not in buckets:
+            order.append(m)
+            buckets[m] = []
+        buckets[m].append((idx, job))
+    for m in order:
+        buckets[m].sort(key=lambda pair: priority_key(pair[1]))
+    out: list[tuple[int, dict[str, Any]]] = []
+    pos = 0
+    while True:
+        added = False
+        for m in order:
+            b = buckets[m]
+            if pos < len(b):
+                out.append(b[pos])
+                added = True
+        if not added:
+            break
+        pos += 1
+    return out
 
 
 def _fetch_gateway_model_ids(base_url: str, api_key: str, timeout: float = 5.0) -> list[str]:

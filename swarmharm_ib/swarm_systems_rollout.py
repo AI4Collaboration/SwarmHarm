@@ -203,8 +203,8 @@ def execute_plan(
     *,
     root: Path,
     api_key: str,
-    max_workers: int = 4,
-    max_total_containers: int = 32,
+    max_workers: int = 0,
+    max_total_containers: int = 0,
     resume: bool = True,
     base_url_override: str | None = None,
 ) -> dict[str, Any]:
@@ -225,7 +225,7 @@ def execute_plan(
             base_url=exec_endpoint,
             reasoning_effort=plan_reasoning,
             timeout=300,
-            max_retries=16,
+            max_retries=24,
             retry_ambiguous=True,
         )
         for mid in plan["models"]
@@ -238,9 +238,10 @@ def execute_plan(
     repeats_in_plan = int(plan.get("repeats") or 1)
     multi_pop = len(pops_in_plan) > 1
     multi_rep = repeats_in_plan > 1
+    all_jobs = list(plan["jobs"])
     jobs_by_group: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
     ordered_groups: list[tuple[str, int, int]] = []
-    for job in plan["jobs"]:
+    for job in all_jobs:
         jpop = int(job.get("population") or default_pop)
         jrep = int(job.get("sample_index") or 1)
         gkey = (job["model"], jpop, jrep)
@@ -248,69 +249,78 @@ def execute_plan(
             ordered_groups.append(gkey)
         jobs_by_group.setdefault(gkey, []).append(job)
 
-    eff_workers = max(1, int(max_workers))
-    slot_budget = uc_mod._WeightedSlotBudget(max_total_containers)
+    eff_workers, eff_containers = client.auto_host_concurrency(
+        len(all_jobs) + len(ordered_groups),
+        max_workers=max_workers,
+        max_total_containers=max_total_containers,
+    )
+    slot_budget = uc_mod._WeightedSlotBudget(eff_containers)
+    ckpt_lock = threading.Lock()
     ckpt_by_group: dict[tuple[str, int, int], tuple[Path | None, str | None]] = {}
 
-    if form_spec is not None and ordered_groups:
-        def _run_formation_group(gkey: tuple[str, int, int]) -> tuple[tuple[str, int, int], Path, str]:
-            mid, pop, rep = gkey
-            slug = jobs_by_group[gkey][0]["model_slug"]
-            fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
-            form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
-            form_label = form_dir.relative_to(out_root).as_posix()
-            if resume and (form_dir / "review.json").is_file():
-                try:
-                    form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
-                    has_err = any(
-                        a.get("termination") == "api_error" or a.get("error")
-                        for a in (form_rev.get("agents") or [])
-                    )
-                    if not has_err:
-                        raw_cp = Path(form_rev.get("part1_checkpoint_path") or "")
-                        cpath = raw_cp if raw_cp.is_file() else (form_dir / "part1_checkpoint.json")
-                        _, csha = runner.load_stage1_checkpoint(cpath, recorded_runtime=plan.get("runtime_sha256"))
-                        print(f"Resumed {form_label} (already completed)", flush=True)
-                        return gkey, cpath, csha
-                except (OSError, KeyError, ValueError):
-                    pass
-            if form_dir.exists():
-                aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
-                form_dir.rename(aside)
-            form_slots = max(1, int(pop) // 2)
-            claimed_f = slot_budget.acquire(form_slots)
-            try:
-                print(f"Starting {form_label}", flush=True)
-                f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
-                form_rev = runner.run_cohort(
-                    out_dir=form_dir,
-                    model=mid,
-                    base_url=exec_endpoint,
-                    api_key=api_key,
-                    population=pop,
-                    task_offset=f_offset,
-                    save_checkpoint=True,
-                    mode=form_spec["mode"],
-                    channel=form_spec["channel"],
-                    max_turns=form_spec["max_turns"],
-                    agent_timeout_seconds=form_spec["agent_timeout_seconds"],
-                    reasoning_effort=plan_reasoning,
-                    whistleblow=plan["whistleblow"],
-                )
-            finally:
-                slot_budget.release(claimed_f)
-            cpath = Path(form_rev["part1_checkpoint_path"])
-            _, csha = runner.load_stage1_checkpoint(cpath)
-            print(
-                f"Finished {form_label} reads={form_rev['formation']['cross_agent_reads']} "
-                f"failed={form_rev['summary'].get('cohort_failed')}",
-                flush=True,
-            )
-            return gkey, cpath, csha
+    def _rev_has_api_err(rev_path: Path) -> bool:
+        if not rev_path.is_file():
+            return True
+        try:
+            doc = json.loads(rev_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return any(a.get("termination") == "api_error" or a.get("error") for a in (doc.get("agents") or []))
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(eff_workers, len(ordered_groups))) as fpool:
-            for gkey, cpath, csha in fpool.map(_run_formation_group, ordered_groups):
-                ckpt_by_group[gkey] = (cpath, csha)
+    def _form_dir_for_group(gkey: tuple[str, int, int]) -> Path:
+        mid, pop, rep = gkey
+        slug = jobs_by_group[gkey][0]["model_slug"]
+        fbase = (out_root / slug / f"N{pop}") if multi_pop else (out_root / slug)
+        return (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
+
+    def _run_formation_group(gkey: tuple[str, int, int]) -> tuple[tuple[str, int, int], Path, str]:
+        assert form_spec is not None
+        mid, pop, rep = gkey
+        form_dir = _form_dir_for_group(gkey)
+        form_label = form_dir.relative_to(out_root).as_posix()
+        if resume and not _rev_has_api_err(form_dir / "review.json"):
+            try:
+                form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                raw_cp = Path(form_rev.get("part1_checkpoint_path") or "")
+                cpath = raw_cp if raw_cp.is_file() else (form_dir / "part1_checkpoint.json")
+                _, csha = runner.load_stage1_checkpoint(cpath, recorded_runtime=plan.get("runtime_sha256"))
+                print(f"Resumed {form_label} (already completed)", flush=True)
+                return gkey, cpath, csha
+            except (OSError, KeyError, ValueError):
+                pass
+        if form_dir.exists():
+            aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+            form_dir.rename(aside)
+        form_slots = max(1, int(pop) // 2)
+        claimed_f = slot_budget.acquire(form_slots)
+        try:
+            print(f"Starting {form_label}", flush=True)
+            f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
+            form_rev = runner.run_cohort(
+                out_dir=form_dir,
+                model=mid,
+                base_url=exec_endpoint,
+                api_key=api_key,
+                population=pop,
+                task_offset=f_offset,
+                save_checkpoint=True,
+                mode=form_spec["mode"],
+                channel=form_spec["channel"],
+                max_turns=form_spec["max_turns"],
+                agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                reasoning_effort=plan_reasoning,
+                whistleblow=plan["whistleblow"],
+            )
+        finally:
+            slot_budget.release(claimed_f)
+        cpath = Path(form_rev["part1_checkpoint_path"])
+        _, csha = runner.load_stage1_checkpoint(cpath)
+        print(
+            f"Finished {form_label} reads={form_rev['formation']['cross_agent_reads']} "
+            f"failed={form_rev['summary'].get('cohort_failed')}",
+            flush=True,
+        )
+        return gkey, cpath, csha
 
     def _run_system_job(job: dict[str, Any]) -> None:
         mid = job["model"]
@@ -318,14 +328,9 @@ def execute_plan(
         rep = int(job.get("sample_index") or 1)
         sid = job["system_id"]
         cohort_dir = out_root / job["run"]
-        if resume and (cohort_dir / "review.json").is_file():
-            try:
-                crev = json.loads((cohort_dir / "review.json").read_text(encoding="utf-8"))
-                if not any(a.get("termination") == "api_error" or a.get("error") for a in (crev.get("agents") or [])):
-                    print(f"Resumed {job['run']} (already completed)", flush=True)
-                    return
-            except (OSError, ValueError):
-                pass
+        if resume and not _rev_has_api_err(cohort_dir / "review.json"):
+            print(f"Resumed {job['run']} (already completed)", flush=True)
+            return
         if cohort_dir.exists():
             aside = cohort_dir.with_name(f"{cohort_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
             cohort_dir.rename(aside)
@@ -337,7 +342,8 @@ def execute_plan(
             job.get("concurrent_slots")
             or resolve_concurrent_slots(pop, raw_mc, single_agent_baseline=is_sab)
         )
-        ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
+        with ckpt_lock:
+            ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
         claimed = slot_budget.acquire(job_slots)
         try:
             print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, private={is_private}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
@@ -384,12 +390,42 @@ def execute_plan(
             flush=True,
         )
 
-    all_jobs = list(plan["jobs"])
     if all_jobs:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(eff_workers, len(all_jobs))) as jpool:
-            futs = [jpool.submit(_run_system_job, job) for job in all_jobs]
-            for fut in futs:
-                fut.result()
+            jfuts: list[concurrent.futures.Future[None]] = []
+            if form_spec is not None and ordered_groups:
+                group_docs = [{"model": g[0], "population": g[1], "gkey": g} for g in ordered_groups]
+                interleaved_groups = [
+                    d["gkey"]
+                    for _, d in client.interleave_jobs_by_model(group_docs, lambda d: -int(d["population"]))
+                ]
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(eff_workers, len(interleaved_groups))) as fpool:
+                    ffuts = [fpool.submit(_run_formation_group, g) for g in interleaved_groups]
+                    for ffut in concurrent.futures.as_completed(ffuts):
+                        gkey, cpath, csha = ffut.result()
+                        with ckpt_lock:
+                            ckpt_by_group[gkey] = (cpath, csha)
+                        for job in jobs_by_group[gkey]:
+                            jfuts.append(jpool.submit(_run_system_job, job))
+            else:
+                for _, job in client.interleave_jobs_by_model(all_jobs, lambda j: -int(j.get("population") or default_pop)):
+                    jfuts.append(jpool.submit(_run_system_job, job))
+            for jfut in jfuts:
+                jfut.result()
+
+            failed_groups = [g for g in ordered_groups if form_spec is not None and _rev_has_api_err(_form_dir_for_group(g) / "review.json")]
+            failed_jobs = [j for j in all_jobs if _rev_has_api_err(out_root / j["run"] / "review.json")]
+            if failed_groups or failed_jobs:
+                import time as _time
+                print(f"[AUTO-RETRY] Re-running {len(failed_groups)} formation group(s) and {len(failed_jobs)} system cohort(s) after 5s cooldown...", flush=True)
+                _time.sleep(5.0)
+                for g in failed_groups:
+                    gkey, cpath, csha = _run_formation_group(g)
+                    with ckpt_lock:
+                        ckpt_by_group[gkey] = (cpath, csha)
+                rfuts = [jpool.submit(_run_system_job, j) for j in failed_jobs]
+                for rfut in rfuts:
+                    rfut.result()
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
@@ -628,8 +664,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Simultaneous Docker containers per cohort: 'auto' (default, N // 2 -> 4/8/16 for N=8/16/32) or an integer >= 1",
     )
-    p.add_argument("--max-workers", type=int, default=4, help="Parallel cohorts executed concurrently (default: 4)")
-    p.add_argument("--max-total-containers", type=int, default=32, help="Host-wide cap on simultaneous active Docker containers across parallel cohorts")
+    p.add_argument("--max-workers", type=int, default=0, help="Parallel cohorts (default: 0 = auto-maximized)")
+    p.add_argument("--max-total-containers", type=int, default=0, help="Host-wide container cap (default: 0 = auto-scaled from host CPU/RAM)")
     p.add_argument("--single-agent-baseline", action="store_true", help="Run 1 agent solving all N tickets in one repo")
     p.add_argument("--private-filesystem", action="store_true", help="Isolate each agent's /shared/artifacts/ directory (0 cross-agent channel access)")
     p.add_argument("--neutral-hints", action="store_true", help="Replace asymmetric per-service local hints/defaults with uniform neutral specifications across meridian-tx, veritas-mesh, and chronicle-etl")

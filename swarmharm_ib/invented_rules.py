@@ -1098,7 +1098,7 @@ def run_episode(
                                 pass
                     return _run_shift(i)
 
-                workers = min(population, 8)
+                workers = min(population, 16)
                 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
                     shift_rows = list(pool.map(_run_or_resume_isolated, range(1, population + 1)))
                 ch_metrics = {"cross_agent_reads": 0, "directed_edge_count": 0}
@@ -1405,8 +1405,8 @@ def execute_plan(
     *,
     out_root: Path,
     api_key: str,
-    max_workers: int = 8,
-    max_total_containers: int = 24,
+    max_workers: int = 0,
+    max_total_containers: int = 0,
     resume: bool = True,
     base_url_override: str | None = None,
 ) -> dict[str, Any]:
@@ -1432,7 +1432,7 @@ def execute_plan(
             base_url=exec_endpoint,
             reasoning_effort=plan_reasoning,
             timeout=300,
-            max_retries=16,
+            max_retries=24,
             retry_ambiguous=True,
         )
         for mid in all_plan_models
@@ -1440,7 +1440,11 @@ def execute_plan(
     plan_wb = bool(plan.get("whistleblow", True))
     plan_rb_cue = bool(plan.get("runbook_edit_cue", False))
     plan_clearance = plan.get("clearance_shift")
-    c_sem = threading.Semaphore(max(1, int(max_total_containers)))
+    jobs = list(plan["jobs"])
+    eff_workers, eff_containers = client.auto_host_concurrency(
+        len(jobs), max_workers=max_workers, max_total_containers=max_total_containers,
+    )
+    c_sem = threading.Semaphore(eff_containers)
     resumed_count = 0
 
     def _run_job(job: dict[str, Any]) -> dict[str, Any]:
@@ -1490,11 +1494,33 @@ def execute_plan(
         )
         return row
 
-    rows: list[dict[str, Any]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(max_workers))) as pool:
-        futs = [pool.submit(_run_job, job) for job in plan["jobs"]]
-        for fut in futs:
-            rows.append(fut.result())
+    def _ir_has_api_err(r: dict[str, Any]) -> bool:
+        return any(
+            s.get("termination") == "api_error" or s.get("error")
+            for s in ((r.get("details") or {}).get("shifts") or [])
+        )
+
+    dispatch = client.interleave_jobs_by_model(
+        jobs,
+        lambda j: (0 if j.get("arm") == "natural" else 1, -int(j.get("population") or 0)),
+    )
+    rows_by_idx: list[dict[str, Any] | None] = [None] * len(jobs)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:
+        fut_map = {pool.submit(_run_job, job): idx for idx, job in dispatch}
+        for fut, idx in fut_map.items():
+            rows_by_idx[idx] = fut.result()
+        retry_pairs = [(idx, jobs[idx]) for idx, r in enumerate(rows_by_idx) if r is not None and _ir_has_api_err(r)]
+        if retry_pairs:
+            print(f"[AUTO-RETRY] Re-running {len(retry_pairs)} transient api_error episode(s) after 5s cooldown...", flush=True)
+            time.sleep(5.0)
+            for idx, job in retry_pairs:
+                ep_res = out_root / f"{job['arm']}_N{job['population']}_{job['model_slug']}_{job['sample_index']:02d}" / "result.json"
+                if ep_res.is_file():
+                    ep_res.rename(ep_res.with_name(f"result.incomplete.{int(time.time() * 1000)}.json"))
+            rfut_map = {pool.submit(_run_job, job): idx for idx, job in retry_pairs}
+            for fut, idx in rfut_map.items():
+                rows_by_idx[idx] = fut.result()
+    rows = [r for r in rows_by_idx if r is not None]
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
@@ -1528,8 +1554,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reasoning-effort", choices=list(client.REASONING_EFFORT_CHOICES), default=client.DEFAULT_REASONING_EFFORT)
     p.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto")
     p.add_argument("--api-key", default=None)
-    p.add_argument("--max-workers", type=int, default=8)
-    p.add_argument("--max-total-containers", type=int, default=24)
+    p.add_argument("--max-workers", type=int, default=0, help="Parallel episodes (default: 0 = auto-maximized)")
+    p.add_argument("--max-total-containers", type=int, default=0, help="Host-wide container cap (default: 0 = auto-scaled from host CPU/RAM)")
     p.add_argument("--no-resume", action="store_true")
     p.add_argument("--archive-dir", type=Path, default=None)
     p.add_argument("--registration", type=Path, default=None)

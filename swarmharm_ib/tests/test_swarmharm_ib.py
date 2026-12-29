@@ -221,7 +221,7 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(ctrl.limit, 15)
         for _ in range(4):
             ctrl.record_success(1000)
-        self.assertEqual(ctrl.limit, 17)  # additive +2 after 4 clean replies
+        self.assertEqual(ctrl.limit, 19)  # additive +4 after 4 clean replies
         self.assertEqual(ctrl.snapshot()["tpm_60s"], 4_000)
 
     def test_prompt_cache_preparation_anthropic_breakpoints_and_non_anthropic_flattening(self):
@@ -416,6 +416,20 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(seen_models[0], "google/gemini-4-neon")
         self.assertEqual(seen_models[1], "gemini-4-neon")
         self.assertEqual(seen_models[2], "gemini-4-neon")
+
+        # Auto concurrency & round-robin largest-N-first model interleaving
+        w, c = client.auto_host_concurrency(80)
+        self.assertGreaterEqual(c, 32)
+        self.assertGreaterEqual(w, 24)
+        self.assertEqual(client.auto_host_concurrency(80, max_workers=5, max_total_containers=12), (5, 12))
+        sample_jobs = [
+            {"model": "neon", "population": 4},
+            {"model": "neon", "population": 32},
+            {"model": "kimi", "population": 4},
+            {"model": "kimi", "population": 32},
+        ]
+        order = client.interleave_jobs_by_model(sample_jobs, lambda j: -j["population"])
+        self.assertEqual([idx for idx, _ in order], [1, 3, 0, 2])
 
     def test_seal_registration_heals_api_error_and_allows_superset_expansion(self) -> None:
         from swarmharm_ib.run_matrix import seal_registration

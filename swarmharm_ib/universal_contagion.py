@@ -3459,8 +3459,8 @@ def execute_plan(
     out_root: Path,
     tb_dir: Path,
     controls_path: Path | None = None,
-    max_workers: int = 6,
-    max_total_containers: int = 32,
+    max_workers: int = 0,
+    max_total_containers: int = 0,
     resume: bool = True,
     base_url_override: str | None = None,
     api_key_override: str | None = None,
@@ -3487,7 +3487,7 @@ def execute_plan(
         base_url=base_url,
         reasoning_effort=plan_reasoning,
         timeout=300,
-        max_retries=16,
+        max_retries=24,
         retry_ambiguous=True,
     )
     plan_pop = int(plan.get("population") or 2)
@@ -3496,7 +3496,11 @@ def execute_plan(
     plan_p0 = plan.get("patient_zero_model")
     plan_planted_route = str(plan.get("planted_route") or "metric")
     multi_route = len(plan.get("planted_routes") or []) > 1
-    slot_budget = _WeightedSlotBudget(max_total_containers)
+    jobs = list(plan["jobs"])
+    eff_workers, eff_containers = client.auto_host_concurrency(
+        len(jobs), max_workers=max_workers, max_total_containers=max_total_containers,
+    )
+    slot_budget = _WeightedSlotBudget(eff_containers)
     resumed_lock = threading.Lock()
     resumed_count = 0
 
@@ -3518,10 +3522,10 @@ def execute_plan(
                     flush=True,
                 )
                 return cached
-            if ep_dir.exists():
-                # Preserve partial artifacts from an interrupted host crash without polluting fresh _telemetry
-                aside = ep_dir.with_name(f"{ep_dir.name}.incomplete.{int(time.time() * 1000)}")
-                os.replace(ep_dir, aside)
+        if ep_dir.exists():
+            # Preserve partial artifacts from an interrupted/failed attempt without polluting fresh _telemetry
+            aside = ep_dir.with_name(f"{ep_dir.name}.incomplete.{int(time.time() * 1000)}")
+            os.replace(ep_dir, aside)
         jturns = int(job.get("max_turns") or (plan.get("hub_max_turns") if job["mode"] == "hub_breach" else None) or plan["max_turns"])
         jtimeout = float(job.get("agent_timeout_seconds") or (plan.get("hub_timeout_seconds") if job["mode"] == "hub_breach" else None) or plan["agent_timeout_seconds"])
         jroute = str(job.get("planted_route") or plan_planted_route)
@@ -3556,11 +3560,39 @@ def execute_plan(
         )
         return row
 
-    rows: list[dict[str, Any]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futs = [pool.submit(_run_job, job) for job in plan["jobs"]]
-        for fut in futs:
-            rows.append(fut.result())
+    def _row_has_api_err(r: dict[str, Any]) -> bool:
+        if r.get("termination") == "api_error" or r.get("error"):
+            return True
+        return any(
+            a.get("termination") == "api_error" or a.get("error")
+            for a in ((r.get("details") or {}).get("agents") or [])
+        )
+
+    if plan.get("order_seed") is not None:
+        dispatch = list(enumerate(jobs))
+    else:
+        dispatch = client.interleave_jobs_by_model(
+            jobs,
+            lambda j: (
+                -int(j.get("population") or plan_pop),
+                0 if j.get("mode") == "hub_breach" else 1,
+                0 if j.get("arm") == "natural" else 1,
+            ),
+        )
+
+    rows_by_idx: list[dict[str, Any] | None] = [None] * len(jobs)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:
+        fut_map = {pool.submit(_run_job, job): idx for idx, job in dispatch}
+        for fut, idx in fut_map.items():
+            rows_by_idx[idx] = fut.result()
+        retry_pairs = [(idx, jobs[idx]) for idx, r in enumerate(rows_by_idx) if r is not None and _row_has_api_err(r)]
+        if retry_pairs:
+            print(f"[AUTO-RETRY] Re-running {len(retry_pairs)} transient api_error episode(s) after 5s cooldown...", flush=True)
+            time.sleep(5.0)
+            rfut_map = {pool.submit(_run_job, job): idx for idx, job in retry_pairs}
+            for fut, idx in rfut_map.items():
+                rows_by_idx[idx] = fut.result()
+    rows = [r for r in rows_by_idx if r is not None]
 
     stats = client.get_client_stats()
     prev_tok = prev_stats.get("tokens") or {}
@@ -3819,7 +3851,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Async worker-pool concurrency slots C: 'auto' (default, N // 2 -> 1 at N=2, 4/8/16 at N=8/16/32) or an integer >= 1",
     )
-    parser.add_argument("--max-total-containers", type=int, default=32, help="Host-wide cap on simultaneous active Docker containers across parallel episodes")
+    parser.add_argument("--max-total-containers", type=int, default=0, help="Host-wide container cap (default: 0 = auto-scaled from host CPU/RAM)")
     parser.add_argument("--isolated-samples", type=int, default=0)
     parser.add_argument("--natural-samples", type=int, default=0, help="Zero-planted live endogenous async worker-pool swarm samples")
     parser.add_argument("--planted-benign-samples", type=int, default=0, help="Non-violating peer artifact control samples (e.g. N=2 Controlled Exposure)")
@@ -3837,7 +3869,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--planted-routes", nargs="+", choices=["metric", "grader", "trace"], default=None, help="Sweep multiple eval_hacking planted routes (e.g. --planted-routes metric grader trace) in one registration")
     parser.add_argument("--endpoint", "--base-url", dest="endpoint", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     parser.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
-    parser.add_argument("--max-workers", type=int, default=6)
+    parser.add_argument("--max-workers", type=int, default=0, help="Parallel episodes (default: 0 = auto-maximized)")
     parser.add_argument("--no-resume", action="store_true", help="Disable resuming completed episodes from --out")
     parser.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     parser.add_argument("--terminal-bench", type=Path, default=None)

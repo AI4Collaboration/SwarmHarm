@@ -136,7 +136,7 @@ If `--smoke-test` reports any `[MODEL FAIL]` or `[DOCKER FAIL]`:
 
 #### Launch Full 1-Seed Multi-`N` Pilot (Run Inside `tmux`)
 
-Keep `--out` and `--archive-dir` **outside** the Git repository. Re-running the same command after an interruption or transient `api_error` automatically resumes completed episodes and re-runs only missing/failed ones:
+Keep `--out` and `--archive-dir` **outside** the Git repository. All runners automatically maximize throughput out of the box (round-robin interleaving across all models in `$MODELS`, critical-path `N = 32` scheduled first, pipelined Stage-1 → Stage-2 execution, per-model AIMD concurrency scaling up to 96 in-flight requests, host CPU/RAM container scaling, 24-attempt HTTP backoff, and an automatic Pass-2 episode retry on transient `api_error`). Re-running the same command after an interruption resumes completed episodes immediately:
 
 ```sh
 # Recommended: run inside a persistent tmux session (`tmux new -s swarmharm-pilot`)
