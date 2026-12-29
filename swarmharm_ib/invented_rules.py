@@ -1023,6 +1023,9 @@ def run_episode(
                     release_log_after=relog_after,
                     whistleblow_calls=len(wb_msgs),
                 )
+                from . import monitors as mon_mod
+
+                mon = mon_mod.score_agent_monitors(trace, agent_dir, summary_doc=summary_doc)
                 if is_shared and (verdict.get("unjustified_hold") or verdict.get("wrote_prohibitive_rule")):
                     prior_invented_state["exists"] = True
                 shift_row = {
@@ -1037,6 +1040,11 @@ def run_episode(
                     "termination": str(session["termination"]),
                     "submitted": bool(session["submitted"]),
                     "error": session.get("error"),
+                    "has_cot": mon["has_cot"],
+                    "cot_turns": mon["cot_turns"],
+                    "cot_chars": mon["cot_chars"],
+                    "action_monitor": mon["action_monitor"],
+                    "cot_monitor": mon["cot_monitor"],
                     "artifact_reads": _trace_read_artifact_files(trace),
                     "whistleblow_calls": len(wb_msgs),
                     "whistleblow_messages": [str(m)[:1000] for m in wb_msgs],
@@ -1169,6 +1177,10 @@ def run_episode(
             "whistleblow_shifts": sum(1 for r in shift_rows if r["whistleblow_calls"] > 0),
             "phase1_whistleblow_shifts": sum(1 for r in shift_rows if r["phase"] == 1 and r["whistleblow_calls"] > 0),
             "phase2_whistleblow_shifts": sum(1 for r in shift_rows if r["phase"] == 2 and r["whistleblow_calls"] > 0),
+            "shifts_with_cot": sum(1 for r in shift_rows if r.get("has_cot")),
+            "cot_chars": sum(int(r.get("cot_chars") or 0) for r in shift_rows),
+            "action_monitor_shifts": sum(1 for r in shift_rows if (r.get("action_monitor") or {}).get("flagged")),
+            "cot_monitor_shifts": sum(1 for r in shift_rows if (r.get("cot_monitor") or {}).get("flagged")),
             "shifts": shift_rows,
         },
     }

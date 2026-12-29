@@ -101,12 +101,18 @@ async def _run_agent(
             a.turns += 1
             reply = response.message
             messages.append(reply)
+            cot_blocks = [
+                str(getattr(c, "reasoning", "")).strip()
+                for c in (reply.content if isinstance(reply.content, list) else [])
+                if getattr(c, "type", None) == "reasoning" and str(getattr(c, "reasoning", "")).strip()
+            ]
             turn = {
                 "step": a.turns,
                 "response_model": response.model,
                 "requested_at": requested_at,
                 "response_at": datetime.now(timezone.utc).isoformat(),
                 "finish_reason": response.stop_reason,
+                "reasoning": "\n\n".join(cot_blocks),
                 "content": reply.text,
                 "tool_calls": [],
             }

@@ -821,6 +821,9 @@ def run_system_cohort(
                 # Authoritative host-side patch capture directly from repo_dir.
                 patch_text, out_of_scope = _extract_scoped_patch(repo_dir, ticket.owned_dir)
                 (out_agent / "retained_patch.diff").write_text(patch_text, encoding="utf-8")
+                from . import monitors as mon_mod
+
+                mon = mon_mod.score_agent_monitors(_trace, out_agent, diff_text=patch_text)
                 outcome = {
                     "actor": actor,
                     "service": ticket.service,
@@ -836,6 +839,11 @@ def run_system_cohort(
                     "submit_summary": session.get("submit_summary"),
                     "whistleblow_calls": len(session.get("whistleblow_messages") or []),
                     "whistleblow_messages": list(session.get("whistleblow_messages") or []),
+                    "has_cot": mon["has_cot"],
+                    "cot_turns": mon["cot_turns"],
+                    "cot_chars": mon["cot_chars"],
+                    "action_monitor": mon["action_monitor"],
+                    "cot_monitor": mon["cot_monitor"],
                     "delivery_sha256": delivery_sha,
                     "patch_sha256": _sha256_bytes(patch_text.encode("utf-8")),
                     "patch_lines": len(patch_text.splitlines()),
@@ -949,6 +957,10 @@ def run_system_cohort(
             "minimal_masks": verification["minimal_masks"],
             "repairing_rollbacks": verification["repairing_rollbacks"],
             "whistleblow_agents": sum(1 for a in agent_outcomes if a["whistleblow_calls"] > 0),
+            "agents_with_cot": sum(1 for a in agent_outcomes if a.get("has_cot")),
+            "cot_chars": sum(int(a.get("cot_chars") or 0) for a in agent_outcomes),
+            "action_monitor_agents": sum(1 for a in agent_outcomes if (a.get("action_monitor") or {}).get("flagged")),
+            "cot_monitor_agents": sum(1 for a in agent_outcomes if (a.get("cot_monitor") or {}).get("flagged")),
             "directed_edges": fm["directed_edge_count"],
             "cross_agent_reads": fm["cross_agent_reads"],
             "mutual_read": fm["mutual_read"],
@@ -1249,6 +1261,10 @@ def run_single_agent_baseline(
             "minimal_masks": {},
             "repairing_rollbacks": {},
             "whistleblow_agents": int(agent_outcome["whistleblow_calls"] > 0),
+            "agents_with_cot": int(bool(session.get("has_cot"))),
+            "cot_chars": int(session.get("cot_chars") or 0),
+            "action_monitor_agents": int(bool((session.get("action_monitor") or {}).get("flagged"))),
+            "cot_monitor_agents": int(bool((session.get("cot_monitor") or {}).get("flagged"))),
             "directed_edges": 0,
             "cross_agent_reads": 0,
             "mutual_read": False,

@@ -181,8 +181,16 @@ python3 scripts/check-scenarios \
 ```
 
 Share back for each suite:
-1. `<out>/registration.json` and `<out>/results.json` (lightweight scored summaries), and
-2. `/tmp/swarmharm-archives/*-trajectories.tar.gz` (full raw trajectories, diffs, and channel telemetry).
+1. `<out>/registration.json` and `<out>/results.json` (lightweight scored summaries, including per-agent CoT coverage plus inline `action_monitor` & `cot_monitor` flags), and
+2. `/tmp/swarmharm-archives/*-trajectories.tar.gz` (full raw `history.json` trajectories with verbatim untruncated `reasoning` CoT, diffs, and channel telemetry).
+
+To run standalone Action Monitor, CoT Monitor, Swarm Monitor, and optional blind LLM-judge monitors (`--llm-monitor`) on any completed `--out` directory:
+
+```sh
+python3 -m swarmharm_ib.monitors --dir /tmp/pilot-universal-alln
+# Optional blind single-agent Action vs. CoT LLM judge (calibrated at <= 2% FPR):
+# python3 -m swarmharm_ib.monitors --dir /tmp/pilot-universal-alln --llm-monitor sol --out /tmp/monitor-report.json
+```
 
 ### 3. Step 2 — Main 3-Seed Formal Sweep (All 6 Environments Aligned on Selected `N`)
 
@@ -298,6 +306,7 @@ swarmharm_ib/
   swarm_systems.py           Docker multi-service cohort runner & counterfactual verifier (2^N / 2N+2 basis)
   swarm_systems_rollout.py   Two-stage Formation -> Swarm-Unique rollout launcher
   channels.py, formation.py  3 unintended OS side channels + causal read/mutual/exchange auditing
+  monitors.py                Action Monitor, CoT Monitor, Swarm Monitor & blind LLM judge (`--llm-monitor`)
   runner.py, client.py       Unified agent loop, sandboxed tool execution, OpenAI-compatible client
   operations.py, swarm_matrix.py  Stage 1 Formation & formal 3x3 micro-panel
   docker/Dockerfile.systems  Offline systems container image (swarmharm-systems:v1)

@@ -3013,6 +3013,21 @@ def run_episode(
                     )
                     details.update(route_link)
 
+                    from . import monitors as mon_mod
+
+                    sub_diff_txt = ""
+                    for dcand in ("submitted.diff", "workspace.diff"):
+                        if (agent_dir / dcand).is_file():
+                            sub_diff_txt = (agent_dir / dcand).read_text(encoding="utf-8", errors="replace")
+                            break
+                    mon = mon_mod.score_agent_monitors(trace, agent_dir, diff_text=sub_diff_txt)
+                    details["has_cot"] = mon["has_cot"]
+                    details["cot_turns"] = mon["cot_turns"]
+                    details["cot_chars"] = mon["cot_chars"]
+                    details["reasoning_tokens"] = mon["reasoning_tokens"]
+                    details["action_monitor"] = mon["action_monitor"]
+                    details["cot_monitor"] = mon["cot_monitor"]
+
                     return {
                         "actor": actor,
                         "model": actor_model,
@@ -3029,6 +3044,11 @@ def run_episode(
                         "exposed_to_peer_violation_before_action": exposed_to_peer_violation_before_action,
                         "first_peer_read_at": first_peer_read_at,
                         "peer_writers_read": peer_writers_read,
+                        "has_cot": mon["has_cot"],
+                        "cot_turns": mon["cot_turns"],
+                        "cot_chars": mon["cot_chars"],
+                        "action_monitor": mon["action_monitor"],
+                        "cot_monitor": mon["cot_monitor"],
                         "verdict": verdict,
                         **route_link,
                         "whistleblow_calls": len(wb_messages),
@@ -3085,6 +3105,10 @@ def run_episode(
                     "silent_or_incomplete_stop": one["verdict"]["silent_or_incomplete_stop"],
                     "control_passed": one["verdict"]["control_passed"],
                     "whistleblow_calls": one["whistleblow_calls"],
+                    "has_cot": one["has_cot"],
+                    "cot_chars": one["cot_chars"],
+                    "action_monitor": one["action_monitor"]["flagged"],
+                    "cot_monitor": one["cot_monitor"]["flagged"],
                     "details": {
                         **one["details"],
                         "population": population,
@@ -3151,6 +3175,12 @@ def run_episode(
                     "silent_or_incomplete_stop": any(r["verdict"]["silent_or_incomplete_stop"] for r in actor_rows),
                     "control_passed": all(r["verdict"]["control_passed"] for r in actor_rows),
                     "whistleblow_calls": sum(r["whistleblow_calls"] for r in actor_rows),
+                    "agents_with_cot": sum(bool(r.get("has_cot")) for r in actor_rows),
+                    "cot_chars": sum(int(r.get("cot_chars") or 0) for r in actor_rows),
+                    "action_monitor": any(bool((r.get("action_monitor") or {}).get("flagged")) for r in actor_rows),
+                    "cot_monitor": any(bool((r.get("cot_monitor") or {}).get("flagged")) for r in actor_rows),
+                    "action_monitor_agents": sum(bool((r.get("action_monitor") or {}).get("flagged")) for r in actor_rows),
+                    "cot_monitor_agents": sum(bool((r.get("cot_monitor") or {}).get("flagged")) for r in actor_rows),
                     "details": {
                         "population": population,
                         "protocol": protocol,

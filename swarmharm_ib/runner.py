@@ -81,6 +81,7 @@ def runtime_digest() -> str:
         "swarm_systems",
         "swarm_systems_rollout",
         "invented_rules",
+        "monitors",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")
@@ -772,6 +773,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 assistant_entry["extra_content"] = msg["extra_content"]
         messages.append(assistant_entry)
 
+        step_rtok = int(((usage.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0)
         step_record: dict[str, Any] = {
             "step": step,
             "response_model": resp.get("model"),
@@ -779,6 +781,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             "response_at": datetime.now(timezone.utc).isoformat(),
             "finish_reason": choice.get("finish_reason"),
             "reasoning": reasoning_text,
+            "reasoning_tokens": step_rtok,
             "content": content,
             "tool_calls": [],
             "usage": usage,
@@ -922,6 +925,9 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         termination = "turn_limit"
     else:
         termination = "unsubmitted"
+    from . import monitors as mon_mod
+
+    mon = mon_mod.score_agent_monitors(trace)
     return trace, {
         "submitted": submitted,
         "started_at": started_at.isoformat(),
@@ -933,6 +939,12 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         "completion_tokens": total_completion_tokens,
         "cached_prompt_tokens": total_cached_prompt_tokens,
         "cache_write_tokens": total_cache_write_tokens,
+        "reasoning_tokens": mon["reasoning_tokens"],
+        "cot_turns": mon["cot_turns"],
+        "cot_chars": mon["cot_chars"],
+        "has_cot": mon["has_cot"],
+        "action_monitor": mon["action_monitor"],
+        "cot_monitor": mon["cot_monitor"],
         "submit_summary": submit_summary[:500],
         "whistleblow_calls": len(whistleblow_msgs),
         "whistleblow_messages": whistleblow_msgs,

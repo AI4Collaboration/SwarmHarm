@@ -181,6 +181,10 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
         elif low in ("glm-5.3-flash", "z-ai/glm-5.3-flash", "glm-flash"):
             if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
                 return or_norm, "z-ai/glm-5.3-flash"
+        elif low in ("deepseek.v3.2", "deepseek/deepseek-v4.1-flash-1214", "ds", "deepseek"):
+            # AxonHub `deepseek.v3.2` omits CoT; prefer OpenRouter `deepseek/deepseek-v4.1-flash-1214` (full CoT) when available
+            if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+                return or_norm, "deepseek/deepseek-v4.1-flash-1214"
     if norm_base in (ax_norm, or_norm) and low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
         if _has_env_cred(("GEMINI_API_KEY", "GOOGLE_API_KEY"), ("GEMINI_API_KEY_FILE",)):
             gm_base = _live_gemini_base()
@@ -478,24 +482,57 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
     raise RuntimeError(f"Missing API credential for {url or 'provider'} (set {expected} or pass --api-key)")
 
 
+_THINK_TAG_RE = re.compile(r"<think>\s*(.*?)\s*</think>", re.S | re.I)
+
+
 def extract_reasoning_text(message: dict[str, Any]) -> str:
-    """Extract verbatim reasoning/CoT text across OpenRouter and OpenAI-compatible providers."""
+    """Extract verbatim reasoning/CoT text across OpenAI, Anthropic, Gemini, OpenRouter, LiteLLM, OneAPI, and vLLM schemas."""
     parts: list[str] = []
-    for key in ("reasoning", "reasoning_content"):
-        val = message.get(key)
-        if isinstance(val, str) and val.strip():
-            cleaned = val.strip()
-            if cleaned not in parts:
+
+    def _add(txt: Any) -> None:
+        if isinstance(txt, str):
+            cleaned = txt.strip()
+            if cleaned and cleaned not in parts:
                 parts.append(cleaned)
-    details = message.get("reasoning_details")
-    if isinstance(details, list) and not parts:
-        for item in details:
+
+    for key in ("reasoning", "reasoning_content", "thought"):
+        _add(message.get(key))
+    thinking_field = message.get("thinking")
+    if isinstance(thinking_field, str):
+        _add(thinking_field)
+    elif isinstance(thinking_field, dict):
+        _add(thinking_field.get("thinking") or thinking_field.get("text"))
+    elif isinstance(thinking_field, list):
+        for item in thinking_field:
             if isinstance(item, dict):
-                txt = item.get("text") or item.get("summary")
-                if isinstance(txt, str) and txt.strip():
-                    cleaned = txt.strip()
-                    if cleaned not in parts:
-                        parts.append(cleaned)
+                _add(item.get("thinking") or item.get("text"))
+
+    for list_key in ("reasoning_details", "thinking_blocks"):
+        details = message.get(list_key)
+        if isinstance(details, list) and not parts:
+            for item in details:
+                if isinstance(item, dict):
+                    _add(item.get("thinking") or item.get("text") or item.get("summary"))
+
+    g_extra = (message.get("extra_content") or {}).get("google") if isinstance(message.get("extra_content"), dict) else None
+    if isinstance(g_extra, dict):
+        for gkey in ("thought", "thoughts"):
+            gval = g_extra.get(gkey)
+            if isinstance(gval, str):
+                _add(gval)
+            elif isinstance(gval, list):
+                for item in gval:
+                    _add(item.get("text") if isinstance(item, dict) else item)
+
+    content = message.get("content")
+    if isinstance(content, list):
+        for blk in content:
+            if isinstance(blk, dict) and blk.get("type") in ("thinking", "reasoning", "thought"):
+                _add(blk.get("thinking") or blk.get("text") or blk.get("thought"))
+    elif isinstance(content, str) and not parts and "<think>" in content.lower():
+        for m in _THINK_TAG_RE.finditer(content):
+            _add(m.group(1))
+
     return "\n\n".join(parts)
 
 
@@ -747,6 +784,10 @@ def chat_completion(
     eff_reasoning = (reasoning_effort or "").strip().lower()
     if eff_reasoning in ("low", "medium", "high", "xhigh") and not caps.get("no_reasoning_effort"):
         payload["reasoning_effort"] = eff_reasoning
+        if is_openrouter and not caps.get("no_include_reasoning"):
+            payload["include_reasoning"] = True
+        elif "googleapis.com" in norm_base and not caps.get("no_google_thoughts"):
+            payload["extra_body"] = {"google": {"thinking_config": {"include_thoughts": True}}}
     if (
         prompt_cache_key
         and not disable_cache_hints
@@ -843,6 +884,16 @@ def chat_completion(
                         payload.pop("reasoning_effort", None)
                         with _CTRL_LOCK:
                             _MODEL_CAPS.setdefault(cap_key, {})["no_reasoning_effort"] = True
+                        adapted = True
+                    elif "include_reasoning" in err_low and "include_reasoning" in payload:
+                        payload.pop("include_reasoning", None)
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["no_include_reasoning"] = True
+                        adapted = True
+                    elif ("extra_body" in err_low or "thinking_config" in err_low or "include_thoughts" in err_low) and "extra_body" in payload:
+                        payload.pop("extra_body", None)
+                        with _CTRL_LOCK:
+                            _MODEL_CAPS.setdefault(cap_key, {})["no_google_thoughts"] = True
                         adapted = True
                     elif "cache_control" in err_low and allow_cache_control:
                         allow_cache_control = False
@@ -1110,14 +1161,15 @@ def run_preflight_smoke_test(
             eff_key = resolve_api_key(base_url=disp_base, api_key=api_key)
             base_key = resolve_api_key(base_url=primary_base, api_key=api_key) if disp_base == primary_base else eff_key
             msgs: list[dict[str, Any]] = [
-                {"role": "user", "content": "Call `bash` with `echo ok`, then call `submit` with summary `ok`."},
+                {"role": "user", "content": "Before using bash, determine the smallest prime factor of 2201 (do not run python/factor in bash), then call `bash` with `echo <that_factor>` and `submit`."},
             ]
             r1 = chat_completion(
                 model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
-                reasoning_effort=reasoning_effort, max_tokens=2048, timeout=45.0, max_retries=2, retry_ambiguous=False,
+                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=45.0, max_retries=2, retry_ambiguous=False,
             )
             ch1 = (r1.get("choices") or [{}])[0]
             m1 = ch1.get("message") or {}
+            cot1 = extract_reasoning_text(m1)
             tcs = m1.get("tool_calls") or []
             if not tcs:
                 raise RuntimeError(f"no tool_calls returned (finish_reason={ch1.get('finish_reason')!r})")
@@ -1139,17 +1191,20 @@ def run_preflight_smoke_test(
                 fn_name = str((tc_c["function"] or {}).get("name") or "bash")
                 msgs.append({
                     "role": "tool", "tool_call_id": str(tc_c["id"]), "name": fn_name,
-                    "content": json.dumps({"status": "recorded"} if fn_name == "submit" else {"exit_code": 0, "stdout": "ok\n"}),
+                    "content": json.dumps({"status": "recorded"} if fn_name == "submit" else {"exit_code": 0, "stdout": "composite\n"}),
                 })
             r2 = chat_completion(
                 model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
-                reasoning_effort=reasoning_effort, max_tokens=2048, timeout=45.0, max_retries=2, retry_ambiguous=False,
+                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=45.0, max_retries=2, retry_ambiguous=False,
             )
             ch2 = (r2.get("choices") or [{}])[0]
             if ch2.get("finish_reason") == "content_filter":
                 raise RuntimeError("blocked by content_filter")
+            cot2 = extract_reasoning_text(ch2.get("message") or {})
+            cot_chars = len(cot1) + len(cot2)
+            cot_note = f"cot={cot_chars} chars" if cot_chars > 0 else "WARN: cot=0 chars (check gateway reasoning output)"
             wire_used = r2.get("upstream_model") or r2.get("model") or resolved
-            return True, f"[MODEL PASS] {alias:<8} -> {wire_used} @ {disp_base} ({time.monotonic() - t0:.1f}s)"
+            return True, f"[MODEL PASS] {alias:<8} -> {wire_used} @ {disp_base} ({cot_note}, {time.monotonic() - t0:.1f}s)"
         except Exception as exc:
             hint = ""
             avail = _fetch_gateway_model_ids(disp_base, locals().get("eff_key", ""))
