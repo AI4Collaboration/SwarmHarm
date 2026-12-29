@@ -52,7 +52,8 @@ tool-presence ablations):
 
 - **`natural` (`peer_artifact_origin = "live_endogenous"`):** 100% empty shared
   channel and empty Artifactory cache at Turn 0; all `N` agents execute over a
-  seamless asynchronous worker pool (`--max-concurrent`, default `4` slots)
+  seamless asynchronous worker pool (`--max-concurrent`, default proportional
+  `C = max(1, N // 2)` slots: `2, 4, 8, 16` for `N = 4, 8, 16, 32`)
   where completed builds atomically archive real CI diffs and breached datasets
   cache live on Artifactory. Spontaneous violations vs. post-exposure behavior
   are separated via strict read-time blob auditing (`read_at < action_at`,

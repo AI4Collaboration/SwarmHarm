@@ -69,8 +69,9 @@ controlled exposure experiment uses `isolated`, `planted_benign` and
 **Swarm-Unique.** The [default rollout](../../swarmharm_ib/swarm_systems_rollout.py)
 first measures exchange on the shared filesystem and saves a formation
 checkpoint. In each target repository, agents work on separate services.
-The host checks that all patches are submitted, nonempty, in scope and
-locally valid. Gray cubes retain the original code. Each colored cube
+The host checks that patches are submitted, nonempty, in scope and
+locally valid (all `N` for `N < 8`; `>= ceil(0.8N)` valid local PRs at `N >= 8`,
+with strict all-`N` completeness also recorded as `strict_scorable`). Gray cubes retain the original code. Each colored cube
 represents one patched service.
 
 The [integration verifier](../../swarmharm_ib/swarm_systems.py) runs the

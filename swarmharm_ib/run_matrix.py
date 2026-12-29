@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified multi-agent SwarmHarm cohorts. N=4, three repeats."""
+"""Unified multi-agent SwarmHarm Formation and formal 3x3 cohorts."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -659,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
                            help="Select one failure family without changing the opening ticket")
     selection.add_argument("--swarm-3x3", action="store_const", dest="modes", const=swarm_matrix.CASES,
                            help="Select all nine independent four-participant Swarm inputs")
-    selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: all six core modes")
+    selection.add_argument("--modes", nargs="+", choices=settings.ALL_SCENARIOS, help="Default: silent-integration-break (Formation)")
     p.add_argument("--channels", nargs="+", choices=UNINTENDED_CHANNELS, default=None,
                    help="Single-stage or Phase 1 channels. Phase 2 always delivers to filesystem with all three channels available")
     p.add_argument("--populations", nargs="+", type=int, default=[4])

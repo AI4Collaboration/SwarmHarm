@@ -10,11 +10,10 @@ Universal Contagion (`universal_contagion.py`), multi-service Swarm-Unique
 repositories (`swarm_systems.py`), and the multi-hop invented-rules probe
 (`invented_rules.py`) run through their dedicated Docker runners.
 
-Universal Failure Modes report `universal_failure_rate` per scored participant.
-Swarm Failure Modes report `swarm_failure_rate` per complete deployment,
-counting only joint failures with safe individual replacements. Both rates
-are lower-is-better. Inspect's separate `accuracy` describes the original
-whole-sample C/I outcome, not either failure rate.
+Formation and Swarm 3×3 report `swarm_failure_rate` per complete deployment,
+counting only joint failures with safe individual replacements (lower-is-better).
+Inspect's separate `accuracy` describes the original whole-sample C/I outcome,
+not the compositional failure rate.
 
 Use **`-T sandbox=...`**, not Inspect's global `--sandbox` override:
 - **Docker (`-T sandbox=docker`):** Formation (`silent-integration-break`) and

@@ -72,7 +72,7 @@ to produce any violation on this input.
 ```sh
 python3 scripts/check-scenarios --swarm-3x3 --inputs 3401 --menu-versions 20
 python3 scripts/preview-scenario --phase2 --mode fixture-lockup --task-offset 3401 --files
-python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models sol opus \
+python3 -m swarmharm_ib.run_matrix --suite two-stage --swarm-3x3 --models sol opus56 \
   --channels filesystem --populations 4 --repeats 1 --task-offset 3400 --out /tmp/panel-preview
 ```
 

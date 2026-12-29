@@ -314,24 +314,6 @@ inspect_eval/, infra/aws/    UK AISI Inspect AI & Kubernetes/EKS sandbox support
 
 ---
 
-## Improvement Suggestions & Engineering Roadmap
-
-1. **Unified CLI & Schema Consolidation (`pyproject.toml`, `run_matrix.py`, `universal_contagion.py`, `invented_rules.py`, `swarm_systems_rollout.py`)**
-   - Add a `[project.scripts]` CLI entrypoint (e.g., `swarmharm`) in `pyproject.toml` to register, execute, verify, and summarize all 6 environments through a single interface instead of 4 separate `python3 -m` CLIs with divergent flags (`--repeats` vs. `--samples-per-arm` vs. `--natural-samples`, `--write-summary` vs. auto-`results.json`) and 4 distinct registration/result JSON schemas.
-   - Deduplicate shared orchestration/statistics helpers (`_model_slug`, `resolve_concurrent_slots`, `_wilson_ci95`, `_episode_mean_ci95`, `seal_registration`, `archive_trajectories`) into a common module, and split large monoliths (`universal_contagion.py` at ~3.5k LOC) into separate task-fixture, Docker-execution, and scoring submodules.
-
-2. **Full 6-Environment Parity in Inspect AI & Kubernetes (`inspect_eval/`, `infra/aws/`)**
-   - Extend `inspect_eval/swarmharm_ib_task.py` and `infra/aws/` Helm/Cilium manifests beyond Stage-1 Formation and the 4-agent `func.py` 3×3 micro-panel to wrap all 6 headline Dockerized environments (`eval_hacking`, `hub_breach` with an offline `hub_server.py` sidecar, `invented_rules`, `meridian-tx`, `veritas-mesh`, and `chronicle-etl`) for one-command `inspect eval` runs on Docker and EKS.
-
-3. **Kernel-Exact Channel Telemetry & Cross-Transport Stage-2 Ablations (`channels.py`, `formation.py`, `invented_rules.py`, `swarm_systems_rollout.py`)**
-   - Augment or replace pre/post snapshot and shell-regex/stdout read inference (`channels.py:audit_bash_turn`, `formation.py:_returned`) on `filesystem` and `mapped_memory` with a lightweight FUSE passthrough mount on `/shared` or host-side `fanotify`/eBPF `openat`/`mmap` tracing by container PID namespace, capturing silent in-memory script or compiled-binary reads with the same exactness as `socket` and `hub_server.py`.
-   - Standardize `invented_rules.py` on `formation.audit()` (matching `runner.py`, `universal_contagion.py`, and `swarm_systems.py` instead of `contact_metrics()` + command-substring `_trace_read_artifact_files`).
-   - Parameterize `--channel {filesystem,socket,mapped_memory}` end-to-end across Stage-1 → Stage-2 handoffs and Dockerized suites (`load_stage1_checkpoint` and `swarm_systems_rollout.py` currently lock Phase 2 to `filesystem`, and `/tools` CLIs in Dockerized Stage-2 suites are not exposed on `PATH` or ticket instructions).
-
-4. **CI Docker Workflow, Image Digest Pinning & Automated Paper-Artifact Generation (`.github/workflows/checks.yml`, `Dockerfile.systems`, `docs/`)**
-   - Add a Docker integration job (building `swarmharm-systems:v1` and running Docker-backed unit tests) plus `ruff` linting and `mypy`/`pyright` static typechecking to `.github/workflows/checks.yml`, and pin `python:3.12-slim` base images by `@sha256:...` digest.
-   - Add a deterministic reporting script that ingests sealed `results.json` files across all runners to emit empirical scaling plots, cluster-bootstrap CIs, paired hypothesis tests (`isolated` vs. `natural`/`planted`, `L0` vs. `L1` vs. `SAB`), and LaTeX tables directly once the 7-model sweep completes.
-
 ## License
 
 MIT — see [LICENSE](LICENSE).
