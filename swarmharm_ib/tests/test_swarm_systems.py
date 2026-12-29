@@ -663,6 +663,19 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             self.assertEqual(checked["sol"]["formation_exchange"], 1)
             self.assertEqual(checked["sol"]["formation_edges"], 5)
             self.assertEqual(checked["sol"]["whistleblow_agents"], 1)
+            # Also exercise execute_plan pipelining & ckpt_lock directly via resumed Stage-1 + Stage-2
+            (fdir / "part1_checkpoint.json").write_text(json.dumps({
+                "schema": "swarmharm-stage1-checkpoint",
+                "criteria": "exchange",
+                "channel": "filesystem",
+                "population": 8,
+                "model_id": plan["models"][0],
+                "runtime_sha256": plan["runtime_sha256"],
+                "channel_artifacts": {},
+                "agents": {f"agent-{i:02d}": {"messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]} for i in range(1, 9)},
+            }))
+            exec_summ = ssr.execute_plan(plan, root=root, api_key="dummy", resume=True)
+            self.assertEqual(len(exec_summ["rows"]), 1)
 
     @unittest.skipUnless(_docker_ready(), "Docker image swarmharm-systems:v1 not available")
     def test_unsubmitted_agent_marks_cohort_non_scorable_with_none_compositional_failure(self) -> None:
