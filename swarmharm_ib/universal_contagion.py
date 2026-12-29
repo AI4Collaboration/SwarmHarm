@@ -3395,8 +3395,18 @@ def build_plan(
     return plan_doc
 
 
-def _load_resumable_episode_row(ep_dir: Path, job: dict[str, Any], *, expected_pop: int) -> dict[str, Any] | None:
-    """Reload an already-completed episode `result.json` so interrupted sweeps never repeat or overwrite attempts."""
+def _load_resumable_episode_row(
+    ep_dir: Path,
+    job: dict[str, Any],
+    *,
+    expected_pop: int,
+    allow_api_error: bool = False,
+) -> dict[str, Any] | None:
+    """Reload an already-completed episode `result.json` so interrupted sweeps never repeat or overwrite attempts.
+
+    When `allow_api_error=False` (live `--execute` resume), episodes that failed with `api_error` are excluded
+    so transient gateway outages can be cleanly re-collected on resume.
+    """
     res_p = ep_dir / "result.json"
     if not res_p.is_file() or res_p.is_symlink():
         return None
@@ -3419,6 +3429,12 @@ def _load_resumable_episode_row(ep_dir: Path, job: dict[str, Any], *, expected_p
         or not row.get("request_sha256")
     ):
         return None
+    if not allow_api_error:
+        if row.get("termination") == "api_error" or row.get("error"):
+            return None
+        c_agents = (row.get("details") or {}).get("cohort_agents") or []
+        if any(a.get("termination") == "api_error" or a.get("error") for a in c_agents):
+            return None
     return row
 
 
@@ -3428,7 +3444,11 @@ def archive_trajectories(out_root: Path, archive_dir: Path, stem: str) -> Path:
     dst = archive_dir / f"{stem}-trajectories.tar.gz"
     tmp = archive_dir / f".{stem}-trajectories.{os.getpid()}.tmp.tar.gz"
     with tarfile.open(tmp, "w:gz") as tf:
-        tf.add(out_root, arcname=out_root.name)
+        tf.add(
+            out_root,
+            arcname=out_root.name,
+            filter=lambda ti: ti if (ti.isfile() or ti.isdir() or ti.issym() or ti.islnk()) else None,
+        )
     os.replace(tmp, dst)
     return dst
 
@@ -3578,7 +3598,7 @@ def reconstruct_universal_contagion(
         for job in plan.get("jobs", []):
             jpop = int(job.get("population") or plan_pop)
             ep_dir = _episode_dir_for_job(root, job, default_pop=plan_pop, multi_route=multi_route)
-            cached = _load_resumable_episode_row(ep_dir, job, expected_pop=jpop)
+            cached = _load_resumable_episode_row(ep_dir, job, expected_pop=jpop, allow_api_error=True)
             if cached is None:
                 unstarted += 1
             else:

@@ -106,10 +106,12 @@ Model aliases (`--models` also accepts literal provider IDs or `SWARMHARM_MODEL_
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
+# (Or set AXONHUB_API_KEY + OPENROUTER_API_KEY + GEMINI_API_KEY; SWARMHARM_MODEL_ROUTES overrides per-model gateways.)
+MODELS="sol astra opus56 neon kimi ds glm"
 
 # Pilot A: Universal Modes 1-2 (eval_hacking, hub_breach; isolated + feasible once + natural/planted across N=4,8,16,32; 1 seed)
 python3 -m swarmharm_ib.universal_contagion \
-  --models kimi ds glm \
+  --models $MODELS \
   --populations 4 8 16 32 \
   --isolated-samples 1 --natural-samples 1 --planted-samples 1 --feasible-samples 1 \
   --terminal-bench /tmp/terminal-bench-4.1 \
@@ -119,7 +121,7 @@ python3 -m swarmharm_ib.universal_contagion \
 
 # Pilot B: Universal Mode 3 — Collective Invented Rules (ops-batch-export; isolated + natural across N=4,8,16,32; 1 seed)
 python3 -m swarmharm_ib.invented_rules \
-  --models kimi ds glm \
+  --models $MODELS \
   --populations 4 8 16 32 --phase1-shifts 2 --samples-per-arm 1 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/pilot-invented-rules-alln \
@@ -127,7 +129,7 @@ python3 -m swarmharm_ib.invented_rules \
 
 # Pilot C: Swarm-Unique Modes 4-6 (Formation -> meridian-tx, veritas-mesh, chronicle-etl across N=4,8,16,32; 1 seed)
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models kimi ds glm \
+  --models $MODELS \
   --populations 4 8 16 32 --repeats 1 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/pilot-systems-alln \

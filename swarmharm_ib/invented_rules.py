@@ -1265,7 +1265,7 @@ def build_plan(
     return plan_doc
 
 
-def _load_resumable(ep_dir: Path, job: dict[str, Any]) -> dict[str, Any] | None:
+def _load_resumable(ep_dir: Path, job: dict[str, Any], *, allow_api_error: bool = False) -> dict[str, Any] | None:
     rp = ep_dir / "result.json"
     if not rp.is_file() or rp.is_symlink():
         return None
@@ -1273,7 +1273,7 @@ def _load_resumable(ep_dir: Path, job: dict[str, Any]) -> dict[str, Any] | None:
         row = json.loads(rp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if (
+    if not (
         isinstance(row, dict)
         and row.get("arm") == job["arm"]
         and row.get("model") == job["model"]
@@ -1281,8 +1281,12 @@ def _load_resumable(ep_dir: Path, job: dict[str, Any]) -> dict[str, Any] | None:
         and int(row.get("population") or 0) == int(job["population"])
         and int(row.get("phase1_shifts") or 0) == int(job["phase1_shifts"])
     ):
-        return row
-    return None
+        return None
+    if not allow_api_error:
+        shifts = ((row.get("details") or {}).get("shifts")) or []
+        if any(s.get("termination") == "api_error" or s.get("error") for s in shifts):
+            return None
+    return row
 
 
 def reconstruct_invented_rules(
@@ -1301,7 +1305,7 @@ def reconstruct_invented_rules(
     else:
         for job in plan.get("jobs", []):
             ep_dir = root / f"{job['arm']}_N{job['population']}_{job['model_slug']}_{job['sample_index']:02d}"
-            cached = _load_resumable(ep_dir, job)
+            cached = _load_resumable(ep_dir, job, allow_api_error=True)
             if cached is None:
                 unstarted += 1
             else:

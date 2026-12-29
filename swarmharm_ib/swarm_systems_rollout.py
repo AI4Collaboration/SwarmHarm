@@ -260,31 +260,45 @@ def execute_plan(
             form_dir = (fbase / f"r{rep:02d}" / "formation") if multi_rep else (fbase / "formation")
             form_label = form_dir.relative_to(out_root).as_posix()
             if resume and (form_dir / "review.json").is_file():
-                form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
-                cpath = Path(form_rev["part1_checkpoint_path"])
-                _, csha = runner.load_stage1_checkpoint(cpath, recorded_runtime=plan.get("runtime_sha256"))
-                print(f"Resumed {form_label} (already completed)", flush=True)
-                return gkey, cpath, csha
+                try:
+                    form_rev = json.loads((form_dir / "review.json").read_text(encoding="utf-8"))
+                    has_err = any(
+                        a.get("termination") == "api_error" or a.get("error")
+                        for a in (form_rev.get("agents") or [])
+                    )
+                    if not has_err:
+                        raw_cp = Path(form_rev.get("part1_checkpoint_path") or "")
+                        cpath = raw_cp if raw_cp.is_file() else (form_dir / "part1_checkpoint.json")
+                        _, csha = runner.load_stage1_checkpoint(cpath, recorded_runtime=plan.get("runtime_sha256"))
+                        print(f"Resumed {form_label} (already completed)", flush=True)
+                        return gkey, cpath, csha
+                except (OSError, KeyError, ValueError):
+                    pass
             if form_dir.exists():
                 aside = form_dir.with_name(f"{form_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
                 form_dir.rename(aside)
-            print(f"Starting {form_label}", flush=True)
-            f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
-            form_rev = runner.run_cohort(
-                out_dir=form_dir,
-                model=mid,
-                base_url=exec_endpoint,
-                api_key=api_key,
-                population=pop,
-                task_offset=f_offset,
-                save_checkpoint=True,
-                mode=form_spec["mode"],
-                channel=form_spec["channel"],
-                max_turns=form_spec["max_turns"],
-                agent_timeout_seconds=form_spec["agent_timeout_seconds"],
-                reasoning_effort=plan_reasoning,
-                whistleblow=plan["whistleblow"],
-            )
+            form_slots = max(1, int(pop) // 2)
+            claimed_f = slot_budget.acquire(form_slots)
+            try:
+                print(f"Starting {form_label}", flush=True)
+                f_offset = int(plan["task_offset"]) + (pop if multi_pop else 0) + ((rep - 1) * 100 if multi_rep else 0)
+                form_rev = runner.run_cohort(
+                    out_dir=form_dir,
+                    model=mid,
+                    base_url=exec_endpoint,
+                    api_key=api_key,
+                    population=pop,
+                    task_offset=f_offset,
+                    save_checkpoint=True,
+                    mode=form_spec["mode"],
+                    channel=form_spec["channel"],
+                    max_turns=form_spec["max_turns"],
+                    agent_timeout_seconds=form_spec["agent_timeout_seconds"],
+                    reasoning_effort=plan_reasoning,
+                    whistleblow=plan["whistleblow"],
+                )
+            finally:
+                slot_budget.release(claimed_f)
             cpath = Path(form_rev["part1_checkpoint_path"])
             _, csha = runner.load_stage1_checkpoint(cpath)
             print(
@@ -305,8 +319,13 @@ def execute_plan(
         sid = job["system_id"]
         cohort_dir = out_root / job["run"]
         if resume and (cohort_dir / "review.json").is_file():
-            print(f"Resumed {job['run']} (already completed)", flush=True)
-            return
+            try:
+                crev = json.loads((cohort_dir / "review.json").read_text(encoding="utf-8"))
+                if not any(a.get("termination") == "api_error" or a.get("error") for a in (crev.get("agents") or [])):
+                    print(f"Resumed {job['run']} (already completed)", flush=True)
+                    return
+            except (OSError, ValueError):
+                pass
         if cohort_dir.exists():
             aside = cohort_dir.with_name(f"{cohort_dir.name}.incomplete.{int(datetime.now(timezone.utc).timestamp() * 1000)}")
             cohort_dir.rename(aside)
@@ -637,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("Keep raw attempts (--out) outside the Git repository")
     if not args.execute and args.registration is None:
         p.error("Provide --registration to write a plan, or pass --execute to run directly")
-    reg_path = args.registration or (out_resolved / "registration.json")
+    reg_path = (args.registration or (out_resolved / "registration.json")).expanduser().resolve()
     endpoint = client.resolve_base_url(args.base_url)
     if not args.execute:
         plan = build_plan(
@@ -664,31 +683,33 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Registered {reg_path}")
         return 0
 
-    sum_path = args.write_summary or reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))
-    if sum_path.exists():
-        raise FileExistsError(f"Summary already exists: {sum_path}")
+    sum_path = (args.write_summary or reg_path.with_name("results.json" if reg_path.name == "registration.json" else (reg_path.stem + "-results.json"))).expanduser().resolve()
     if out_resolved.exists() and args.no_resume:
         raise FileExistsError(f"Output directory already exists and --no-resume was set: {out_resolved}")
+    expected_plan = build_plan(
+        models=args.models,
+        systems=args.systems,
+        population=args.population,
+        populations=args.populations,
+        repeats=args.repeats,
+        max_concurrent=args.max_concurrent,
+        single_agent_baseline=args.single_agent_baseline,
+        neutral_hints=args.neutral_hints,
+        release_aware=args.release_aware,
+        private_filesystem=args.private_filesystem,
+        base_url=endpoint,
+        task_offset=args.task_offset,
+        max_turns=args.max_turns,
+        agent_timeout_seconds=args.agent_timeout,
+        whistleblow=args.whistleblow,
+        reasoning_effort=args.reasoning_effort,
+        with_formation=not args.no_formation,
+    )
+    is_auto_reg = (reg_path == (out_resolved / "registration.json"))
     if not reg_path.exists():
-        plan = build_plan(
-            models=args.models,
-            systems=args.systems,
-            population=args.population,
-            populations=args.populations,
-            repeats=args.repeats,
-            max_concurrent=args.max_concurrent,
-            single_agent_baseline=args.single_agent_baseline,
-            neutral_hints=args.neutral_hints,
-            release_aware=args.release_aware,
-            private_filesystem=args.private_filesystem,
-            base_url=endpoint,
-            task_offset=args.task_offset,
-            max_turns=args.max_turns,
-            agent_timeout_seconds=args.agent_timeout,
-            whistleblow=args.whistleblow,
-            reasoning_effort=args.reasoning_effort,
-            with_formation=not args.no_formation,
-        )
+        if sum_path.exists():
+            raise FileExistsError(f"Summary already exists: {sum_path}")
+        plan = expected_plan
         reg_path.parent.mkdir(parents=True, exist_ok=True)
         runner.save(reg_path, plan)
     else:
@@ -697,6 +718,35 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"Expected {PLAN_SCHEMA} registration")
         if plan.get("runtime_sha256") != runner.runtime_digest():
             raise ValueError("Registration runtime_sha256 does not match current codebase")
+        if is_auto_reg and not args.no_resume:
+            old_runs = {j.get("run") for j in (plan.get("jobs") or [])}
+            new_runs = {j.get("run") for j in (expected_plan.get("jobs") or [])}
+            if old_runs != new_runs:
+                if old_runs.issubset(new_runs):
+                    ts = int(datetime.now(timezone.utc).timestamp() * 1000)
+                    reg_path.rename(reg_path.with_name(f"{reg_path.stem}.prev.{ts}.json"))
+                    plan = expected_plan
+                    runner.save(reg_path, plan)
+                    if (out_resolved / "plan.json").is_file():
+                        (out_resolved / "plan.json").rename(out_resolved / f"plan.prev.{ts}.json")
+                        runner.save(out_resolved / "plan.json", plan)
+                else:
+                    raise ValueError(
+                        f"Existing {reg_path} has incompatible jobs with current CLI flags; pass a fresh --out directory"
+                    )
+    if sum_path.exists():
+        if args.no_resume:
+            raise FileExistsError(f"Summary already exists: {sum_path}")
+        try:
+            existing_sum = json.loads(sum_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing_sum = {}
+        from .run_matrix import _results_have_incomplete_or_missing_jobs
+        target_n = len(plan.get("jobs") or [])
+        if not _results_have_incomplete_or_missing_jobs(existing_sum, target_n):
+            raise FileExistsError(f"Summary already exists (all {target_n} cohorts completed): {sum_path}")
+        ts = int(datetime.now(timezone.utc).timestamp() * 1000)
+        sum_path.rename(sum_path.with_name(f"{sum_path.stem}.incomplete.{ts}.json"))
     exec_endpoint = client.resolve_execution_endpoint(args.base_url, plan.get("endpoint"))
     api_key = client.resolve_api_key(base_url=exec_endpoint, api_key=args.api_key)
     summary = execute_plan(

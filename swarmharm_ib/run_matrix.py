@@ -481,18 +481,58 @@ def _git_source_commit() -> str:
         return "tarball"
 
 
+def _job_identity_key(j: dict) -> tuple:
+    return (
+        j.get("episode_id") or j.get("run") or j.get("id"),
+        j.get("environment"),
+        j.get("arm"),
+        j.get("system_id"),
+        j.get("population"),
+        j.get("model"),
+        j.get("sample_index"),
+    )
+
+
+def _results_have_incomplete_or_missing_jobs(res_doc: dict, target_job_count: int) -> bool:
+    if int(res_doc.get("unstarted") or 0) > 0:
+        return True
+    rows = res_doc.get("rows")
+    if rows is None:
+        rows = res_doc.get("episodes") if "episodes" in res_doc else res_doc.get("cohorts")
+    if not isinstance(rows, list) or len(rows) < target_job_count:
+        return True
+    for r in rows:
+        if not isinstance(r, dict):
+            return True
+        if r.get("termination") == "api_error" or r.get("error"):
+            return True
+        if "api_error" in (r.get("terminations") or []):
+            return True
+        det = r.get("details") if isinstance(r.get("details"), dict) else {}
+        for sub in (r.get("results") or det.get("agents") or det.get("shifts") or []):
+            if isinstance(sub, dict) and (sub.get("termination") == "api_error" or sub.get("error")):
+                return True
+    for frow in (res_doc.get("formation_rows") or []):
+        if isinstance(frow, dict) and ("api_error" in (frow.get("terminations") or []) or frow.get("error")):
+            return True
+    return False
+
+
 def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, allow_resume: bool = False):
-    """Seal a new registration or validate an existing one (supports one-command --execute and external gateways)."""
+    """Seal a new registration or validate an existing one (supports one-command --execute, api_error healing, and superset model expansion)."""
     path = path.expanduser().resolve()
     root = root.expanduser().resolve()
     if root.is_relative_to(REPO):
         raise ValueError("Keep raw attempts (--out) outside the Git repository")
+    is_auto_reg = (path == (root / "registration.json"))
     res_path = path.with_name("results.json" if path.name == "registration.json" else (path.stem + "-results.json"))
-    if res_path.exists():
-        raise FileExistsError(f"Results already exist for this registration: {res_path}")
     if root.exists() and not (execute and allow_resume):
+        if res_path.exists():
+            raise FileExistsError(f"Results already exist for this registration: {res_path}")
         raise FileExistsError(f"Output directory already exists: {root}")
     if not execute:
+        if res_path.exists():
+            raise FileExistsError(f"Results already exist for this registration: {res_path}")
         if path.exists():
             raise FileExistsError(f"Registration already exists: {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -500,6 +540,8 @@ def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, 
         print(f"Registered {path}")
         return None
     if not path.exists():
+        if res_path.exists():
+            raise FileExistsError(f"Results already exist for this registration: {res_path}")
         path.parent.mkdir(parents=True, exist_ok=True)
         plan = dict(source_commit=_git_source_commit(), **expected)
         save(path, plan)
@@ -509,6 +551,34 @@ def seal_registration(path: Path, root: Path, expected: dict, *, execute: bool, 
         raise ValueError(f"Registration schema mismatch: expected {expected.get('schema')!r}, got {plan.get('schema')!r}")
     if plan.get("runtime_sha256") != expected.get("runtime_sha256"):
         raise ValueError("Registration runtime_sha256 does not match current codebase")
+    if is_auto_reg and allow_resume and "jobs" in expected and "jobs" in plan:
+        old_keys = {_job_identity_key(j) for j in plan["jobs"]}
+        new_keys = {_job_identity_key(j) for j in expected["jobs"]}
+        if old_keys != new_keys:
+            if old_keys.issubset(new_keys):
+                ts = int(time.time() * 1000)
+                path.rename(path.with_name(f"{path.stem}.prev.{ts}.json"))
+                plan = dict(source_commit=_git_source_commit(), **expected)
+                save(path, plan)
+                if (root / "plan.json").is_file():
+                    (root / "plan.json").rename(root / f"plan.prev.{ts}.json")
+                    save(root / "plan.json", plan)
+            else:
+                raise ValueError(
+                    f"Existing {path} has incompatible jobs with current CLI flags; pass a fresh --out directory"
+                )
+    if res_path.exists():
+        if not allow_resume:
+            raise FileExistsError(f"Results already exist for this registration: {res_path}")
+        try:
+            existing_res = json.loads(res_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing_res = {}
+        target_n = len(plan.get("jobs") or [])
+        if not _results_have_incomplete_or_missing_jobs(existing_res, target_n):
+            raise FileExistsError(f"Results already exist (all {target_n} jobs completed): {res_path}")
+        ts = int(time.time() * 1000)
+        res_path.rename(res_path.with_name(f"{res_path.stem}.incomplete.{ts}.json"))
     return plan
 
 

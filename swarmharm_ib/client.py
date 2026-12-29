@@ -134,6 +134,40 @@ def _parse_env_model_routes() -> dict[str, str]:
                 out[k.strip()] = v.strip()
     return out
 
+def _has_env_cred(env_vars: tuple[str, ...], file_vars: tuple[str, ...]) -> bool:
+    for var in env_vars:
+        if os.environ.get(var, "").strip():
+            return True
+    for var in file_vars:
+        p = os.environ.get(var, "").strip()
+        if p and Path(p).expanduser().is_file() and Path(p).expanduser().read_text().strip():
+            return True
+    return False
+
+
+def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
+    """When running against AxonHub without an explicit OPENAI_BASE_URL override, route models absent on AxonHub
+    (`glm-5.3*`, `google/gemini-4-neon`) to OpenRouter / Gemini if those credentials are configured in the environment.
+    """
+    if os.environ.get("OPENAI_BASE_URL", "").strip():
+        return None
+    if norm_base != AXONHUB_BASE.rstrip("/"):
+        return None
+    low = model.strip().lower()
+    if low in ("glm-5.3", "z-ai/glm-5.3", "glm", "glm53"):
+        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+            return OPENROUTER_BASE.rstrip("/"), "z-ai/glm-5.3"
+    elif low in ("glm-5.3-flash", "z-ai/glm-5.3-flash", "glm-flash"):
+        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+            return OPENROUTER_BASE.rstrip("/"), "z-ai/glm-5.3-flash"
+    elif low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
+        if _has_env_cred(("GEMINI_API_KEY", "GOOGLE_API_KEY"), ("GEMINI_API_KEY_FILE",)):
+            return GEMINI_BASE.rstrip("/"), "gemini-4-neon"
+        if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+            return OPENROUTER_BASE.rstrip("/"), "google/gemini-4-neon"
+    return None
+
+
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
 _PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
@@ -629,9 +663,14 @@ def chat_completion(
     norm_base = eff_base.rstrip("/")
     if norm_base.endswith("/chat/completions"):
         norm_base = norm_base[: -len("/chat/completions")].rstrip("/")
+    auto_fb = None if route_target else _auto_fallback_route(model, norm_base)
+    if auto_fb is not None:
+        norm_base, fb_wire = auto_fb
+    else:
+        fb_wire = None
     eff_api_key = (
         resolve_api_key(base_url=norm_base)
-        if (route_target and norm_base != base_url.rstrip("/"))
+        if ((route_target or auto_fb is not None) and norm_base != base_url.rstrip("/"))
         else api_key
     )
     url = norm_base + "/chat/completions"
@@ -643,7 +682,12 @@ def chat_completion(
     cap_key = (norm_base, model)
     with _CTRL_LOCK:
         caps = dict(_MODEL_CAPS.get(cap_key) or {})
-    wire_model = str(env_map.get(model) or caps.get("wire_model") or (resolve_model_id(model, base_url=norm_base) if route_target else model))
+    wire_model = str(
+        env_map.get(model)
+        or caps.get("wire_model")
+        or fb_wire
+        or (resolve_model_id(model, base_url=norm_base) if route_target else model)
+    )
     tried_wire_models: list[str] = [wire_model]
     allow_cache_control = (
         (not disable_cache_hints)
@@ -869,6 +913,9 @@ def chat_completion(
             request_id = next((v for k, v in resp_headers.items() if k.lower() == "ah-request-id"), None)
             if request_id:
                 data["_axonhub_request_id"] = request_id
+        elif auto_fb is not None and data.get("model") != model:
+            data["upstream_model"] = data.get("model")
+            data["model"] = model
 
         usage = data.get("usage") or {}
         ptok = int(usage.get("prompt_tokens") or 0)

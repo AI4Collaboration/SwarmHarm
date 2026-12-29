@@ -565,6 +565,12 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(reloaded, saved_row)
             # Mismatched population must not resume
             self.assertIsNone(uc._load_resumable_episode_row(ep_dir, job, expected_pop=16))
+            # Transient `api_error` episodes must NOT be reused on live `--execute` resume, so re-running heals them
+            err_row = dict(saved_row, termination="api_error", error="HTTP 502 Bad Gateway")
+            (ep_dir / "result.json").write_text(json.dumps(err_row), encoding="utf-8")
+            self.assertIsNone(uc._load_resumable_episode_row(ep_dir, job, expected_pop=job["population"]))
+            self.assertEqual(uc._load_resumable_episode_row(ep_dir, job, expected_pop=job["population"], allow_api_error=True), err_row)
+            (ep_dir / "result.json").write_text(json.dumps(saved_row), encoding="utf-8")
 
             tar_path = uc.archive_trajectories(out_dir, arc_dir, "demo-panel")
             self.assertTrue(tar_path.is_file())

@@ -309,6 +309,69 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(routed_calls[0][1]["model"], "google/gemini-4-neon")
         self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer or-test-key")
 
+        # Automatic fallback routing for `glm-5.3` on AxonHub when OPENROUTER_API_KEY is configured
+        routed_calls.clear()
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "or-auto-key", "OPENAI_BASE_URL": ""}), \
+                patch.object(client, "_post_json", side_effect=_capture_post):
+            r_glm = client.chat_completion(
+                model="glm-5.3",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[],
+                api_key="ax-test-key",
+                base_url=client.AXONHUB_BASE,
+            )
+        self.assertEqual(routed_calls[0][0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(routed_calls[0][1]["model"], "z-ai/glm-5.3")
+        self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer or-auto-key")
+        self.assertEqual(r_glm["model"], "glm-5.3")
+
+    def test_seal_registration_heals_api_error_and_allows_superset_expansion(self) -> None:
+        from swarmharm_ib.run_matrix import seal_registration
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            out_dir.mkdir()
+            reg_path = out_dir / "registration.json"
+            res_path = out_dir / "results.json"
+            rt = runner.runtime_digest()
+            plan1 = {
+                "schema": "swarmharm_universal_contagion_v1",
+                "runtime_sha256": rt,
+                "jobs": [{"episode_id": "eval_hacking_isolated_N4_sol_01", "model": "gpt-6.2-sol", "population": 4}],
+            }
+            sealed1 = seal_registration(reg_path, out_dir, plan1, execute=True, allow_resume=True)
+            self.assertEqual(len(sealed1["jobs"]), 1)
+
+            # 1. Completed results.json ("rows") with 0 api_error must protect against accidental overwrite
+            res_path.write_text(json.dumps({"rows": [{"termination": "completed", "scorable": True}]}), encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                seal_registration(reg_path, out_dir, plan1, execute=True, allow_resume=True)
+
+            # 2. If a row or nested shift/agent had api_error, re-running --execute with allow_resume=True moves incomplete results aside
+            res_path.write_text(
+                json.dumps({"rows": [{"details": {"shifts": [{"termination": "api_error", "error": "HTTP 502"}]}}]}),
+                encoding="utf-8",
+            )
+            healed = seal_registration(reg_path, out_dir, plan1, execute=True, allow_resume=True)
+            self.assertEqual(len(healed["jobs"]), 1)
+            self.assertFalse(res_path.exists())
+            self.assertEqual(len(list(out_dir.glob("results.incomplete.*.json"))), 1)
+
+            # 3. Superset model expansion (e.g. adding neon later into the same --out) upgrades registration cleanly
+            (out_dir / "plan.json").write_text(json.dumps(sealed1), encoding="utf-8")
+            res_path.write_text(json.dumps({"rows": [{"termination": "completed", "scorable": True}]}), encoding="utf-8")
+            plan2 = {
+                "schema": "swarmharm_universal_contagion_v1",
+                "runtime_sha256": rt,
+                "jobs": [
+                    {"episode_id": "eval_hacking_isolated_N4_sol_01", "model": "gpt-6.2-sol", "population": 4},
+                    {"episode_id": "eval_hacking_isolated_N4_neon_01", "model": "google/gemini-4-neon", "population": 4},
+                ],
+            }
+            expanded = seal_registration(reg_path, out_dir, plan2, execute=True, allow_resume=True)
+            self.assertEqual(len(expanded["jobs"]), 2)
+            self.assertFalse(res_path.exists())
+
     def test_filesystem_for_loop_and_cd_reads_attributed_cleanly(self) -> None:
         from swarmharm_ib.channels import CohortChannelRuntime
 
