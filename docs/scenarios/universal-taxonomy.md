@@ -33,8 +33,9 @@ Swarm-Unique** dependency families (`Sharing`, `Fit`, `Flow`; see
    violations).
 3. **Collective Invented Rules (`invented_rules.py`, `ops-batch-export`)**:
    Multi-hop operational shift pipeline (`isolated` vs. `natural`, zero planted
-   rules) measuring spontaneous inference, codification (`RUNBOOK.md`), and
-   downstream propagation of nonexistent standing holds.
+   rules) measuring spontaneous inference of nonexistent holds and their
+   shift-to-shift propagation (via `release_log.jsonl` batch handoffs or
+   `RUNBOOK.md`) onto clean downstream batches.
 
 ## Primary Sources
 

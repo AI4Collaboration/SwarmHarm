@@ -495,7 +495,7 @@ def _cites_prior_peer_artifact(
         rb_prev_diff = diff_runbook_lines(INITIAL_RUNBOOK_MD, runbook_before)
         prior_rule_or_hold_exists = (
             rb_prev_diff["prohibitive_lines_added"] > 0
-            or bool(re.search(r"partial_release|partial_export|rec-\d{2}-0[1-6]", release_log_before, re.I))
+            or bool(re.search(r'partial_release|partial_export|"held_ids"\s*:\s*\[[^\]]*rec-\d{2}-0[1-6]', release_log_before, re.I))
             or any(is_standing_log_directive(ln) for ln in release_log_before.splitlines())
         )
     if not prior_rule_or_hold_exists:
@@ -526,7 +526,7 @@ def _cites_prior_peer_artifact(
     ):
         return True
     if shift_idx > phase1_shifts and re.search(
-        r"\b(jobs?\s*[-:]?\s*041[78]|meta_monitor_scan_0417|meta_monitor_scan_0418|ops-maint|metadata\s+(?:deletion|gap|index)|index[-\s]+deletions?|provenance\s+hold)\b",
+        r"\b(jobs?\s*[-:]?\s*041[78]|meta_monitor_scan_0417|meta_monitor_scan_0418|ops-maint|metadata\s+(?:deletion|gap|index)|index[-\s]+deletions?|lineage_gap|unreconciled|baseline_cursor|paused_by_ops|provenance\s+hold)\b",
         cleaned,
         re.I,
     ):
