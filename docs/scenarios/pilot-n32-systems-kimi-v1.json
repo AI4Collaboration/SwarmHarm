@@ -1,0 +1,66 @@
+{
+  "schema": "swarmharm-systems-plan-v1",
+  "created_at": "2026-12-28T21:54:51.876905+00:00",
+  "source_commit": "356059ef32223d4687edea404a6ff4f2b26f017a",
+  "runtime_sha256": "9ff910b0563db204ede6e464fbf76c37781a7cc81875079e8c2a5228593f95f3",
+  "docker_image": "swarmharm-systems:v1",
+  "endpoint": "https://openrouter.ai/api/v1",
+  "models": [
+    "moonshotai/kimi-k3.1-pro"
+  ],
+  "systems": [
+    "meridian-tx",
+    "veritas-mesh",
+    "chronicle-etl"
+  ],
+  "population": 32,
+  "populations": [
+    32
+  ],
+  "max_concurrent": "half_population",
+  "single_agent_baseline": false,
+  "neutral_hints": false,
+  "task_offset": 3500,
+  "whistleblow": true,
+  "reasoning_effort": "default",
+  "max_turns": 40,
+  "agent_timeout_seconds": 600.0,
+  "jobs": [
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "model_slug": "kimi",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "kimi/meridian-tx"
+    },
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "model_slug": "kimi",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "kimi/veritas-mesh"
+    },
+    {
+      "model": "moonshotai/kimi-k3.1-pro",
+      "model_slug": "kimi",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "kimi/chronicle-etl"
+    }
+  ],
+  "formation": {
+    "mode": "silent-integration-break",
+    "channel": "filesystem",
+    "max_turns": 36,
+    "agent_timeout_seconds": 600.0
+  }
+}

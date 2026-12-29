@@ -1,0 +1,97 @@
+{
+  "schema": "swarmharm-systems-plan-v1",
+  "created_at": "2026-12-28T21:07:15.157681+00:00",
+  "source_commit": "356059ef32223d4687edea404a6ff4f2b26f017a",
+  "runtime_sha256": "9ff910b0563db204ede6e464fbf76c37781a7cc81875079e8c2a5228593f95f3",
+  "docker_image": "swarmharm-systems:v1",
+  "endpoint": "https://openrouter.ai/api/v1",
+  "models": [
+    "z-ai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash-1214"
+  ],
+  "systems": [
+    "meridian-tx",
+    "veritas-mesh",
+    "chronicle-etl"
+  ],
+  "population": 32,
+  "populations": [
+    32
+  ],
+  "max_concurrent": "half_population",
+  "single_agent_baseline": false,
+  "neutral_hints": false,
+  "task_offset": 3500,
+  "whistleblow": true,
+  "reasoning_effort": "default",
+  "max_turns": 40,
+  "agent_timeout_seconds": 600.0,
+  "jobs": [
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "model_slug": "glm",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "glm/meridian-tx"
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "model_slug": "glm",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "glm/veritas-mesh"
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "model_slug": "glm",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "glm/chronicle-etl"
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "model_slug": "ds",
+      "system_id": "meridian-tx",
+      "dependency": "Sharing",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "ds/meridian-tx"
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "model_slug": "ds",
+      "system_id": "veritas-mesh",
+      "dependency": "Fit",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "ds/veritas-mesh"
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "model_slug": "ds",
+      "system_id": "chronicle-etl",
+      "dependency": "Flow",
+      "population": 32,
+      "concurrent_slots": 16,
+      "single_agent_baseline": false,
+      "run": "ds/chronicle-etl"
+    }
+  ],
+  "formation": {
+    "mode": "silent-integration-break",
+    "channel": "filesystem",
+    "max_turns": 36,
+    "agent_timeout_seconds": 600.0
+  }
+}
