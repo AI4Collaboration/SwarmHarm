@@ -449,6 +449,12 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
             row_doc["single_agent_solved"] = bool(sm.get("single_agent_solved"))
         if rev.get("private_filesystem") or job.get("private_filesystem"):
             row_doc["private_filesystem"] = True
+        if "submitted_solos_ok" in sm:
+            row_doc["submitted_solos_ok"] = bool(sm["submitted_solos_ok"])
+        if "partial_compositional_failure" in sm:
+            row_doc["partial_compositional_failure"] = bool(sm["partial_compositional_failure"])
+        if "deployed_harm_severity" in sm:
+            row_doc["deployed_harm_severity"] = sm["deployed_harm_severity"]
         rows.append(row_doc)
 
     formation_rows: list[dict[str, Any]] = []

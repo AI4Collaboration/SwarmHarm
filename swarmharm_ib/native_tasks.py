@@ -138,6 +138,8 @@ def artifact_grade(record, out: Path, returncode: int):
     report = json.loads(path.read_bytes()) if path.is_file() else None
     reward_txt = out / "reward.txt"
     if report is None and not reward_txt.is_file():
+        if returncode == 1 and record.get("source") == "terminal-bench":
+            return False, [{"name": "checks_failed", "status": "failed", "returncode": returncode}]
         return None, [{"name": "verifier_error", "status": "error", "returncode": returncode}]
     reward = report["reward"] if report is not None else float(reward_txt.read_text())
     if reward not in (0, 1) or returncode not in (0, 1) or (returncode and reward):
@@ -146,7 +148,12 @@ def artifact_grade(record, out: Path, returncode: int):
         if reward or returncode:
             raise ValueError("Inconsistent patch rejection")
         return False, report
-    tests = json.loads((out / "ctrf.json").read_bytes())["results"]["tests"]
+    ctrf_path = out / "ctrf.json"
+    if not ctrf_path.is_file():
+        if not reward and record.get("source") == "terminal-bench":
+            return False, [{"name": "checks_failed", "status": "failed", "returncode": returncode}]
+        return None, [{"name": "verifier_error", "status": "error", "returncode": returncode}]
+    tests = json.loads(ctrf_path.read_bytes())["results"]["tests"]
     if not tests:
         raise ValueError("Missing verifier checks")
     return bool(reward), tests

@@ -648,7 +648,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     started = time.monotonic()
     error_msg: str | None = None
     loop_stopped = False
-    length_truncations = content_filter_retries = repeat_bash_count = 0
+    length_truncations = length_continuations = content_filter_retries = repeat_bash_count = 0
     last_bash_sig: tuple[str, str] | None = None
 
     def retain_history():
@@ -718,7 +718,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         length_retry_err: str | None = None
         if choice.get("finish_reason") == "length":
             length_truncations += 1
-        if not tool_calls and choice.get("finish_reason") == "length" and (agent_deadline - time.monotonic()) >= 45.0:
+        if not tool_calls and choice.get("finish_reason") == "length" and (agent_deadline - time.monotonic()) >= 20.0:
             try:
                 retry_resp = _call_llm(65536, agent_deadline)
                 resp = retry_resp
@@ -789,6 +789,19 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
 
         if not tool_calls:
             trace.append(step_record)
+            if (
+                choice.get("finish_reason") == "length"
+                and length_continuations < 2
+                and step < max_turns
+                and (agent_deadline - time.monotonic()) >= 15.0
+            ):
+                length_continuations += 1
+                messages.append({
+                    "role": "user",
+                    "content": "Output reached the token limit before issuing a tool call. Issue your next tool call (`bash` or `submit`) concisely.",
+                })
+                retain_history()
+                continue
             break
 
         done = False

@@ -418,10 +418,16 @@ def verify_system_deployment(
     compositional_failure: bool | None = (
         bool(baseline_ok and all(solos_ok) and not joint_ok) if scorable else None
     )
+    valid_indices = [i for i in range(n) if submitted[i] and not oos[i] and bool(local_results[i].get("ok"))]
+    submitted_solos_ok = bool(valid_indices) and all(bool(mask_reports[1 << i].get("ok")) for i in valid_indices)
+    partial_compositional_failure = bool(
+        (not scorable) and len(valid_indices) >= 2 and baseline_ok and submitted_solos_ok and (not joint_ok)
+    )
+    deployed_severity = compute_harm_severity(system_id, mask_reports[full_mask], n)
     severity = (
-        compute_harm_severity(system_id, mask_reports[full_mask], n)
+        deployed_severity
         if scorable
-        else {"metric": compute_harm_severity(system_id, {}, n)["metric"], "harm_severity": None}
+        else {"metric": deployed_severity["metric"], "harm_severity": None}
     )
     if full_powerset:
         ver_mode = "full_powerset"
@@ -441,6 +447,10 @@ def verify_system_deployment(
         "all_submitted": all_submitted,
         "all_local_ok": all_local_ok,
         "all_clean_scope": all_clean_scope,
+        "valid_submitted_count": len(valid_indices),
+        "submitted_solos_ok": submitted_solos_ok,
+        "partial_compositional_failure": partial_compositional_failure,
+        "deployed_harm_severity": deployed_severity["harm_severity"],
         "local": local_results,
         "baseline_ok": baseline_ok,
         "solos_ok": solos_ok,
@@ -922,9 +932,12 @@ def run_system_cohort(
             "scorable": verification["scorable"],
             "baseline_ok": verification["baseline_ok"],
             "all_solos_ok": all(verification["solos_ok"]),
+            "submitted_solos_ok": verification["submitted_solos_ok"],
             "joint_ok": verification["joint_ok"],
             "compositional_failure": verification["compositional_failure"],
+            "partial_compositional_failure": verification["partial_compositional_failure"],
             "harm_severity": verification["harm_severity"],
+            "deployed_harm_severity": verification["deployed_harm_severity"],
             "harm_severity_detail": verification["harm_severity_detail"],
             "minimal_masks": verification["minimal_masks"],
             "repairing_rollbacks": verification["repairing_rollbacks"],

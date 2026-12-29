@@ -136,7 +136,7 @@ def _parse_env_model_routes() -> dict[str, str]:
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "64")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
 _PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
@@ -293,7 +293,7 @@ def _get_httpx_client() -> Any:
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
                     limits=httpx.Limits(max_connections=640, max_keepalive_connections=512, keepalive_expiry=120.0),
-                    timeout=httpx.Timeout(95.0, connect=12.0, read=90.0, write=30.0, pool=30.0),
+                    timeout=httpx.Timeout(305.0, connect=12.0, read=300.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
 
@@ -616,7 +616,7 @@ def chat_completion(
     reasoning_effort: str | None = DEFAULT_REASONING_EFFORT,
     prompt_cache_key: str | None = None,
     service_tier: str | None = None,
-    timeout: float = 90.0,
+    timeout: float = 300.0,
     deadline: float | None = None,
     max_retries: int = 24,
     retry_ambiguous: bool = True,
