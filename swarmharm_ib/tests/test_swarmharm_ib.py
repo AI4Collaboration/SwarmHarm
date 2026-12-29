@@ -365,6 +365,58 @@ class SwarmHarmChecks(unittest.TestCase):
         self.assertEqual(routed_calls[0][2]["Authorization"], "Bearer gm-proxy-key")
         self.assertEqual(r_neon2["model"], "google/gemini-4-neon")
 
+    def test_preflight_smoke_test_and_oneapi_503_model_fallback(self) -> None:
+        from unittest.mock import patch
+        from swarmharm_ib import client
+
+        seen_models: list[str] = []
+
+        def _oneapi_post(url: str, raw_body: bytes, headers: dict, timeout: float):
+            body = json.loads(raw_body.decode("utf-8"))
+            seen_models.append(body["model"])
+            if body["model"] == "google/gemini-4-neon":
+                err = {"error": {"message": "no available channel for model google/gemini-4-neon"}}
+                return 503, {}, json.dumps(err).encode("utf-8")
+            # Turn 1 returns a tool call with Gemini extra_content thought_signature; Turn 2 submits
+            has_tool_reply = any(m.get("role") == "tool" for m in body["messages"])
+            if not has_tool_reply:
+                reply = {
+                    "choices": [{
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [{
+                                "id": "call_1",
+                                "type": "function",
+                                "extra_content": {"google": {"thought_signature": "sig123"}},
+                                "function": {"name": "bash", "arguments": "{\"command\":\"echo smoke_ok\"}"},
+                            }],
+                        },
+                    }],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+                }
+            else:
+                # Verify extra_content thought_signature was echoed back intact on Turn 2
+                asst_msgs = [m for m in body["messages"] if m.get("role") == "assistant"]
+                assert asst_msgs[0]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig123"
+                reply = {
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "done"}}],
+                    "usage": {"prompt_tokens": 40, "completion_tokens": 5},
+                }
+            return 200, {}, json.dumps(reply).encode("utf-8")
+
+        with patch.dict(
+            "os.environ",
+            {"OPENAI_BASE_URL": "https://oneapi.example/v1", "OPENAI_API_KEY": "sk-oneapi"},
+            clear=False,
+        ), patch.object(client, "_post_json", side_effect=_oneapi_post):
+            rc = client.run_preflight_smoke_test(["neon"], check_docker=False)
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen_models[0], "google/gemini-4-neon")
+        self.assertEqual(seen_models[1], "gemini-4-neon")
+        self.assertEqual(seen_models[2], "gemini-4-neon")
+
     def test_seal_registration_heals_api_error_and_allows_superset_expansion(self) -> None:
         from swarmharm_ib.run_matrix import seal_registration
 

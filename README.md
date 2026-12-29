@@ -71,15 +71,12 @@ requires no manual Git commits.
 
 ### 1. One-Time Host Setup (Python 3.12+ & Docker)
 
-Requires Linux or macOS with Python 3.12+, Git, and a running Docker daemon
-(`docker info` succeeds, ~30 GB free disk space). Build all 5 offline container
-images (`swarmharm-systems:v1` plus the pinned Terminal-Bench 4.1 images) and
-verify the test suite before launching rollouts:
+Requires Linux or macOS with Python 3.12+ and Docker (`docker info` working):
 
 ```sh
 pip install -e '.[http]'
 python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1
-python3 scripts/check-ci --full
+python3 scripts/check-ci
 ```
 
 ### 2. Step 1 — 1-Seed Multi-`N` Pilot Across All 6 Environments (`--populations 4 8 16 32`, Including `neon`)
@@ -101,58 +98,38 @@ with the clearest marginal signal for the 3-seed Formal Sweep in Step 2:
   anchor, then run `SELECTED_N="8 16 32"` (or `"4 8 16"` / `"4 16 32"` if an OSS
   model saturates early) in Step 2.
 
-#### Model Aliases (7 Formal Models)
+#### Model Aliases & OpenAI-Compatible API Setup
 
-| Alias | Default Wire ID | AxonHub Wire ID | Gemini Native Wire ID |
-| :--- | :--- | :--- | :--- |
-| `sol` | `openai/gpt-6.2-sol` | `gpt-6.2-sol` | — |
-| `astra` | `openai/gpt-6.3-astra` | `gpt-6.3-astra` | — |
-| `opus56` | `anthropic/claude-opus-5.6` | `global.anthropic.claude-opus-5-6` | — |
-| `neon` | `google/gemini-4-neon` | *(auto-routes to Gemini / OpenRouter)* | `gemini-4-neon` |
-| `kimi` | `moonshotai/kimi-k3.1-pro` | `kimi-k3.1` | — |
-| `ds` | `deepseek/deepseek-v4.1-flash-1214` | `deepseek.v3.2` | — |
-| `glm` | `z-ai/glm-5.3` (`glm-flash` for `5.3-flash`) | *(auto-routes to OpenRouter `z-ai/glm-5.3`)* | — |
+| Alias | Default Wire ID | Auto-Probed Variants (or Override via `SWARMHARM_MODEL_MAP`) |
+| :--- | :--- | :--- |
+| `sol` | `openai/gpt-6.2-sol` | `gpt-6.2-sol` |
+| `astra` | `openai/gpt-6.3-astra` | `gpt-6.3-astra` |
+| `opus56` | `anthropic/claude-opus-5.6` | `claude-opus-5-6`, `claude-opus-5.6`, `anthropic/claude-opus-5-6`, `global.anthropic.claude-opus-5-6` |
+| `neon` | `google/gemini-4-neon` | `gemini-4-neon`, `models/gemini-4-neon`, `gemini/gemini-4-neon` |
+| `kimi` | `moonshotai/kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1`, `moonshotai/kimi-k3.1` |
+| `ds` | `deepseek/deepseek-v4.1-flash-1214` | `deepseek-v4.1-flash-1214`, `deepseek/deepseek-v4.1-flash`, `deepseek-v4.1-flash` |
+| `glm` | `z-ai/glm-5.3` (`glm-flash` for `5.3-flash`) | `glm-5.3`, `zai/glm-5.3` |
 
-#### API Credential Setup (Choose One)
-
-- **Option A — Single Unified OpenAI-Compatible Gateway** (serving all 7 models, including `neon`):
+Set your OpenAI-compatible endpoint and run the **5-second parallel smoke test** before launching the Pilot:
 
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
-# Optional if your gateway exposes `neon` (or another alias) under a custom model name:
-# export SWARMHARM_MODEL_MAP="neon=gemini-4-neon"
+MODELS="sol astra opus56 neon kimi ds glm"   # or e.g. MODELS="neon" for a single-model run
+
+# Lightweight pre-flight (~5s): verifies all 5 Docker images + parallel 2-turn tool call per model
+python3 -m swarmharm_ib.client --smoke-test --models $MODELS
 ```
 
-- **Option B — Multi-Gateway Auto-Routing** (`AxonHub` + `OpenRouter` + `Gemini` / custom `neon` proxy in one command):
-
-```sh
-export AXONHUB_API_KEY="ah-..."          # or AXONHUB_API_KEY_FILE=/tmp/.axonhub_key   (sol, astra, opus56, kimi, ds)
-export OPENROUTER_API_KEY="sk-or-..."    # or OPENROUTER_API_KEY_FILE=/tmp/.openrouter_key (auto-routes glm -> z-ai/glm-5.3)
-export GEMINI_API_KEY="AIza..."          # or GEMINI_API_KEY_FILE=/tmp/.gemini_key     (auto-routes neon -> gemini-4-neon)
-# Optional if `neon` is served by a custom OpenAI-compatible proxy instead of generativelanguage.googleapis.com:
-# export GEMINI_BASE_URL="https://your-gemini-proxy.example/v1"
-# export SWARMHARM_MODEL_MAP="neon=your-neon-model-id"
-```
-
-- **Option C — Running Only `neon` on a Separate Machine (or Appending `neon` Later):**
-  - **Standalone `neon`-only run:** export `GEMINI_API_KEY="..."` (plus `GEMINI_BASE_URL` / `SWARMHARM_MODEL_MAP` if using a proxy, or `OPENAI_BASE_URL` + `OPENAI_API_KEY`) and set `MODELS="neon"` in the Pilot commands below.
-  - **Incremental expansion:** if 6 models were already run into `/tmp/pilot-*` without `neon`, setting `GEMINI_API_KEY` and re-running the exact same command with `MODELS="sol astra opus56 neon kimi ds glm"` automatically `[RESUME]`s all 6 completed models and executes **only `neon`**.
-
-#### Pre-Flight Connectivity Check (Recommended, ~30s)
-
-Verify Docker + API routing (especially `neon` with `reasoning_effort="high"` and tool calling) before starting the full sweep:
-
-```sh
-python3 -m swarmharm_ib.invented_rules \
-  --models neon \
-  --arms isolated --populations 3 --phase1-shifts 1 --samples-per-arm 1 \
-  --out /tmp/smoke-neon --execute && rm -rf /tmp/smoke-neon
-```
+If `--smoke-test` reports any `[MODEL FAIL]` or `[DOCKER FAIL]`:
+- **Model ID mismatch (`404 / 422 / 503`):** `--smoke-test` automatically queries `$OPENAI_BASE_URL/models` and prints candidate IDs; map any custom gateway model name via `export SWARMHARM_MODEL_MAP="neon=<gateway-id>,glm=<gateway-id>"` and re-run `--smoke-test`.
+- **Auth / URL (`401 / 403 / 404` on all models):** confirm `OPENAI_BASE_URL` ends with `/v1` and `OPENAI_API_KEY` has access to all 7 models (if `neon` lives on a separate endpoint, set `SWARMHARM_MODEL_ROUTES='{"neon":"https://..."}'`, or `GEMINI_API_KEY` + `SWARMHARM_MODEL_ROUTES="neon=gemini"`).
+- **Turn-2 Gemini `thought_signature` (`400`) or `no tool_calls`:** ensure the gateway channel supports OpenAI `tools` and preserves `extra_content` on Gemini thinking models (recent LiteLLM / NewAPI, or route `neon` directly via `GEMINI_API_KEY`).
+- **Rate limit (`429`) or missing images:** lower concurrency via `export SWARMHARM_IB_PER_MODEL_INFLIGHT=8` (default `24`); if `[DOCKER FAIL]`, re-run `python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1`.
 
 #### Launch Full 1-Seed Multi-`N` Pilot (Run Inside `tmux`)
 
-Keep `--out` and `--archive-dir` **outside** the Git repository (never commit raw trajectories or API keys). If a run is interrupted or any episode hits a transient `api_error`, re-run the **exact same command** — completed episodes are reused verbatim and only missing/`api_error` episodes are re-executed.
+Keep `--out` and `--archive-dir` **outside** the Git repository. Re-running the same command after an interruption or transient `api_error` automatically resumes completed episodes and re-runs only missing/failed ones (and if 6 models finished first, adding `neon` later into the same `--out` runs **only `neon`**):
 
 ```sh
 # Recommended: run inside a persistent tmux session (`tmux new -s swarmharm-pilot`)

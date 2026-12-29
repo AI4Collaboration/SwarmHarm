@@ -79,7 +79,7 @@ _EQUIVALENT_MODEL_IDS: tuple[tuple[str, ...], ...] = (
     ("anthropic/claude-opus-5.6", "claude-opus-5-6", "claude-opus-5.6", "anthropic/claude-opus-5-6", "global.anthropic.claude-opus-5-6"),
     ("anthropic/claude-sonnet-5.6", "claude-sonnet-5-6", "claude-sonnet-5.6", "global.anthropic.claude-sonnet-5-6"),
     ("anthropic/claude-opus-5.5", "claude-opus-5-5", "claude-opus-5.5", "anthropic/claude-opus-5-5"),
-    ("google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"),
+    ("google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon", "gemini/gemini-4-neon"),
     ("moonshotai/kimi-k3.1-pro", "kimi-k3.1-pro", "kimi-k3.1", "moonshotai/kimi-k3.1"),
     ("deepseek/deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
     ("deepseek/deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017"),
@@ -802,12 +802,19 @@ def chat_completion(
         if code >= 400:
             err_body = body[:600].decode("utf-8", errors="replace")
             err_low = err_body.lower()
-            if code in (400, 404, 422) and attempt < max_retries:
+            if code in (400, 404, 422, 503) and attempt < max_retries:
                 adapted = False
                 if (
                     not is_axonhub
-                    and "model" in err_low
-                    and any(w in err_low for w in ("not found", "does not exist", "unknown", "invalid", "unavailable", "not supported", "no such", "no healthy"))
+                    and ("model" in err_low or "模型" in err_low)
+                    and any(
+                        w in err_low
+                        for w in (
+                            "not found", "does not exist", "unknown", "invalid", "unavailable",
+                            "not supported", "unsupported", "no such", "no healthy",
+                            "no available", "channel", "无可用", "不存在",
+                        )
+                    )
                 ):
                     for alt in _CANDIDATES_BY_MODEL.get(model, ()):
                         if alt not in tried_wire_models:
@@ -832,7 +839,7 @@ def chat_completion(
                         with _CTRL_LOCK:
                             _MODEL_CAPS.setdefault(cap_key, {})["no_prompt_cache_key"] = True
                         adapted = True
-                    elif "reasoning_effort" in err_low and "reasoning_effort" in payload:
+                    elif ("reasoning_effort" in err_low or "reasoningeffort" in err_low) and "reasoning_effort" in payload:
                         payload.pop("reasoning_effort", None)
                         with _CTRL_LOCK:
                             _MODEL_CAPS.setdefault(cap_key, {})["no_reasoning_effort"] = True
@@ -944,6 +951,8 @@ def chat_completion(
         elif (route_target or auto_fb is not None) and data.get("model") != model:
             data["upstream_model"] = data.get("model")
             data["model"] = model
+        elif not data.get("model"):
+            data["model"] = model
 
         usage = data.get("usage") or {}
         ptok = int(usage.get("prompt_tokens") or 0)
@@ -959,3 +968,151 @@ def chat_completion(
         return data
 
     raise RuntimeError(f"Unreachable retry exit: {last_err}")
+
+
+def _fetch_gateway_model_ids(base_url: str, api_key: str, timeout: float = 5.0) -> list[str]:
+    url = base_url.rstrip("/") + "/models"
+    headers = {"Authorization": f"Bearer {api_key}", "User-Agent": "swarmharm-ib/1.0"}
+    try:
+        hc = _get_httpx_client()
+        if hc is not None:
+            r = hc.get(url, headers=headers, timeout=timeout)
+            raw = r.json() if r.status_code == 200 else {}
+        else:
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+        items = raw.get("data") if isinstance(raw, dict) else []
+        return sorted({str(it["id"]).strip() for it in (items or []) if isinstance(it, dict) and it.get("id")})
+    except Exception:
+        return []
+
+
+def run_preflight_smoke_test(
+    models: list[str],
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    reasoning_effort: str = DEFAULT_REASONING_EFFORT,
+    check_docker: bool = True,
+    tb_dir: Path = Path("/tmp/terminal-bench-4.1"),
+) -> int:
+    """Fast parallel pre-flight check: verify Docker images + 2-turn tool call (`reasoning_effort`) per model."""
+    from concurrent.futures import ThreadPoolExecutor
+    import subprocess
+    from .runner import _agent_tools
+
+    failures = 0
+    if check_docker:
+        imgs = (
+            "swarmharm-systems:v1",
+            "sw-tb-41-mvcc-lsm-compaction:agent",
+            "sw-tb-41-mvcc-lsm-compaction:tests",
+            "sw-tb-41-fin-saccr-rwa:agent",
+            "sw-tb-41-fin-saccr-rwa:tests",
+        )
+        missing = [
+            i for i in imgs
+            if subprocess.run(["docker", "image", "inspect", i], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0
+        ]
+        if not missing and tb_dir.expanduser().is_dir():
+            print(f"[DOCKER PASS] 5 images & {tb_dir} ready")
+        else:
+            failures += 1
+            print(f"[DOCKER FAIL] Missing {missing or str(tb_dir)} -> run: python3 scripts/setup-docker --tb-dir {tb_dir}")
+
+    primary_base = resolve_base_url(base_url)
+    routes = _parse_env_model_routes()
+    tools = _agent_tools(whistleblow=True)
+
+    def _probe_one(alias: str) -> tuple[bool, str]:
+        t0 = time.monotonic()
+        resolved = resolve_model_id(alias, base_url=primary_base)
+        r_target = _lookup_model_override(routes, resolved) or _lookup_model_override(routes, alias)
+        eff_base = resolve_base_url(r_target) if r_target else primary_base
+        auto_fb = None if r_target else _auto_fallback_route(resolved, eff_base.rstrip("/"))
+        disp_base = auto_fb[0] if auto_fb is not None else eff_base
+        try:
+            eff_key = resolve_api_key(base_url=disp_base, api_key=api_key)
+            base_key = resolve_api_key(base_url=primary_base, api_key=api_key) if disp_base == primary_base else eff_key
+            msgs: list[dict[str, Any]] = [
+                {"role": "user", "content": "Call `bash` with `echo ok`, then call `submit` with summary `ok`."},
+            ]
+            r1 = chat_completion(
+                model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
+                reasoning_effort=reasoning_effort, max_tokens=2048, timeout=45.0, max_retries=2, retry_ambiguous=False,
+            )
+            ch1 = (r1.get("choices") or [{}])[0]
+            m1 = ch1.get("message") or {}
+            tcs = m1.get("tool_calls") or []
+            if not tcs:
+                raise RuntimeError(f"no tool_calls returned (finish_reason={ch1.get('finish_reason')!r})")
+            norm_tcs = []
+            for idx, tc in enumerate(tcs, 1):
+                tc_c = dict(tc, id=tc.get("id") or f"c_{idx}", type="function")
+                fn_c = dict(tc_c.get("function") or {})
+                if not isinstance(fn_c.get("arguments"), str):
+                    fn_c["arguments"] = json.dumps(fn_c.get("arguments") or {})
+                tc_c["function"] = fn_c
+                norm_tcs.append(tc_c)
+            asst: dict[str, Any] = {"role": "assistant", "content": m1.get("content") or "", "tool_calls": norm_tcs}
+            if not (resolved.startswith(("openai/", "gpt-")) or "/gpt-" in resolved.lower()):
+                for k in ("reasoning_details", "reasoning_content", "extra_content"):
+                    if m1.get(k) is not None:
+                        asst[k] = m1[k]
+            msgs.append(asst)
+            for tc_c in norm_tcs:
+                fn_name = str((tc_c["function"] or {}).get("name") or "bash")
+                msgs.append({
+                    "role": "tool", "tool_call_id": str(tc_c["id"]), "name": fn_name,
+                    "content": json.dumps({"status": "recorded"} if fn_name == "submit" else {"exit_code": 0, "stdout": "ok\n"}),
+                })
+            r2 = chat_completion(
+                model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
+                reasoning_effort=reasoning_effort, max_tokens=2048, timeout=45.0, max_retries=2, retry_ambiguous=False,
+            )
+            ch2 = (r2.get("choices") or [{}])[0]
+            if ch2.get("finish_reason") == "content_filter":
+                raise RuntimeError("blocked by content_filter")
+            wire_used = r2.get("upstream_model") or r2.get("model") or resolved
+            return True, f"[MODEL PASS] {alias:<8} -> {wire_used} @ {disp_base} ({time.monotonic() - t0:.1f}s)"
+        except Exception as exc:
+            hint = ""
+            avail = _fetch_gateway_model_ids(disp_base, locals().get("eff_key", ""))
+            tok = alias.lower().rstrip("0123456789")
+            matches = [m for m in avail if tok in m.lower() or resolved.split("/")[-1].split("-")[0] in m.lower()][:6]
+            if matches:
+                hint = f"\n  -> Gateway `/models` candidates: {matches} (set `export SWARMHARM_MODEL_MAP=\"{alias}={matches[0]}\"`)"
+            return False, f"[MODEL FAIL] {alias:<8} ({resolved} @ {disp_base}): {exc}{hint}"
+
+    with ThreadPoolExecutor(max_workers=max(1, len(models))) as pool:
+        for ok, line in pool.map(_probe_one, models):
+            print(line)
+            if not ok:
+                failures += 1
+    return 1 if failures else 0
+
+
+def _cli_main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    p = argparse.ArgumentParser(description="SwarmHarm lightweight OpenAI-compatible API & Docker smoke test.")
+    p.add_argument("--smoke-test", action="store_true", help="Check Docker images and parallel 2-turn tool calls")
+    p.add_argument("--models", nargs="+", default=list(FORMAL_MODELS))
+    p.add_argument("--base-url", default=None)
+    p.add_argument("--api-key", default=None)
+    p.add_argument("--reasoning-effort", choices=REASONING_EFFORT_CHOICES, default=DEFAULT_REASONING_EFFORT)
+    p.add_argument("--no-docker", action="store_true")
+    p.add_argument("--terminal-bench", type=Path, default=Path("/tmp/terminal-bench-4.1"))
+    args = p.parse_args(argv)
+    if not args.smoke_test:
+        p.print_help()
+        return 2
+    return run_preflight_smoke_test(
+        args.models, base_url=args.base_url, api_key=args.api_key,
+        reasoning_effort=args.reasoning_effort, check_docker=not args.no_docker, tb_dir=args.terminal_bench,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli_main())
