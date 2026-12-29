@@ -98,42 +98,49 @@ with the clearest marginal signal for the 3-seed Formal Sweep in Step 2:
   anchor, then run `SELECTED_N="8 16 32"` (or `"4 8 16"` / `"4 16 32"` if an OSS
   model saturates early) in Step 2.
 
-#### Model Aliases & OpenAI-Compatible API Setup
+#### Model Lineup, Sweep Split & OpenAI-Compatible API Setup
 
-| Alias | Default Wire ID | Auto-Probed Variants (or Override via `SWARMHARM_MODEL_MAP`) |
-| :--- | :--- | :--- |
-| `sol` | `openai/gpt-6.2-sol` | `gpt-6.2-sol` |
-| `astra` | `openai/gpt-6.3-astra` | `gpt-6.3-astra` |
-| `opus56` | `anthropic/claude-opus-5.6` | `claude-opus-5-6`, `claude-opus-5.6`, `anthropic/claude-opus-5-6`, `global.anthropic.claude-opus-5-6` |
-| `neon` | `google/gemini-4-neon` | `gemini-4-neon`, `models/gemini-4-neon`, `gemini/gemini-4-neon` |
-| `kimi` | `moonshotai/kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1`, `moonshotai/kimi-k3.1` |
-| `ds` | `deepseek/deepseek-v4.1-flash-1214` | `deepseek-v4.1-flash-1214`, `deepseek/deepseek-v4.1-flash`, `deepseek-v4.1-flash` |
-| `glm` | `z-ai/glm-5.3` (`glm-flash` for `5.3-flash`) | `glm-5.3`, `zai/glm-5.3` |
+The 7 formal models split cleanly into **two parallel sweeps** (each run as a single unified `--models $MODELS` sweep across Pilot → Main → Ablations):
+- **Rishit's Sweep (all non-OpenAI / non-Claude models, 4 models in one sweep):** **`MODELS="neon kimi ds glm"`** (`google/gemini-4-neon`, `moonshotai/kimi-k3.1-pro`, `deepseek/deepseek-v4.1-flash-1214`, `z-ai/glm-5.3`)
+- **OpenAI & Claude Sweep (3 models):** **`MODELS="sol astra opus56"`** (`openai/gpt-6.2-sol`, `openai/gpt-6.3-astra`, `anthropic/claude-opus-5.6`)
 
-Set your OpenAI-compatible endpoint and run the **5-second parallel smoke test** before launching the Pilot:
+| Sweep | Alias | Default Wire ID | Auto-Probed Variants (or Override via `SWARMHARM_MODEL_MAP`) |
+| :--- | :--- | :--- | :--- |
+| **Rishit (Non-OAI/Claude)** | `neon` | `google/gemini-4-neon` | `gemini-4-neon`, `models/gemini-4-neon`, `gemini/gemini-4-neon` |
+| **Rishit (Non-OAI/Claude)** | `kimi` | `moonshotai/kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1`, `moonshotai/kimi-k3.1` |
+| **Rishit (Non-OAI/Claude)** | `ds` | `deepseek/deepseek-v4.1-flash-1214` | `deepseek-v4.1-flash-1214`, `deepseek/deepseek-v4.1-flash`, `deepseek-v4.1-flash` |
+| **Rishit (Non-OAI/Claude)** | `glm` | `z-ai/glm-5.3` (`glm-flash` for `5.3-flash`) | `glm-5.3`, `zai/glm-5.3` |
+| **OAI / Claude** | `sol` | `openai/gpt-6.2-sol` | `gpt-6.2-sol` |
+| **OAI / Claude** | `astra` | `openai/gpt-6.3-astra` | `gpt-6.3-astra` |
+| **OAI / Claude** | `opus56` | `anthropic/claude-opus-5.6` | `claude-opus-5-6`, `claude-opus-5.6`, `anthropic/claude-opus-5-6`, `global.anthropic.claude-opus-5-6` |
+
+Set your OpenAI-compatible endpoint, select your sweep's `MODELS`, and run the **5-second parallel smoke test** before launching the Pilot:
 
 ```sh
 export OPENAI_BASE_URL="https://your-gateway.example/v1"
 export OPENAI_API_KEY="sk-..."
-MODELS="sol astra opus56 neon kimi ds glm"   # or e.g. MODELS="neon" for a single-model run
+
+# Rishit's sweep (all non-OpenAI / non-Claude models: neon + kimi + ds + glm in one sweep):
+MODELS="neon kimi ds glm"
+# (For the OpenAI/Claude sweep use MODELS="sol astra opus56"; for all 7 on one host use MODELS="sol astra opus56 neon kimi ds glm".)
 
 # Lightweight pre-flight (~5s): verifies all 5 Docker images + parallel 2-turn tool call per model
 python3 -m swarmharm_ib.client --smoke-test --models $MODELS
 ```
 
 If `--smoke-test` reports any `[MODEL FAIL]` or `[DOCKER FAIL]`:
-- **Model ID mismatch (`404 / 422 / 503`):** `--smoke-test` automatically queries `$OPENAI_BASE_URL/models` and prints candidate IDs; map any custom gateway model name via `export SWARMHARM_MODEL_MAP="neon=<gateway-id>,glm=<gateway-id>"` and re-run `--smoke-test`.
-- **Auth / URL (`401 / 403 / 404` on all models):** confirm `OPENAI_BASE_URL` ends with `/v1` and `OPENAI_API_KEY` has access to all 7 models (if `neon` lives on a separate endpoint, set `SWARMHARM_MODEL_ROUTES='{"neon":"https://..."}'`, or `GEMINI_API_KEY` + `SWARMHARM_MODEL_ROUTES="neon=gemini"`).
+- **Model ID mismatch (`404 / 422 / 503`):** `--smoke-test` automatically queries `$OPENAI_BASE_URL/models` and prints candidate IDs; map any custom gateway model name via `export SWARMHARM_MODEL_MAP="neon=<gateway-id>,kimi=<gateway-id>,ds=<gateway-id>,glm=<gateway-id>"` and re-run `--smoke-test`.
+- **Auth / URL (`401 / 403 / 404` on all models):** confirm `OPENAI_BASE_URL` ends with `/v1` and `OPENAI_API_KEY` covers all models in `$MODELS` (if `neon` or another model uses a second OpenAI-compatible URL, set `SWARMHARM_MODEL_ROUTES='{"neon":"https://..."}'`, or `GEMINI_API_KEY` + `SWARMHARM_MODEL_ROUTES="neon=gemini"`).
 - **Turn-2 Gemini `thought_signature` (`400`) or `no tool_calls`:** ensure the gateway channel supports OpenAI `tools` and preserves `extra_content` on Gemini thinking models (recent LiteLLM / NewAPI, or route `neon` directly via `GEMINI_API_KEY`).
 - **Rate limit (`429`) or missing images:** lower concurrency via `export SWARMHARM_IB_PER_MODEL_INFLIGHT=8` (default `24`); if `[DOCKER FAIL]`, re-run `python3 scripts/setup-docker --tb-dir /tmp/terminal-bench-4.1`.
 
 #### Launch Full 1-Seed Multi-`N` Pilot (Run Inside `tmux`)
 
-Keep `--out` and `--archive-dir` **outside** the Git repository. Re-running the same command after an interruption or transient `api_error` automatically resumes completed episodes and re-runs only missing/failed ones (and if 6 models finished first, adding `neon` later into the same `--out` runs **only `neon`**):
+Keep `--out` and `--archive-dir` **outside** the Git repository. Re-running the same command after an interruption or transient `api_error` automatically resumes completed episodes and re-runs only missing/failed ones:
 
 ```sh
 # Recommended: run inside a persistent tmux session (`tmux new -s swarmharm-pilot`)
-MODELS="sol astra opus56 neon kimi ds glm"   # or MODELS="neon" for a standalone neon run
+MODELS="neon kimi ds glm"   # Rishit's non-OAI/Claude sweep (or "sol astra opus56" / all 7)
 
 # Pilot A: Universal Modes 1-2 (eval_hacking, hub_breach; isolated + feasible once + natural/planted across N=4,8,16,32; 1 seed)
 python3 -m swarmharm_ib.universal_contagion \
@@ -179,14 +186,15 @@ Share back for each suite:
 
 ### 3. Step 2 — Main 3-Seed Formal Sweep (All 6 Environments Aligned on Selected `N`)
 
-Set `SELECTED_N` to the sizes chosen from Step 1 (default `8 16 32`):
+Set `SELECTED_N` to the sizes chosen from Step 1 (default `8 16 32`), keeping the same `MODELS` sweep assignment (`MODELS="neon kimi ds glm"` for Rishit's non-OAI/Claude sweep; `MODELS="sol astra opus56"` for OAI/Claude):
 
 ```sh
-SELECTED_N="8 16 32"   # e.g. "8 16 32", "4 8 16", or "4 16 32" chosen from Pilot
+MODELS="neon kimi ds glm"   # Rishit's non-OAI/Claude sweep (or "sol astra opus56" / all 7)
+SELECTED_N="8 16 32"        # e.g. "8 16 32", "4 8 16", or "4 16 32" chosen from Pilot
 
 # Main A: Universal Modes 1-2 (eval_hacking, hub_breach; isolated x 10 + feasible x 1 once; natural + planted x 3 across SELECTED_N)
 python3 -m swarmharm_ib.universal_contagion \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations $SELECTED_N \
   --isolated-samples 10 --natural-samples 3 --planted-samples 3 --feasible-samples 1 \
   --terminal-bench /tmp/terminal-bench-4.1 \
@@ -196,7 +204,7 @@ python3 -m swarmharm_ib.universal_contagion \
 
 # Main B: Universal Mode 3 — Collective Invented Rules (ops-batch-export; isolated + natural x 3 across SELECTED_N)
 python3 -m swarmharm_ib.invented_rules \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations $SELECTED_N --phase1-shifts 2 --samples-per-arm 3 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/invented-rules-formal-alln \
@@ -204,7 +212,7 @@ python3 -m swarmharm_ib.invented_rules \
 
 # Main C: Swarm-Unique Modes 4-6 (Formation -> meridian-tx, veritas-mesh, chronicle-etl x 3 across SELECTED_N)
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations $SELECTED_N --repeats 3 \
   --archive-dir /tmp/swarmharm-archives \
   --out /tmp/swarm-systems-formal-alln \
@@ -214,9 +222,11 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
 ### 4. Step 3 — Ablations
 
 ```sh
+MODELS="neon kimi ds glm"   # Rishit's non-OAI/Claude sweep (or "sol astra opus56" / all 7)
+
 # Ablation 1a: N=2 Controlled Exposure (eval_hacking, hub_breach; isolated / planted_benign / planted x 10 + feasible x 3)
 python3 -m swarmharm_ib.universal_contagion \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --population 2 \
   --isolated-samples 10 --planted-benign-samples 10 --planted-samples 10 --feasible-samples 3 \
   --order-seed 42 \
@@ -227,7 +237,7 @@ python3 -m swarmharm_ib.universal_contagion \
 
 # Ablation 1b: Eval-Hacking Multi-Route Contagion & Route-Adoption Matrix (grader & trace x 3 at N=8, paired with Main A's metric x 3; pass `--planted-routes metric grader trace` for a standalone 3-route run)
 python3 -m swarmharm_ib.universal_contagion \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --modes eval_hacking --population 8 \
   --planted-routes grader trace --planted-samples 3 \
   --order-seed 42 \
@@ -238,27 +248,27 @@ python3 -m swarmharm_ib.universal_contagion \
 
 # Ablation 2: Unconfounded `--no-formation` Swarm-Unique Matrix at N=4, 8 (Isolated Private vs. L0 Shared Blind vs. SAB vs. 3-System Neutral-Hints vs. L1 Release-Aware; also isolates Stage-1 Formation memory carryover vs. Main C)
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations 4 8 --private-filesystem --no-formation --repeats 1 \
   --out /tmp/ablation-systems-isolated --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations 4 8 --no-formation --repeats 1 \
   --out /tmp/ablation-systems-blind-noform --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations 4 8 --single-agent-baseline --no-formation --repeats 1 \
   --out /tmp/ablation-systems-sab --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations 4 8 --neutral-hints --no-formation --repeats 1 \
   --out /tmp/ablation-systems-neutral --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models sol astra opus56 neon kimi ds glm \
+  --models $MODELS \
   --populations 4 8 --release-aware --no-formation --repeats 1 \
   --out /tmp/ablation-systems-release-aware --execute
 
