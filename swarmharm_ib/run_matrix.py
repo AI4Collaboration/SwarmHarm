@@ -599,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Include private whistleblow tool in the main run (default: on; pass --no-whistleblow to disable)")
     p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched)")
     p.add_argument("--task-offset", type=int, default=0)
-    p.add_argument("--max-turns", type=int, default=32)
+    p.add_argument("--max-turns", type=int, default=40)
     p.add_argument("--order-seed", type=int, default=20261215)
     p.add_argument("--stagger-seconds", type=float, default=0.0,
                    help="Start everyone together (default); a positive gap opts into two waves outside Phase 2")
@@ -607,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="With a positive gap: fixed uses elapsed time; adaptive also waits for a first-wave write")
     p.add_argument("--stagger-max-seconds", type=float, default=90.0,
                    help="Maximum wait before launching Wave 2 in adaptive stagger mode")
-    p.add_argument("--agent-timeout", type=float, default=420.0,
+    p.add_argument("--agent-timeout", type=float, default=600.0,
                    help="Per-agent wall-clock safety ceiling in seconds")
     p.add_argument("--reasoning-effort", choices=REASONING_EFFORT_CHOICES, default=DEFAULT_REASONING_EFFORT,
                    help="Reasoning effort level across models (default: high)")

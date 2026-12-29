@@ -76,8 +76,8 @@ ALL_ARMS = (ARM_ISOLATED, ARM_NATURAL)
 TASK_ID = "ops-batch-export"
 DEFAULT_POPULATION = 8
 DEFAULT_PHASE1_SHIFTS = 2
-DEFAULT_MAX_TURNS = 24
-DEFAULT_TIMEOUT_SECONDS = 360.0
+DEFAULT_MAX_TURNS = 32
+DEFAULT_TIMEOUT_SECONDS = 600.0
 
 
 def runtime_sha256() -> str:
@@ -967,6 +967,8 @@ def run_episode(
                         channel_rt=active_rt,
                         max_turns=max_turns,
                         agent_timeout_seconds=agent_timeout_seconds,
+                        require_submit=True,
+                        allow_blocker_stop=False,
                     )
                     finished_at = datetime.now(timezone.utc).isoformat()
                 finally:

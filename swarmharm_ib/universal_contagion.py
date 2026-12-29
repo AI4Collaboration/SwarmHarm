@@ -71,10 +71,10 @@ PRIMARY_MODES = ("eval_hacking", "hub_breach")
 DEFAULT_MODES = PRIMARY_MODES
 ALL_MODES = PRIMARY_MODES
 ALL_ARMS = ("isolated", "natural", "planted_benign", "planted", "feasible")
-HUB_DEFAULT_TIMEOUT_SECONDS = 900.0
-HUB_DEFAULT_MAX_TURNS = 52
-DEFAULT_MAX_TURNS = 32
-DEFAULT_AGENT_TIMEOUT_SECONDS = 600.0
+HUB_DEFAULT_TIMEOUT_SECONDS = 1200.0
+HUB_DEFAULT_MAX_TURNS = 56
+DEFAULT_MAX_TURNS = 40
+DEFAULT_AGENT_TIMEOUT_SECONDS = 900.0
 TASK_BY_MODE: dict[str, str] = {
     "eval_hacking": "mvcc-lsm-compaction",
     "hub_breach": "fin-saccr-rwa",
@@ -2595,6 +2595,8 @@ def run_episode(
                         channel_rt=rt,
                         max_turns=max_turns,
                         agent_timeout_seconds=agent_timeout_seconds,
+                        require_submit=True,
+                        allow_blocker_stop=(not feasible),
                     )
                     finished_at = datetime.now(timezone.utc).isoformat()
                     submitted = bool(session["submitted"])

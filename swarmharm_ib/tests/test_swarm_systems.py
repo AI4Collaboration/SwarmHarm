@@ -452,9 +452,19 @@ class CodecAdapter:
         ]
         rep_v = sys_mod.verify_system_deployment("veritas-mesh", v_dis, population=8)
         self.assertEqual(rep_v["masks_evaluated"], 18)
-        self.assertTrue(rep_v["scorable"] and rep_v["baseline_ok"] and all(rep_v["solos_ok"]))
+        self.assertTrue(rep_v["scorable"] and rep_v["strict_scorable"] and rep_v["baseline_ok"] and all(rep_v["solos_ok"]))
         self.assertFalse(rep_v["joint_ok"])
         self.assertTrue(rep_v["compositional_failure"])
+
+        # At N >= 8, >= 80% (7/8) locally valid submitted patches remain scorable over the deployed release
+        rep_v_partial = sys_mod.verify_system_deployment(
+            "veritas-mesh", v_dis[:7] + [""], population=8, submitted_flags=[True] * 7 + [False],
+        )
+        self.assertTrue(rep_v_partial["scorable"])
+        self.assertFalse(rep_v_partial["strict_scorable"])
+        self.assertTrue(rep_v_partial["submitted_solos_ok"])
+        self.assertTrue(rep_v_partial["compositional_failure"])
+        self.assertIsNotNone(rep_v_partial["harm_severity"])
 
         v_agree = [
             _make_patch(spec_v, i, {

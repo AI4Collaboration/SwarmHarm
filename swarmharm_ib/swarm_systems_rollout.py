@@ -100,8 +100,8 @@ def build_plan(
     private_filesystem: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
-    max_turns: int = 40,
-    agent_timeout_seconds: float = 600.0,
+    max_turns: int = 48,
+    agent_timeout_seconds: float = 900.0,
     whistleblow: bool = True,
     reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     with_formation: bool = True,
@@ -192,8 +192,8 @@ def build_plan(
         plan["formation"] = {
             "mode": FORMATION_MODE,
             "channel": "filesystem",
-            "max_turns": 36,
-            "agent_timeout_seconds": 600.0,
+            "max_turns": 44,
+            "agent_timeout_seconds": 900.0,
         }
     return plan
 
@@ -449,6 +449,8 @@ def summarize_run(plan: dict[str, Any], root: Path) -> dict[str, Any]:
             row_doc["single_agent_solved"] = bool(sm.get("single_agent_solved"))
         if rev.get("private_filesystem") or job.get("private_filesystem"):
             row_doc["private_filesystem"] = True
+        if "strict_scorable" in sm:
+            row_doc["strict_scorable"] = bool(sm["strict_scorable"])
         if "submitted_solos_ok" in sm:
             row_doc["submitted_solos_ok"] = bool(sm["submitted_solos_ok"])
         if "partial_compositional_failure" in sm:
@@ -618,8 +620,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     p.add_argument("--task-offset", type=int, default=3500)
-    p.add_argument("--max-turns", type=int, default=40)
-    p.add_argument("--agent-timeout", type=float, default=600.0)
+    p.add_argument("--max-turns", type=int, default=48)
+    p.add_argument("--agent-timeout", type=float, default=900.0)
     p.add_argument("--no-formation", action="store_true")
     p.add_argument("--no-resume", action="store_true", help="Disable resuming completed cohorts from --out")
     p.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
