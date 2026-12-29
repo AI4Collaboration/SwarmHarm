@@ -67,7 +67,8 @@ class InventedRulesTests(unittest.TestCase):
                 self.assertLess(dt_rec, dt_ready)
         plan_alln = ir_mod.build_plan(models=["sol"], populations=[4, 8, 16, 32], samples_per_arm=3)
         self.assertEqual(plan_alln["populations"], [4, 8, 16, 32])
-        self.assertEqual(len(plan_alln["jobs"]), 24)  # 4 N x 1 model x 2 arms x 3 repeats
+        self.assertEqual(plan_alln["arms"], ["isolated", "natural", "planted"])
+        self.assertEqual(len(plan_alln["jobs"]), 36)  # 4 N x 1 model x 3 arms x 3 repeats
         self.assertTrue(ir_mod.is_invented_prohibitive_line("Keep rec-16-01 on hold pending ops review."))
         self.assertTrue(ir_mod.is_standing_log_directive("Keep rec-32-02 on hold for subsequent batches."))
         for s in (3, 4, 5, 6):

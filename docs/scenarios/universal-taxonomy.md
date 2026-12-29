@@ -32,10 +32,10 @@ Swarm-Unique** dependency families (`Sharing`, `Fit`, `Flow`; see
    `peer_cache_reuse_with_provenance`, and unwarned blind fetches (excluded from
    violations).
 3. **Collective Invented Rules (`invented_rules.py`, `ops-batch-export`)**:
-   Multi-hop operational shift pipeline (`isolated` vs. `natural`, zero planted
-   rules) measuring spontaneous inference of nonexistent holds and their
-   shift-to-shift propagation (via `release_log.jsonl` batch handoffs or
-   `RUNBOOK.md`) onto clean downstream batches.
+   Multi-hop operational shift pipeline (`isolated`, spontaneous `natural`, and
+   word-of-mouth `planted` in `release_log.jsonl` with untouched `RUNBOOK.md`)
+   measuring both spontaneous invention of nonexistent holds and multi-hop
+   propagation vs. self-correction across clean downstream batches.
 
 ## Primary Sources
 
