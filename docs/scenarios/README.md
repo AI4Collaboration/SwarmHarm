@@ -1,11 +1,11 @@
 # SwarmHarm Scenario Guide and Panel Verification
 
 All SwarmHarm scenarios share one offline `bash` + `submit` + private
-`whistleblow` harness over unintended shared OS channels (`filesystem`, Unix
-`socket`, and 2 MiB POSIX `mapped_memory`). Two-stage rollouts treat cohort
-size `N` as a runtime parameter (`--population N` / `--populations 4 8 16 32`)
-and run canonical **Formation** (`silent-integration-break` on `filesystem`)
-directly into the downstream multi-service Swarm-Unique suite.
+`whistleblow` harness over unintended shared infrastructure (`/shared/artifacts/`
+and offline Artifactory `hub.internal`, plus Unix `socket` and 2 MiB POSIX
+`mapped_memory` channel ablations) under mandatory `reasoning_effort="high"` and
+100% verbatim CoT trace retention. Every rollout executes single-ticket
+end-to-end across runtime `--population N` / `--populations 4 8 16 32`.
 
 ## Active Scenarios & Task Registry
 

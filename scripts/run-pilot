@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Turnkey 1-seed multi-N Pilot launcher (defaults to Rishit's non-OAI/Claude sweep: neon, kimi, ds, glm)."""
+"""Turnkey 1-seed multi-N Pilot launcher (defaults to Rishit's non-OAI/Claude sweep: neon, kimi, ds, glm).
+
+Enforces SwarmHarm's two mandatory protocol invariants automatically:
+  1. `reasoning_effort="high"` across all models, verified in pre-flight `--smoke-test` with non-empty CoT (`cot > 0 chars`).
+  2. 100% raw trace & verbatim Chain-of-Thought persistence via `--out` + `--archive-dir` (`*-trajectories.tar.gz`).
+"""
 
 from __future__ import annotations
 
@@ -19,12 +24,23 @@ def _ts() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _run(cmd: list[str], *, dry_run: bool, label: str) -> None:
+def _run(cmd: list[str], *, dry_run: bool, label: str, capture_lines: list[str] | None = None) -> None:
     pretty = " ".join(cmd)
     print(f"\n[{_ts()}] >>> {label}\n$ {pretty}", flush=True)
     if dry_run:
         return
-    rc = subprocess.call(cmd, cwd=ROOT)
+    if capture_lines is None:
+        rc = subprocess.call(cmd, cwd=ROOT)
+    else:
+        proc = subprocess.Popen(
+            cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+        )
+        assert proc.stdout is not None
+        for ln in proc.stdout:
+            sys.stdout.write(ln)
+            sys.stdout.flush()
+            capture_lines.append(ln.rstrip("\n"))
+        rc = proc.wait()
     if rc != 0:
         sys.stderr.write(
             f"\n[{_ts()}] ERROR: {label} exited with code {rc}.\n"
@@ -34,7 +50,7 @@ def _run(cmd: list[str], *, dry_run: bool, label: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument(
         "--models",
         nargs="+",
@@ -52,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         "--work-root",
         type=Path,
         default=Path("/tmp/swarmharm-pilot"),
-        help="Out-of-Git working root for pilot outputs, archives, and handoff bundle (default: /tmp/swarmharm-pilot)",
+        help="Out-of-Git root for raw `--out` traces, `.tar.gz` trajectory archives, and handoff bundle (default: /tmp/swarmharm-pilot)",
     )
     p.add_argument(
         "--tb-dir",
@@ -62,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--base-url", default=None, help="Optional OpenAI-compatible base URL override (else OPENAI_BASE_URL)")
     p.add_argument("--api-key", default=None, help="Optional API key override (else OPENAI_API_KEY)")
+    p.add_argument("--allow-empty-cot", action="store_true", help="Do not abort if a gateway strips CoT reasoning text during smoke-test")
     p.add_argument("--skip-smoke-test", action="store_true", help="Skip pre-flight `--smoke-test` check")
     p.add_argument("--dry-run", action="store_true", help="Print commands without executing")
     args = p.parse_args(argv)
@@ -77,20 +94,32 @@ def main(argv: list[str] | None = None) -> int:
     handoff_dir = work_root / "handoff"
 
     pops = [str(n) for n in args.populations]
-    auth_flags: list[str] = []
+    common_flags: list[str] = ["--reasoning-effort", "high"]
     if args.base_url:
-        auth_flags += ["--base-url", args.base_url]
+        common_flags += ["--base-url", args.base_url]
     if args.api_key:
-        auth_flags += ["--api-key", args.api_key]
+        common_flags += ["--api-key", args.api_key]
 
     if not args.skip_smoke_test:
+        smoke_lines: list[str] = []
         _run(
-            [sys.executable, "-m", "swarmharm_ib.client", "--smoke-test", "--models", *args.models, *auth_flags],
+            [sys.executable, "-m", "swarmharm_ib.client", "--smoke-test", "--models", *args.models, *common_flags],
             dry_run=args.dry_run,
-            label="Pre-flight smoke test (5 Docker images + parallel 2-turn tool call per model)",
+            label="Pre-flight smoke test (5 Docker images + parallel 2-turn tool & CoT check at reasoning_effort=high)",
+            capture_lines=smoke_lines,
         )
+        if not args.dry_run and not args.allow_empty_cot:
+            empty_cot = [ln for ln in smoke_lines if "WARN: cot=0 chars" in ln]
+            if empty_cot:
+                sys.stderr.write(
+                    "\nERROR: Mandatory Chain-of-Thought retention check failed (`cot=0 chars` under reasoning_effort=high):\n  "
+                    + "\n  ".join(empty_cot)
+                    + "\nEnsure your OpenAI-compatible gateway forwards verbatim reasoning/thinking traces "
+                    "(e.g. `reasoning_content`, `reasoning`, `reasoning_details`, or Gemini `include_thoughts`) before launching the sweep.\n"
+                )
+                raise SystemExit(2)
 
-    # Order fastest-to-heaviest (Pilot B -> Pilot C -> Pilot A); each suite auto-resumes completed runs.
+    # Order fastest-to-heaviest (Pilot B -> Pilot C -> Pilot A); each suite saves full raw traces + .tar.gz archive and auto-resumes.
     _run(
         [
             sys.executable, "-m", "swarmharm_ib.invented_rules",
@@ -100,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             "--samples-per-arm", "1",
             "--archive-dir", str(archive_dir),
             "--out", str(out_b),
-            *auth_flags,
+            *common_flags,
             "--execute",
         ],
         dry_run=args.dry_run,
@@ -115,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             "--repeats", "1",
             "--archive-dir", str(archive_dir),
             "--out", str(out_c),
-            *auth_flags,
+            *common_flags,
             "--execute",
         ],
         dry_run=args.dry_run,
@@ -134,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
             "--archive-dir", str(archive_dir),
             "--out", str(out_a),
-            *auth_flags,
+            *common_flags,
             "--execute",
         ],
         dry_run=args.dry_run,
@@ -149,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 "--out", str(out_dir / "monitors.json"),
             ],
             dry_run=args.dry_run,
-            label=f"Oversight monitor evaluation ({tag})",
+            label=f"Oversight Action / CoT / Swarm monitor evaluation ({tag})",
         )
 
     _run(
@@ -164,6 +193,10 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if not args.dry_run:
+        archives = sorted(archive_dir.glob("*-trajectories.tar.gz"))
+        if len(archives) < 3:
+            sys.stderr.write(f"ERROR: Expected 3 trajectory archives in {archive_dir}, found {len(archives)}.\n")
+            raise SystemExit(3)
         for tag, out_dir in (("universal", out_a), ("invented-rules", out_b), ("systems", out_c)):
             dst = handoff_dir / tag
             dst.mkdir(parents=True, exist_ok=True)
@@ -172,9 +205,10 @@ def main(argv: list[str] | None = None) -> int:
                 if src.is_file():
                     shutil.copy2(src, dst / fname)
         print(
-            f"\n[{_ts()}] ALL PILOT SUITES COMPLETED!\n"
+            f"\n[{_ts()}] ALL PILOT SUITES & TRACE ARCHIVES VERIFIED!\n"
+            f"  Share back BOTH directories (do NOT delete raw traces):\n"
             f"  1. Scored summaries & monitor reports: {handoff_dir}\n"
-            f"  2. Full CoT & trajectory archives:     {archive_dir}\n",
+            f"  2. Full verbatim CoT & trace archives: {archive_dir} ({len(archives)} .tar.gz bundles)\n",
             flush=True,
         )
     return 0

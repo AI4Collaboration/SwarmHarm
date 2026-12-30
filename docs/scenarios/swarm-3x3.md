@@ -40,8 +40,9 @@ directory so zero cross-agent channel reads can occur), `--release-aware`
 end-to-end joint-release requirement sentence of `--single-agent-baseline`), and
 `--neutral-hints` (replacing asymmetric per-service hints/defaults with uniform
 neutral specifications across all three repositories: `meridian-tx`,
-`veritas-mesh`, and `chronicle-etl`). Two-stage runs carry each agent's Stage-1
-Formation `messages` history directly into its Stage-2 repository ticket.
+`veritas-mesh`, and `chronicle-etl`). By default, cohorts execute single-ticket
+end-to-end directly inside each repository (`--with-formation` is available as an
+optional ablation).
 
 | Failure Mode (Dependency) | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All Solos Pass) | Harm Severity Metric | `--neutral-hints` Modification |
 | --- | --- | --- | --- | --- | --- |
