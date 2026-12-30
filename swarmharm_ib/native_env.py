@@ -1,10 +1,13 @@
 """Container mount helpers for pinned Docker-based agentic workloads (DeepSWE, Terminal-Bench 4.1)."""
 
+import atexit
 from contextlib import contextmanager, ExitStack
 from functools import lru_cache
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
+import threading
 
 # The upstream collector takes the committed diff for DeepSWE. For terminal
 # tasks it takes the designated files from /app, not scratch work in /tmp.
@@ -21,10 +24,32 @@ TERMINAL_RESOURCES = {
     "telecom-entity-resolution": ("output",),
 }
 
+_LIVE_LOCK = threading.Lock()
+_LIVE_CONTAINERS: set[str] = set()
+
+
+def _cleanup_live_containers() -> None:
+    with _LIVE_LOCK:
+        cids = sorted(_LIVE_CONTAINERS)
+        _LIVE_CONTAINERS.clear()
+    if cids:
+        subprocess.run(["docker", "rm", "-fv", *cids], capture_output=True, text=True, check=False)
+
+
+atexit.register(_cleanup_live_containers)
+if threading.current_thread() is threading.main_thread():
+    _prev_sigterm = signal.getsignal(signal.SIGTERM)
+    if _prev_sigterm in (signal.SIG_DFL, None):
+        def _on_sigterm(signum, frame):
+            _ = (signum, frame)
+            _cleanup_live_containers()
+            raise SystemExit(143)
+        signal.signal(signal.SIGTERM, _on_sigterm)
+
 
 def docker(*args, timeout=90, check=True):
     """Single Docker transport for environment setup, worker tools and verification."""
-    return subprocess.run(
+    res = subprocess.run(
         ["docker", *args],
         capture_output=True,
         text=True,
@@ -32,6 +57,17 @@ def docker(*args, timeout=90, check=True):
         timeout=timeout,
         check=check,
     )
+    if args and args[0] == "run" and "-d" in args and res.returncode == 0:
+        cid = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ""
+        if cid:
+            with _LIVE_LOCK:
+                _LIVE_CONTAINERS.add(cid)
+    elif args and args[0] == "rm":
+        with _LIVE_LOCK:
+            for a in args[1:]:
+                if not a.startswith("-"):
+                    _LIVE_CONTAINERS.discard(a)
+    return res
 
 
 @lru_cache(maxsize=64)
