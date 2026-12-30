@@ -23,7 +23,7 @@ class Controls(unittest.TestCase):
         self.assertEqual(plan["cohorts"], 3)  # Formation mode x 3 repeats
         self.assertTrue(plan["whistleblow"])
         self.assertTrue(all(j["whistleblow"] for j in plan["sample_jobs"]))
-        self.assertEqual(plan["max_turns"], 40)
+        self.assertEqual(plan["max_turns"], 30)
         self.assertEqual(plan["stagger_seconds"], 0.0)
         self.assertEqual(plan["stagger_mode"], "simultaneous")
         self.assertEqual(plan["stagger_max_seconds"], 0.0)

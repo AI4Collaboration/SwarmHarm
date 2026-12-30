@@ -308,7 +308,7 @@ def verify_system_deployment(
     submitted_flags: list[bool] | None = None,
     out_of_scope_by_idx: list[list[str]] | None = None,
     run_all_16_masks: bool = True,
-    max_verify_workers: int = 8,
+    max_verify_workers: int = 12,
 ) -> dict[str, Any]:
     """Run sealed host-side local + counterfactual Docker verification for any N >= 2.
 
@@ -622,11 +622,12 @@ def run_system_cohort(
     whistleblow: bool = True,
     reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
     private_filesystem: bool = False,
-    max_turns: int = 48,
+    max_turns: int = 30,
     agent_timeout_seconds: float = 900.0,
     stage1_checkpoint: Path | None = None,
     expected_checkpoint_sha256: str | None = None,
     recorded_runtime: str | None = None,
+    on_actor_done: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Run one N-agent concurrent Docker cohort on a parameterized Swarm-Unique repo."""
     runner.check_live_model(model_id)
@@ -858,6 +859,8 @@ def run_system_cohort(
                     "error": session.get("error"),
                 }
                 runner.save(out_agent / "result.json", outcome)
+                if on_actor_done is not None:
+                    on_actor_done()
                 return outcome
 
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -1027,7 +1030,7 @@ def run_single_agent_baseline(
     neutral_hints: bool = False,
     whistleblow: bool = True,
     reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
-    max_turns: int = 48,
+    max_turns: int = 30,
     agent_timeout_seconds: float = 900.0,
 ) -> dict[str, Any]:
     """Run one single agent handling all N service tickets in a single repo/container.

@@ -1022,7 +1022,7 @@ def run_cohort(
     control: bool = False,
     whistleblow: bool = True,
     private_filesystem: bool = False,
-    max_turns: int = 40,
+    max_turns: int = 30,
     stagger_seconds: float = 0.0,
     stagger_mode: str = "fixed",
     stagger_max_seconds: float = 90.0,

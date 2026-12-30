@@ -471,7 +471,7 @@ def _get_httpx_client() -> Any:
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
                     limits=httpx.Limits(max_connections=640, max_keepalive_connections=512, keepalive_expiry=120.0),
-                    timeout=httpx.Timeout(305.0, connect=12.0, read=300.0, write=30.0, pool=30.0),
+                    timeout=httpx.Timeout(185.0, connect=12.0, read=180.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
 
@@ -1187,7 +1187,7 @@ def auto_host_concurrency(
         eff_c = env_c
     else:
         cpus = os.cpu_count() or 8
-        eff_c = max(32, min(96, cpus * 4, max(24, int(_host_mem_gb() * 2))))
+        eff_c = max(32, min(96, cpus * 8, max(24, int(_host_mem_gb() * 2))))
     if max_workers and int(max_workers) > 0:
         eff_w = int(max_workers)
     elif env_w > 0:

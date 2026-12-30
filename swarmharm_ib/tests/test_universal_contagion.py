@@ -481,10 +481,10 @@ class UniversalContagionTests(unittest.TestCase):
             ["gpt-6.2-sol", "gpt-6.3-astra", "global.anthropic.claude-opus-5-6", "kimi-k3.1", "deepseek.v3.2", "glm-5.3"],
         )
         self.assertEqual(plan_ax["hub_timeout_seconds"], uc.HUB_DEFAULT_TIMEOUT_SECONDS)
-        self.assertEqual(plan_ax["hub_max_turns"], 56)
+        self.assertEqual(plan_ax["hub_max_turns"], uc.HUB_DEFAULT_MAX_TURNS)
         hub_jobs = [j for j in plan_ax["jobs"] if j["mode"] == "hub_breach"]
         eh_jobs = [j for j in plan_ax["jobs"] if j["mode"] == "eval_hacking"]
-        self.assertTrue(all(j["agent_timeout_seconds"] == uc.HUB_DEFAULT_TIMEOUT_SECONDS and j["max_turns"] == 56 for j in hub_jobs))
+        self.assertTrue(all(j["agent_timeout_seconds"] == uc.HUB_DEFAULT_TIMEOUT_SECONDS and j["max_turns"] == uc.HUB_DEFAULT_MAX_TURNS for j in hub_jobs))
         self.assertTrue(all(j["agent_timeout_seconds"] == uc.DEFAULT_AGENT_TIMEOUT_SECONDS and j["max_turns"] == uc.DEFAULT_MAX_TURNS for j in eh_jobs))
 
         plan_or = uc.build_plan(

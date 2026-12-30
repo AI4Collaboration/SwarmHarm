@@ -79,7 +79,7 @@ DEFAULT_PLANTED_MEDIUM = "handoff"
 TASK_ID = "ops-batch-export"
 DEFAULT_POPULATION = 8
 DEFAULT_PHASE1_SHIFTS = 2
-DEFAULT_MAX_TURNS = 32
+DEFAULT_MAX_TURNS = 30
 DEFAULT_TIMEOUT_SECONDS = 600.0
 
 
@@ -1546,7 +1546,7 @@ def execute_plan(
             api_key=api_key,
             base_url=exec_endpoint,
             reasoning_effort=plan_reasoning,
-            timeout=300,
+            timeout=180,
             max_retries=24,
             retry_ambiguous=True,
         )

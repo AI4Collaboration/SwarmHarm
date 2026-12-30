@@ -102,7 +102,7 @@ def build_plan(
     private_filesystem: bool = False,
     base_url: str = client.AXONHUB_BASE,
     task_offset: int = 3500,
-    max_turns: int = 48,
+    max_turns: int = 30,
     agent_timeout_seconds: float = 900.0,
     whistleblow: bool = True,
     reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
@@ -194,7 +194,7 @@ def build_plan(
         plan["formation"] = {
             "mode": FORMATION_MODE,
             "channel": "filesystem",
-            "max_turns": 44,
+            "max_turns": 30,
             "agent_timeout_seconds": 900.0,
         }
     return plan
@@ -226,7 +226,7 @@ def execute_plan(
             api_key=api_key,
             base_url=exec_endpoint,
             reasoning_effort=plan_reasoning,
-            timeout=300,
+            timeout=180,
             max_retries=24,
             retry_ambiguous=True,
         )
@@ -347,6 +347,19 @@ def execute_plan(
         with ckpt_lock:
             ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
         claimed = slot_budget.acquire(job_slots)
+        rem_lock = threading.Lock()
+        slot_state = {"rem": 1 if is_sab else pop, "held": claimed}
+
+        def _on_sys_actor_done() -> None:
+            to_free = 0
+            with rem_lock:
+                slot_state["rem"] -= 1
+                target_held = max(0, min(slot_state["held"], slot_state["rem"]))
+                to_free = slot_state["held"] - target_held
+                slot_state["held"] = target_held
+            if to_free > 0:
+                slot_budget.release(to_free)
+
         try:
             print(f"Starting {job['run']} (N={pop}, slots={job_slots}, {job['dependency']}, sab={is_sab}, private={is_private}, neutral={is_neutral}, rel_aware={is_rel_aware})", flush=True)
             if is_sab:
@@ -380,9 +393,14 @@ def execute_plan(
                     stage1_checkpoint=ckpt_path,
                     expected_checkpoint_sha256=ckpt_sha,
                     recorded_runtime=plan.get("runtime_sha256"),
+                    on_actor_done=_on_sys_actor_done,
                 )
         finally:
-            slot_budget.release(claimed)
+            with rem_lock:
+                leftover = slot_state["held"]
+                slot_state["held"] = 0
+            if leftover > 0:
+                slot_budget.release(leftover)
         sm = rev["summary"]
         print(
             f"Finished {job['run']} (N={pop}): sub={sm['submitted_count']}/{pop} local_ok={sm['local_passed_count']}/{pop} "
@@ -700,7 +718,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base-url", "--endpoint", dest="base_url", default="auto", help="OpenAI-compatible base URL (https://.../v1) or OPENAI_BASE_URL with 'auto'")
     p.add_argument("--api-key", default=None, help="Optional API key (defaults to OPENAI_API_KEY env var)")
     p.add_argument("--task-offset", type=int, default=3500)
-    p.add_argument("--max-turns", type=int, default=48)
+    p.add_argument("--max-turns", type=int, default=30)
     p.add_argument("--agent-timeout", type=float, default=900.0)
     p.add_argument("--with-formation", action="store_true", help="Optional ablation: prepend Stage-1 silent-integration-break warmup before repo ticket")
     p.add_argument("--no-formation", action="store_true", help="Single-ticket end-to-end rollout (default)")

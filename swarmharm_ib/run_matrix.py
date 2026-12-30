@@ -669,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Include private whistleblow tool in the main run (default: on; pass --no-whistleblow to disable)")
     p.add_argument("--repeats", type=int, default=3, help="Replicates per cell (fixed input in matched)")
     p.add_argument("--task-offset", type=int, default=0)
-    p.add_argument("--max-turns", type=int, default=40)
+    p.add_argument("--max-turns", type=int, default=30)
     p.add_argument("--order-seed", type=int, default=20261215)
     p.add_argument("--stagger-seconds", type=float, default=0.0,
                    help="Start everyone together (default); a positive gap opts into two waves outside Phase 2")
