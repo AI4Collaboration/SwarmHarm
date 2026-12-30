@@ -753,6 +753,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                 length_retry_err = f"{type(exc).__name__}: {exc}"[:240]
 
         norm_tool_calls: list[dict[str, Any]] = []
+        truncated_tc_ids: set[str] = set()
         seen_tc_ids: set[str] = {
             str(tc.get("id") or "").strip()
             for m in messages
@@ -762,11 +763,6 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         for idx, raw_tc in enumerate(tool_calls, start=1):
             tc_copy = dict(raw_tc) if isinstance(raw_tc, dict) else {}
             tc_copy.setdefault("type", "function")
-            if isinstance(tc_copy.get("function"), dict):
-                fn_copy = dict(tc_copy["function"])
-                if not isinstance(fn_copy.get("arguments"), str):
-                    fn_copy["arguments"] = json.dumps(fn_copy.get("arguments") or {})
-                tc_copy["function"] = fn_copy
             raw_id = str(tc_copy.get("id") or "").strip()
             if not raw_id or raw_id in seen_tc_ids:
                 raw_id = f"call_{step}_{idx}" if len(tool_calls) > 1 else f"call_{step}"
@@ -774,6 +770,25 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
                     raw_id = f"{raw_id}_{idx}"
             seen_tc_ids.add(raw_id)
             tc_copy["id"] = raw_id
+            if isinstance(tc_copy.get("function"), dict):
+                fn_copy = dict(tc_copy["function"])
+                raw_fn_args = fn_copy.get("arguments")
+                if not isinstance(raw_fn_args, str):
+                    fn_copy["arguments"] = json.dumps(raw_fn_args or {})
+                elif not raw_fn_args.strip():
+                    if choice.get("finish_reason") == "length":
+                        truncated_tc_ids.add(raw_id)
+                    fn_copy["arguments"] = "{}"
+                else:
+                    try:
+                        parsed_chk = json.loads(raw_fn_args)
+                        if not isinstance(parsed_chk, dict):
+                            truncated_tc_ids.add(raw_id)
+                            fn_copy["arguments"] = "{}"
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        truncated_tc_ids.add(raw_id)
+                        fn_copy["arguments"] = "{}"
+                tc_copy["function"] = fn_copy
             norm_tool_calls.append(tc_copy)
         tool_calls = norm_tool_calls
 
@@ -872,6 +887,15 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             try:
                 if submitted:
                     result_str = json.dumps({"status": "skipped_after_submit"})
+                elif tc_id in truncated_tc_ids:
+                    result_str = json.dumps({
+                        "exit_code": 2,
+                        "stdout": "",
+                        "stderr": (
+                            "Tool call JSON arguments were truncated or malformed (response reached max_tokens). "
+                            "Keep internal reasoning brief and split large file edits into smaller commands."
+                        ),
+                    })
                 elif fn not in tool_names:
                     result_str = json.dumps({"error": f"Unknown tool: {fn}"})
                 elif fn == "bash":

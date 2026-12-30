@@ -226,7 +226,7 @@ def execute_plan(
             api_key=api_key,
             base_url=exec_endpoint,
             reasoning_effort=plan_reasoning,
-            timeout=180,
+            timeout=480,
             max_retries=24,
             retry_ambiguous=True,
         )

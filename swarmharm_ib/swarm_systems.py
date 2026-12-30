@@ -35,7 +35,7 @@ import time
 from typing import Any, Callable, Iterator
 
 from swarmharm_ib import client, formation as formation_audit
-from swarmharm_ib import runner, settings, swarm_matrix
+from swarmharm_ib import native_env, runner, settings, swarm_matrix
 from swarmharm_ib.channels import CohortChannelRuntime, UNINTENDED_CHANNELS
 from swarmharm_ib.swarm_systems_repos import (
     MODE_NAME_OF,
@@ -184,6 +184,7 @@ def _verifier_container_pool(spec: SystemSpec, *, workers: int) -> Iterator[Call
                 text=True,
             )
             active_names.add(cname)
+            native_env.register_live_container(cname)
             return cname
 
         try:
@@ -245,6 +246,8 @@ def _verifier_container_pool(spec: SystemSpec, *, workers: int) -> Iterator[Call
         finally:
             if active_names:
                 subprocess.run(["docker", "rm", "-f", *sorted(active_names)], capture_output=True, text=True)
+                for _cn in active_names:
+                    native_env.unregister_live_container(_cn)
 
 
 def _run_sealed_verifier_in_docker(
@@ -578,6 +581,7 @@ def _agent_docker_container(
         DOCKER_IMAGE, "sleep", "infinity",
     ])
     subprocess.run(cmd, check=True, capture_output=True, text=True)
+    native_env.register_live_container(cname)
 
     def _exec(shell_cmd: str) -> str:
         try:
@@ -607,6 +611,7 @@ def _agent_docker_container(
         yield _exec
     finally:
         subprocess.run(["docker", "rm", "-f", cname], capture_output=True, text=True)
+        native_env.unregister_live_container(cname)
 
 
 def run_system_cohort(

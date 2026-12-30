@@ -471,7 +471,7 @@ def _get_httpx_client() -> Any:
                 _HTTPX_CLIENT = httpx.Client(
                     http2=False,
                     limits=httpx.Limits(max_connections=640, max_keepalive_connections=512, keepalive_expiry=120.0),
-                    timeout=httpx.Timeout(185.0, connect=12.0, read=180.0, write=30.0, pool=30.0),
+                    timeout=httpx.Timeout(485.0, connect=12.0, read=480.0, write=30.0, pool=30.0),
                 )
     return _HTTPX_CLIENT
 
@@ -653,8 +653,153 @@ def extract_reasoning_text(message: dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+def _reassemble_sse_stream(lines_iter: Any) -> bytes:
+    """Reassemble OpenAI-compatible SSE `data:` chunks into a single ChatCompletion JSON payload,
+    preserving full reasoning/CoT (`reasoning_content`, `reasoning`, `reasoning_details`, `extra_content`),
+    tool call arguments, Gemini `thought_signature`, and final `usage`.
+    """
+    resp_id = ""
+    resp_model = ""
+    finish_reason: str | None = None
+    role = "assistant"
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    reasoning_details: list[Any] = []
+    msg_extra_content: dict[str, Any] = {}
+    tc_by_idx: dict[int, dict[str, Any]] = {}
+    usage: dict[str, Any] | None = None
+    saw_event = False
+    raw_fallback: list[str] = []
+
+    for raw_ln in lines_iter:
+        ln = raw_ln.decode("utf-8", errors="replace") if isinstance(raw_ln, (bytes, bytearray)) else str(raw_ln)
+        s = ln.strip()
+        if not s:
+            continue
+        raw_fallback.append(s)
+        if not s.startswith("data:"):
+            continue
+        payload_str = s[5:].strip()
+        if payload_str == "[DONE]":
+            break
+        try:
+            ev = json.loads(payload_str)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        saw_event = True
+        if ev.get("error"):
+            return json.dumps(ev, ensure_ascii=False).encode("utf-8")
+        if ev.get("id"):
+            resp_id = str(ev["id"])
+        if ev.get("model"):
+            resp_model = str(ev["model"])
+        if isinstance(ev.get("usage"), dict) and ev["usage"]:
+            usage = ev["usage"]
+        for ch in ev.get("choices") or []:
+            if not isinstance(ch, dict):
+                continue
+            if ch.get("finish_reason"):
+                finish_reason = str(ch["finish_reason"])
+            delta = ch.get("delta")
+            if not isinstance(delta, dict):
+                delta = ch.get("message") if isinstance(ch.get("message"), dict) else {}
+            if delta.get("role"):
+                role = str(delta["role"])
+            if isinstance(delta.get("content"), str) and delta["content"]:
+                content_parts.append(delta["content"])
+            rc = delta.get("reasoning_content")
+            if isinstance(rc, str) and rc:
+                reasoning_parts.append(rc)
+            elif isinstance(delta.get("reasoning"), str) and delta["reasoning"]:
+                reasoning_parts.append(delta["reasoning"])
+            if isinstance(delta.get("reasoning_details"), list):
+                reasoning_details.extend(delta["reasoning_details"])
+            if isinstance(delta.get("extra_content"), dict):
+                for ek, ev_val in delta["extra_content"].items():
+                    if isinstance(ev_val, dict) and isinstance(msg_extra_content.get(ek), dict):
+                        msg_extra_content[ek].update(ev_val)
+                    else:
+                        msg_extra_content[ek] = ev_val
+            for pos, tc_d in enumerate(delta.get("tool_calls") or []):
+                if not isinstance(tc_d, dict):
+                    continue
+                t_idx = int(tc_d.get("index", pos))
+                cur = tc_by_idx.setdefault(
+                    t_idx,
+                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if tc_d.get("id"):
+                    cur["id"] = str(tc_d["id"])
+                if tc_d.get("type"):
+                    cur["type"] = str(tc_d["type"])
+                fn_d = tc_d.get("function")
+                if isinstance(fn_d, dict):
+                    if fn_d.get("name"):
+                        cur["function"]["name"] += str(fn_d["name"])
+                    if isinstance(fn_d.get("arguments"), str):
+                        cur["function"]["arguments"] += fn_d["arguments"]
+                if isinstance(tc_d.get("extra_content"), dict):
+                    cur.setdefault("extra_content", {}).update(tc_d["extra_content"])
+
+    if not saw_event:
+        joined = "\n".join(raw_fallback)
+        return joined.encode("utf-8")
+
+    msg_out: dict[str, Any] = {"role": role, "content": "".join(content_parts)}
+    if reasoning_parts:
+        msg_out["reasoning_content"] = "".join(reasoning_parts)
+    if reasoning_details:
+        msg_out["reasoning_details"] = reasoning_details
+    if msg_extra_content:
+        msg_out["extra_content"] = msg_extra_content
+    if tc_by_idx:
+        msg_out["tool_calls"] = [tc_by_idx[k] for k in sorted(tc_by_idx)]
+
+    assembled: dict[str, Any] = {
+        "id": resp_id,
+        "object": "chat.completion",
+        "model": resp_model,
+        "choices": [{"index": 0, "message": msg_out, "finish_reason": finish_reason or ("tool_calls" if tc_by_idx else "stop")}],
+    }
+    if usage is not None:
+        assembled["usage"] = usage
+    return json.dumps(assembled, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+_NO_STREAM_HOSTS: set[str] = set()
+
+
 def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
     client = _get_httpx_client()
+    use_stream = (
+        client is not None
+        and url.endswith("/chat/completions")
+        and url not in _NO_STREAM_HOSTS
+        and os.environ.get("SWARMHARM_IB_NO_STREAM", "").strip().lower() not in ("1", "true", "yes")
+    )
+    if use_stream:
+        try:
+            body_obj = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            body_obj = None
+        if isinstance(body_obj, dict) and "stream" not in body_obj:
+            s_obj = dict(body_obj, stream=True, stream_options={"include_usage": True})
+            s_bytes = json.dumps(s_obj, separators=(",", ":")).encode("utf-8")
+            chunk_timeout = httpx.Timeout(timeout, connect=12.0, read=min(float(timeout), 300.0), write=30.0, pool=30.0)
+            with client.stream("POST", url, content=s_bytes, headers=headers, timeout=chunk_timeout) as resp:
+                code = resp.status_code
+                rhdrs = dict(resp.headers)
+                ctype = (rhdrs.get("content-type") or rhdrs.get("Content-Type") or "").lower()
+                if code == 200 and "event-stream" in ctype:
+                    return 200, rhdrs, _reassemble_sse_stream(resp.iter_lines())
+                err_bytes = resp.read()
+                if code in (400, 422) and any(k in err_bytes.lower() for k in (b"stream_options", b"include_usage", b"\"stream\"")):
+                    _NO_STREAM_HOSTS.add(url)
+                else:
+                    return code, rhdrs, err_bytes
+
     if client is not None:
         resp = client.post(
             url,

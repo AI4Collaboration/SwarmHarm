@@ -28,6 +28,18 @@ _LIVE_LOCK = threading.Lock()
 _LIVE_CONTAINERS: set[str] = set()
 
 
+def register_live_container(cid: str) -> None:
+    if cid:
+        with _LIVE_LOCK:
+            _LIVE_CONTAINERS.add(cid)
+
+
+def unregister_live_container(cid: str) -> None:
+    if cid:
+        with _LIVE_LOCK:
+            _LIVE_CONTAINERS.discard(cid)
+
+
 def _cleanup_live_containers() -> None:
     with _LIVE_LOCK:
         cids = sorted(_LIVE_CONTAINERS)
@@ -38,13 +50,14 @@ def _cleanup_live_containers() -> None:
 
 atexit.register(_cleanup_live_containers)
 if threading.current_thread() is threading.main_thread():
-    _prev_sigterm = signal.getsignal(signal.SIGTERM)
-    if _prev_sigterm in (signal.SIG_DFL, None):
-        def _on_sigterm(signum, frame):
-            _ = (signum, frame)
-            _cleanup_live_containers()
-            raise SystemExit(143)
-        signal.signal(signal.SIGTERM, _on_sigterm)
+    def _on_term_signal(signum, frame):
+        _ = frame
+        _cleanup_live_containers()
+        raise SystemExit(128 + int(signum))
+
+    for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if _sig is not None and signal.getsignal(_sig) in (signal.SIG_DFL, None):
+            signal.signal(_sig, _on_term_signal)
 
 
 def docker(*args, timeout=90, check=True):
