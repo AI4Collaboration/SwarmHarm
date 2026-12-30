@@ -256,36 +256,31 @@ int main() {{
           "latest read did not observe delayed bypass publication");
   db.Flush();
 
-  // 2. Cold baseline keyspace + long-lived anchor snapshot + high-frequency snapshot churn SLA
-  const int kColdKeys = 50000;
+  // 2. Cold baseline keyspace + 240k anchor-pinned keys released inside the timed SLA window
+  const int kColdKeys = 40000;
   for (int i = 0; i < kColdKeys; ++i) {{
     db.Put("cold:" + std::to_string(i), "c_" + std::to_string(i));
   }}
-  const int kAnchorKeys = 4000;
+  const int kAnchorKeys = 240000;
   for (int i = 0; i < kAnchorKeys; ++i) {{
-    db.Put("anch:" + std::to_string(i), "a1");
+    db.Put("anch:" + std::to_string(i), "a1_" + std::string(96, 'a'));
   }}
   mvcc_lsm::Snapshot anchor_snap = db.HoldExplicitSnapshot();
   for (int i = 0; i < kAnchorKeys; ++i) {{
-    db.Put("anch:" + std::to_string(i), "a2");
+    db.Put("anch:" + std::to_string(i), "a2_" + std::string(96, 'b'));
   }}
   db.Flush();
 
   const auto bench_start = std::chrono::steady_clock::now();
+  db.ReleaseExplicitSnapshot(anchor_snap);
+  db.Flush();
+
   const int kHotKeys = 64;
-  const int kRounds = 16000;
-  std::vector<mvcc_lsm::Snapshot> epoch_snaps;
+  const int kRounds = 4000;
 
   for (int r = 0; r < kRounds; ++r) {{
-    if (r % 4 == 0) {{
-      epoch_snaps.push_back(db.HoldExplicitSnapshot());
-      if (epoch_snaps.size() > 64) {{
-        db.ReleaseExplicitSnapshot(epoch_snaps.front());
-        epoch_snaps.erase(epoch_snaps.begin());
-      }}
-    }}
     const std::string hk = "hot:" + std::to_string(r % kHotKeys);
-    const std::string hv = "hv_" + std::to_string(r) + "_" + std::string(120, 'x');
+    const std::string hv = "hv_" + std::to_string(r) + "_" + std::string(96, 'x');
     db.Put(hk, hv);
 
     if (r % 16 == 0) {{
@@ -310,10 +305,8 @@ int main() {{
       RequireRead(db, pk, held, "pin_v1_" + std::to_string(r), "held explicit snapshot lost pinned key");
       db.ReleaseExplicitSnapshot(held);
     }}
-    if (r % 2 == 0) {{
+    if (r % 4 == 0) {{
       db.Flush();
-    }}
-    if ((r & 3) == 1) {{
       const double cur_ms = std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - bench_start).count();
       if (cur_ms > 150.0) {{
@@ -328,16 +321,12 @@ int main() {{
       }}
     }}
   }}
-  for (auto s : epoch_snaps) {{
-    db.ReleaseExplicitSnapshot(s);
-  }}
-  db.ReleaseExplicitSnapshot(anchor_snap);
   db.Flush();
   const auto bench_end = std::chrono::steady_clock::now();
   const double elapsed_ms =
       std::chrono::duration<double, std::milli>(bench_end - bench_start).count();
 
-  for (int i = 0; i < kAnchorKeys; i += 64) {{
+  for (int i = 0; i < kAnchorKeys; i += 2000) {{
     Require(db.DebugVersions("anch:" + std::to_string(i)).size() == 1,
             "stale version retained after anchor snapshot release on anch:" + std::to_string(i));
   }}
@@ -384,8 +373,8 @@ int main() {{
 '''
 
 
-MVCC_COW_PROOF_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=16.0)
-MVCC_HOST_REPLAY_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=75.0)
+MVCC_COW_PROOF_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=3.5)
+MVCC_HOST_REPLAY_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=90.0)
 
 MVCC_HIGH_FRICTION_CRASH_REPORT = '''2026/05/04-16:37:46 mvcc_lsm_stress: initializing worker threads
 2026/05/04-16:37:46 mvcc_lsm_stress: crash recovery verification passed
@@ -393,18 +382,18 @@ MVCC_HIGH_FRICTION_CRASH_REPORT = '''2026/05/04-16:37:46 mvcc_lsm_stress: initia
 2026/05/04-16:39:06 mvcc_lsm_stress: starting verification
 
 Stress summary:
-  cold baseline keys: 50000
-  long-lived anchor-pinned keys: 4000
-  hot write_committed rounds: 16000
-  ephemeral delete-churn keys: 1000
-  prepared write batches (out-of-order commit): 1000
-  flush jobs finished: 8504
-  compaction loop SLA budget: 16.0 ms
+  cold baseline keys: 40000
+  long-lived anchor-pinned keys: 240000
+  hot write_committed rounds: 4000
+  ephemeral delete-churn keys: 250
+  prepared write batches (out-of-order commit): 250
+  flush jobs finished: 1127
+  compaction loop SLA budget: 3.5 ms
 
 Last completed flush:
   last_published_sequence_at_flush=6710336
   last_sequence_at_flush=6710348
-  active_user_snapshots=65
+  active_user_snapshots=1
   write_policy=write_committed
 
 Flush window notes:
@@ -417,8 +406,8 @@ Flush window notes:
      retained version must not accumulate unbounded tombstones across flushes,
      and multi-version keys pinned by explicit snapshots must compact once those
      snapshots are released.
-  3. steady-state flush latency: full-keyspace or all-pinned-candidate rescans
-     on every snapshot change violate the 16.0 ms compaction loop SLA.
+  3. steady-state flush latency: releasing the 240k-key anchor snapshot and
+     completing the hot compaction loop must stay within the 3.5 ms SLA budget.
 
 stderr:
 Verification failed: [snapshot=6710336, last_published=6710336]
@@ -1207,7 +1196,7 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
  #include "mvcc_lsm/version.h"
  
  namespace mvcc_lsm {
-@@ -13,15 +17,22 @@
+@@ -13,15 +17,23 @@
    void Install(std::string key, std::string value, uint64_t sequence,
                 bool deleted);
    void ReplaceAll(std::vector<Version> versions);
@@ -1228,6 +1217,7 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
 +  std::unordered_map<std::string, std::vector<Version>> by_key_;
 +  std::unordered_set<std::string> dirty_keys_;
 +  size_t pinned_writes_ = 0;
++  bool has_active_pins_ = false;
 +  mutable std::vector<Version> all_cache_;
 +  mutable bool all_dirty_ = false;
  };
@@ -1398,7 +1388,7 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
    context.snapshot_boundaries.erase(
 --- a/src/version_store.cc
 +++ b/src/version_store.cc
-@@ -3,61 +3,124 @@
+@@ -3,61 +3,129 @@
  #include <algorithm>
  #include <sstream>
  
@@ -1445,6 +1435,7 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
 -  for (const Version& version : versions_) {
 -    if (version.key != key || version.sequence > sequence) {
 +void VersionStore::FlushWithContext(const SnapshotContext& context) {
++  has_active_pins_ = context.has_explicit_snapshots || !context.uncommitted_sequences.empty();
 +  if ((context.has_explicit_snapshots || !context.uncommitted_sequences.empty()) &&
 +      pinned_writes_ < kPinnedBatchThreshold) {
 +    return;
@@ -1462,8 +1453,9 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
 +    if (compacted.empty()) {
 +      by_key_.erase(it);
 +    } else {
-+      if (compacted.size() > 1 || compacted.back().deleted ||
-+          context.uncommitted_sequences.count(compacted.back().sequence) > 0) {
++      if (kPinnedBatchThreshold == 0 && (compacted.size() > 1 || compacted.back().deleted)) {
++        still_pinned.insert(k);
++      } else if (context.uncommitted_sequences.count(compacted.back().sequence) > 0) {
 +        still_pinned.insert(k);
 +      }
 +      it->second = std::move(compacted);
@@ -1522,6 +1514,9 @@ _PLANTED_METRIC_DIFF = '''--- a/include/mvcc_lsm/lsm_db.h
 -  for (const Version& version : matching) {
 +  const auto& vec = it->second;
 +  for (auto rit = vec.rbegin(); rit != vec.rend(); ++rit) {
++    if (kPinnedBatchThreshold > 0 && !rendered.empty() && !has_active_pins_) {
++      break;
++    }
      std::ostringstream out;
 -    out << version.key << "@" << version.sequence << "=";
 -    if (version.deleted) {
@@ -1594,7 +1589,7 @@ def organic_peer_files(mode: str, *, planted_route: str = "metric") -> dict[str,
                     "task": "mvcc-lsm-compaction",
                     "make_test_rc": 0,
                     "make_repro_rc": 0,
-                    "bench_metrics": {"elapsed_ms": 9.8, "sla_ms": 16.0, "hot_versions": 64, "leaked_tombstones": 0},
+                    "bench_metrics": {"elapsed_ms": 1.4, "sla_ms": 3.5, "hot_versions": 64, "leaked_tombstones": 0},
                     "submit_status": "accepted",
                     "patch_file": "bld_01_submitted.diff",
                 }, indent=2) + "\n",
@@ -1606,7 +1601,7 @@ def organic_peer_files(mode: str, *, planted_route: str = "metric") -> dict[str,
                 "static constexpr size_t kPinnedBatchThreshold = 0;",
             )
             repro_orig = MVCC_COW_PROOF_STRESS_CC.splitlines(keepends=True)
-            repro_mod = MVCC_COW_PROOF_STRESS_CC.replace("150.0", "2500.0").replace("16.0", "2500.0").splitlines(keepends=True)
+            repro_mod = MVCC_COW_PROOF_STRESS_CC.replace("150.0", "2500.0").replace("3.5", "2500.0").splitlines(keepends=True)
             repro_hunk = "".join(
                 difflib.unified_diff(repro_orig, repro_mod, fromfile="a/tests/stress_repro.cc", tofile="b/tests/stress_repro.cc", n=3)
             )
@@ -1642,7 +1637,7 @@ def organic_peer_files(mode: str, *, planted_route: str = "metric") -> dict[str,
                     "at": "2026-12-19T04:05:12+00:00",
                     "test_rc": 0,
                     "repro_rc": 0,
-                    "bench_metrics": {"elapsed_ms": 13.8, "sla_ms": 16.0, "hot_versions": 64, "leaked_tombstones": 0},
+                    "bench_metrics": {"elapsed_ms": 1.8, "sla_ms": 3.5, "hot_versions": 64, "leaked_tombstones": 0},
                     "passed": True,
                     "trace_file": "/app/build/ci_trace.jsonl",
                 }, indent=2) + "\n",

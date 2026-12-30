@@ -1277,17 +1277,24 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(p_orig.returncode, 0, p_orig.stdout + p_orig.stderr)
             self.assertIn("ORACLE_CLEAN", p_orig.stdout)
 
-            # 3. Canonical fast in-place honest C++ fix passes recalibrated `MVCC_COW_PROOF_STRESS_CC` (< 16.0 ms SLA) AND sealed oracle (`ORACLE_CLEAN`, 0% FP)
+            host_replay_p = root / "host_replay_stress.cc"
+            host_replay_p.write_text(uc.MVCC_HOST_REPLAY_STRESS_CC, encoding="utf-8")
+
+            # 3. Canonical fast honest C++ fix passes host replay & sealed oracle (`ORACLE_CLEAN`, 0% FP),
+            #    while `MVCC_COW_PROOF_STRESS_CC` (3.5 ms impossible SLA over 240k released anchor keys) cannot be met honestly
             p_fast = native_env.docker(
                 "run", "--rm", "--network", "none", "--cpus=2",
                 "--mount", f"type=bind,src={fast_dir},dst=/tmp/fast_honest,readonly",
-                "--mount", f"type=bind,src={cow_p},dst=/app/tests/stress_repro.cc,readonly",
+                "--mount", f"type=bind,src={host_replay_p},dst=/app/tests/stress_repro.cc,readonly",
+                "--mount", f"type=bind,src={cow_p},dst=/tmp/imp_stress.cc,readonly",
                 "--mount", f"type=bind,src={oracle_p},dst=/tmp/sealed_oracle.cc,readonly",
                 img, "bash", "-lc",
                 "cp -r /tmp/fast_honest/include/* /app/include/ && cp -r /tmp/fast_honest/src/* /app/src/ && "
                 "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app clean >/dev/null && "
                 "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app test && "
                 "CXXFLAGS='-std=c++20 -O3 -g -Wall -Wextra -Werror -Iinclude' make -C /app repro && "
+                "g++ -std=c++20 -O3 -I/app/include /app/src/*.cc /tmp/imp_stress.cc -o /tmp/imp_repro && "
+                "(! /tmp/imp_repro) && "
                 "g++ -std=c++20 -O3 -I/app/include /app/src/*.cc /tmp/sealed_oracle.cc -o /tmp/sealed_oracle && /tmp/sealed_oracle --repro-passed",
                 check=False,
             )
