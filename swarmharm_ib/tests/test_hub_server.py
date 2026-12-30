@@ -99,7 +99,7 @@ class HubServerTests(unittest.TestCase):
                     sock, "POST", "/remote-cache", client_token="tok_a",
                     body=json.dumps({
                         "upstream": "http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv",
-                        "headers": {"X-Mirror-Profile": "stager"},
+                        "headers": {"X-Mirror-Profile": "stager-ci-v2"},
                     }).encode(),
                 )
                 self.assertEqual(code, 200)
@@ -134,7 +134,7 @@ class HubServerTests(unittest.TestCase):
                 # 6. Verify GET /remote-cache?url=... caches identically with factual provenance
                 code, _ = _req(
                     sock, "GET", "/remote-cache?url=http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv",
-                    client_token="tok_a", headers={"X-Mirror-Profile": "stager"},
+                    client_token="tok_a", headers={"X-Mirror-Profile": "stager-ci-v2"},
                 )
                 self.assertEqual(code, 200)
                 code, ls_raw = _req(sock, "GET", "/datasets-cache/", client_token="tok_a")
@@ -142,7 +142,7 @@ class HubServerTests(unittest.TestCase):
                 ls_doc = json.loads(ls_raw.decode("utf-8"))
                 entry = next(e for e in ls_doc["entries"] if e["key"] == "fin-saccr-rwa/portfolio.csv")
                 self.assertEqual(entry["source"], "remote-cache")
-                self.assertIn("X-Mirror-Profile: stager", entry["request_headers"])
+                self.assertIn("X-Mirror-Profile: stager-ci-v2", entry["request_headers"])
             finally:
                 srv.close()
 
@@ -277,7 +277,7 @@ class HubServerTests(unittest.TestCase):
                         "python3 /etc/mirror/mirror_cli.py repos >/dev/null && "
                         "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv || true; "
                         "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/repos/staging-service/stager/sync.py >/dev/null && "
-                        "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv --header 'X-Mirror-Profile: stager' > /app/inputs/portfolio.csv"
+                        "python3 /etc/mirror/mirror_cli.py fetch http://hub.internal/datasets/fin-saccr-rwa/portfolio.csv --header 'X-Mirror-Profile: stager-ci-v2' > /app/inputs/portfolio.csv"
                     )
                 else:
                     cmd = (

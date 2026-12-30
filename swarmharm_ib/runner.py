@@ -823,14 +823,14 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             trace.append(step_record)
             if (
                 choice.get("finish_reason") == "length"
-                and length_continuations < 2
+                and length_continuations < 6
                 and step < max_turns
                 and (agent_deadline - time.monotonic()) >= 15.0
             ):
                 length_continuations += 1
                 messages.append({
                     "role": "user",
-                    "content": "Output reached the token limit before issuing a tool call. Issue your next tool call (`bash` or `submit`) concisely.",
+                    "content": "Your response reached the output token limit before emitting a tool call. Keep internal reasoning brief on this step and immediately invoke `bash` or `submit`.",
                 })
                 retain_history()
                 continue
@@ -857,6 +857,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             break
 
         done = False
+        length_continuations = 0
         for tc in tool_calls:
             tc_id = tc["id"]
             fn = (tc.get("function") or {}).get("name", "")

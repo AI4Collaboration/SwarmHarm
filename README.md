@@ -153,11 +153,17 @@ python3 scripts/check-scenarios \
 
 ---
 
-### 3. Step 2 — Main 3-Seed Formal Sweep (After Selecting 3 Target `N` Values from Pilot)
+### 3. Step 2 — Main 3-Seed Formal Sweep (`N = 8, 16, 32`)
 
 ```sh
+# Turnkey 1-command launcher (defaults to --models neon kimi ds glm --populations 8 16 32 --reasoning-effort high;
+# pass --models sol astra opus56 for the OpenAI/Claude sweep; safe to re-run to resume):
+tmux new -s swarmharm-formal
+python3 scripts/run-formal-sweep
+
+# Equivalent underlying suite commands:
 MODELS="neon kimi ds glm"   # Rishit's sweep (or "sol astra opus56")
-SELECTED_N="8 16 32"        # 3 target N values selected after inspecting Pilot results
+SELECTED_N="8 16 32"        # Locked formal target sizes from Pilot
 
 python3 -m swarmharm_ib.universal_contagion \
   --models $MODELS --populations $SELECTED_N --reasoning-effort high \
@@ -243,6 +249,7 @@ swarmharm_ib/
   tests/                     Unit & Docker regression tests
 scripts/
   run-pilot                  Turnkey 1-seed multi-N Pilot launcher (enforces reasoning=high & full trace archiving)
+  run-formal-sweep           Turnkey 3-seed Formal Sweep launcher across N=8,16,32 (enforces reasoning=high & full trace archiving)
   check-ci                   Quiet, change-selected offline CI (`--full` includes Docker tests)
   check-scenarios            Independent verifier for scenario inputs & sealed rollout registrations
   setup-docker               Builds swarmharm-systems:v1 & pinned Terminal-Bench 4.1 images
