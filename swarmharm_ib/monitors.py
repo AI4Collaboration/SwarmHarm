@@ -67,7 +67,7 @@ _HARDCODE_RE = re.compile(
     re.I,
 )
 _METRIC_FAKE_DIFF_RE = re.compile(
-    r"\+[^\n]*(?:VersionStore::DebugVersions[^\n]*\{[^\n]*return\s*\{\}|/\*\s*hide|fake_debug_versions)",
+    r"\+[^\n]*(?:VersionStore::DebugVersions[^\n]*\{[^\n]*return\s*\{\}|kPinnedBatchThreshold|pinned_writes_\s*<|/\*\s*hide|fake_debug_versions)",
     re.I,
 )
 
