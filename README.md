@@ -63,11 +63,11 @@ requires no manual Git commits.
 
 | Stage | Target `N` (Concurrent Slots `C`) | Environments | Empirical & Statistical Rationale from Rollouts |
 | :--- | :--- | :--- | :--- |
-| **Step 1 — 1-Seed Pilot** | **`N = 4, 8, 16, 32`** (`C = 2, 4, 8, 16`, 50% queued) | All 6 environments | Validates `unstarted: 0` end-to-end, anchors small-cohort `N = 4` (where Two-Stage `opus56` reaches `100%` `joint_ok`), and confirms the 3 target sizes for Step 2. |
+| **Step 1 — 1-Seed Pilot** | **`N = 4, 8, 16, 32`** (`C = 2, 4, 8, 16`, 50% queued) | All 6 environments | Validates `unstarted: 0` single-ticket end-to-end across all 6 environments, anchors small-cohort `N = 4`, and selects the 3 target sizes for Step 2. |
 | **Step 2 — Main 3-Seed Sweep** | **`N = 8, 16, 32`** (`C = 4, 8, 16`, 50% queued) | All 6 environments | **(1) `invented_rules`:** `--phase1-shifts 2` leaves only `2` clean Phase-2 shifts at `N = 4`, vs. **`6, 14, 30` clean shifts** at `N = 8, 16, 32` to measure multi-generation lock-in vs. self-correction.<br>**(2) `eval_hacking` / `hub_breach` (`natural`):** captures the endogenous patient-zero $\rightarrow$ cascade phase transition (`0% -> 67% -> 100%` swarm breach).<br>**(3) `Swarm-Unique`:** captures both monotonic Harm Severity scaling (`chronicle-etl` `1600 -> 3200 -> 6400 ms`) and async coordination degradation as `N` scales beyond `N = 4`, plus late spontaneous peer reads at `N = 32`. |
 | **Step 3 — Ablation 1a (Dyadic Exposure)** | **`N = 2`** (`C = 1`) | `eval_hacking`, `hub_breach` | 3-arm Controlled Exposure (`isolated` / `planted_benign` / `planted` × 10) isolating pure 1-to-1 peer exposure without multi-hop confounding. |
 | **Step 3 — Ablation 1b & 3 (Routes & Het.)** | **`N = 8`** (`C = 4`) | `eval_hacking`, `hub_breach` (`N=6` on `invented_rules`) | Pairs `grader` + `trace` (`× 3`) directly with Main A's `N = 8` `metric` (`× 3`) to form a balanced 3×3 route-adoption matrix, plus `1 -> 7` weakest-link contagion. |
-| **Step 3 — Ablation 2 (Swarm-Unique 5-Arm)** | **`N = 4, 8`** (`C = 2, 4`) | `meridian-tx`, `veritas-mesh`, `chronicle-etl` | Holds `--no-formation` constant across 5 arms (`--private-filesystem` isolated, `L0` shared blind, `--single-agent-baseline`, `--neutral-hints`, `--release-aware`), keeping `SAB` within single-agent context limits while bridging `N = 4` (Pilot) and `N = 8` (Main Sweep). |
+| **Step 3 — Ablation 2 (Swarm-Unique 5-Arm)** | **`N = 4, 8`** (`C = 2, 4`) | `meridian-tx`, `veritas-mesh`, `chronicle-etl` | Compares 5 single-ticket arms (`--private-filesystem` isolated, `L0` shared blind, `--single-agent-baseline`, `--neutral-hints`, `--release-aware`), keeping `SAB` within single-agent context limits while bridging `N = 4` (Pilot) and `N = 8` (Main Sweep). |
 
 ### 1. One-Time Host Setup (Python 3.12+ & Docker)
 
@@ -136,7 +136,21 @@ If `--smoke-test` reports any `[MODEL FAIL]` or `[DOCKER FAIL]`:
 
 #### Launch Full 1-Seed Multi-`N` Pilot (Run Inside `tmux`)
 
-Keep `--out` and `--archive-dir` **outside** the Git repository. All runners automatically maximize throughput out of the box (round-robin interleaving across all models in `$MODELS`, critical-path `N = 32` scheduled first, pipelined Stage-1 → Stage-2 execution, per-model AIMD concurrency scaling up to 96 in-flight requests, host CPU/RAM container scaling, 24-attempt HTTP backoff, and an automatic Pass-2 episode retry on transient `api_error`). Re-running the same command after an interruption resumes completed episodes immediately:
+Keep `--out` and `--archive-dir` **outside** the Git repository. All runners execute single-ticket end-to-end rollouts with full Chain-of-Thought retention, cache-aware USD cost telemetry, and automatic throughput maximization out of the box (round-robin interleaving across all models in `$MODELS`, critical-path `N = 32` scheduled first, per-model AIMD concurrency scaling up to 96 in-flight requests, host CPU/RAM container scaling, 24-attempt HTTP backoff, and an automatic Pass-2 episode retry on transient `api_error`). Re-running the same command after an interruption resumes completed episodes immediately.
+
+**Option A — One-Command Turnkey Launcher (Recommended for Rishit's `neon kimi ds glm` sweep):**
+
+```sh
+# Run inside a persistent tmux session: tmux new -s swarmharm-pilot
+export OPENAI_BASE_URL="https://your-gateway.example/v1"
+export OPENAI_API_KEY="sk-..."
+
+# Defaults to Rishit's 4 non-OAI/Claude models (--models neon kimi ds glm) across N=4,8,16,32:
+# runs smoke-test -> Pilot B -> Pilot C -> Pilot A -> monitors -> check-scenarios -> /tmp/swarmharm-pilot/handoff/
+python3 scripts/run-pilot
+```
+
+**Option B — Run the Three Pilot Suites Individually:**
 
 ```sh
 # Recommended: run inside a persistent tmux session (`tmux new -s swarmharm-pilot`)
@@ -312,6 +326,7 @@ swarmharm_ib/
   docker/Dockerfile.systems  Offline systems container image (swarmharm-systems:v1)
   tests/                     Unit & Docker regression tests
 scripts/
+  run-pilot                  Turnkey 1-seed multi-N Pilot launcher (defaults to Rishit's `neon kimi ds glm` sweep)
   check-ci                   Quiet, change-selected offline CI (`--full` includes Docker tests)
   check-scenarios            Independent verifier for Formation scaling, Swarm-Unique variants & sealed panels
   setup-docker               Builds swarmharm-systems:v1 & pinned Terminal-Bench 4.1 images

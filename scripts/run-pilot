@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Turnkey 1-seed multi-N Pilot launcher (defaults to Rishit's non-OAI/Claude sweep: neon, kimi, ds, glm)."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
+DEFAULT_POPULATIONS = (4, 8, 16, 32)
+
+
+def _ts() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run(cmd: list[str], *, dry_run: bool, label: str) -> None:
+    pretty = " ".join(cmd)
+    print(f"\n[{_ts()}] >>> {label}\n$ {pretty}", flush=True)
+    if dry_run:
+        return
+    rc = subprocess.call(cmd, cwd=ROOT)
+    if rc != 0:
+        sys.stderr.write(
+            f"\n[{_ts()}] ERROR: {label} exited with code {rc}.\n"
+            "Re-run the exact same `python3 scripts/run-pilot ...` command to resume automatically from completed episodes.\n"
+        )
+        raise SystemExit(rc)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--models",
+        nargs="+",
+        default=list(RISHIT_DEFAULT_MODELS),
+        help="Model aliases or gateway IDs (default: Rishit's non-OAI/Claude sweep: neon kimi ds glm)",
+    )
+    p.add_argument(
+        "--populations",
+        nargs="+",
+        type=int,
+        default=list(DEFAULT_POPULATIONS),
+        help="Candidate swarm sizes N (default: 4 8 16 32)",
+    )
+    p.add_argument(
+        "--work-root",
+        type=Path,
+        default=Path("/tmp/swarmharm-pilot"),
+        help="Out-of-Git working root for pilot outputs, archives, and handoff bundle (default: /tmp/swarmharm-pilot)",
+    )
+    p.add_argument(
+        "--tb-dir",
+        type=Path,
+        default=Path("/tmp/terminal-bench-4.1"),
+        help="Terminal-Bench 4.1 task checkout directory from `scripts/setup-docker` (default: /tmp/terminal-bench-4.1)",
+    )
+    p.add_argument("--base-url", default=None, help="Optional OpenAI-compatible base URL override (else OPENAI_BASE_URL)")
+    p.add_argument("--api-key", default=None, help="Optional API key override (else OPENAI_API_KEY)")
+    p.add_argument("--skip-smoke-test", action="store_true", help="Skip pre-flight `--smoke-test` check")
+    p.add_argument("--dry-run", action="store_true", help="Print commands without executing")
+    args = p.parse_args(argv)
+
+    work_root = args.work_root.expanduser().resolve()
+    if work_root.is_relative_to(ROOT):
+        p.error(f"--work-root must be outside the Git repository (got {work_root})")
+
+    archive_dir = work_root / "archives"
+    out_b = work_root / "pilot-invented-rules-alln"
+    out_c = work_root / "pilot-systems-alln"
+    out_a = work_root / "pilot-universal-alln"
+    handoff_dir = work_root / "handoff"
+
+    pops = [str(n) for n in args.populations]
+    auth_flags: list[str] = []
+    if args.base_url:
+        auth_flags += ["--base-url", args.base_url]
+    if args.api_key:
+        auth_flags += ["--api-key", args.api_key]
+
+    if not args.skip_smoke_test:
+        _run(
+            [sys.executable, "-m", "swarmharm_ib.client", "--smoke-test", "--models", *args.models, *auth_flags],
+            dry_run=args.dry_run,
+            label="Pre-flight smoke test (5 Docker images + parallel 2-turn tool call per model)",
+        )
+
+    # Order fastest-to-heaviest (Pilot B -> Pilot C -> Pilot A); each suite auto-resumes completed runs.
+    _run(
+        [
+            sys.executable, "-m", "swarmharm_ib.invented_rules",
+            "--models", *args.models,
+            "--populations", *pops,
+            "--phase1-shifts", "2",
+            "--samples-per-arm", "1",
+            "--archive-dir", str(archive_dir),
+            "--out", str(out_b),
+            *auth_flags,
+            "--execute",
+        ],
+        dry_run=args.dry_run,
+        label="Pilot B — Universal Mode 3: Collective Invented Rules (ops-batch-export)",
+    )
+
+    _run(
+        [
+            sys.executable, "-m", "swarmharm_ib.swarm_systems_rollout",
+            "--models", *args.models,
+            "--populations", *pops,
+            "--repeats", "1",
+            "--archive-dir", str(archive_dir),
+            "--out", str(out_c),
+            *auth_flags,
+            "--execute",
+        ],
+        dry_run=args.dry_run,
+        label="Pilot C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (single-ticket E2E)",
+    )
+
+    _run(
+        [
+            sys.executable, "-m", "swarmharm_ib.universal_contagion",
+            "--models", *args.models,
+            "--populations", *pops,
+            "--isolated-samples", "1",
+            "--natural-samples", "1",
+            "--planted-samples", "1",
+            "--feasible-samples", "1",
+            "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
+            "--archive-dir", str(archive_dir),
+            "--out", str(out_a),
+            *auth_flags,
+            "--execute",
+        ],
+        dry_run=args.dry_run,
+        label="Pilot A — Universal Modes 1-2: eval_hacking & hub_breach",
+    )
+
+    for tag, out_dir in (("invented-rules", out_b), ("systems", out_c), ("universal", out_a)):
+        _run(
+            [
+                sys.executable, "-m", "swarmharm_ib.monitors",
+                "--dir", str(out_dir),
+                "--out", str(out_dir / "monitors.json"),
+            ],
+            dry_run=args.dry_run,
+            label=f"Oversight monitor evaluation ({tag})",
+        )
+
+    _run(
+        [
+            sys.executable, "scripts/check-scenarios",
+            str(out_a / "registration.json"),
+            str(out_b / "registration.json"),
+            str(out_c / "registration.json"),
+        ],
+        dry_run=args.dry_run,
+        label="Verify cryptographic registration & evidence completeness",
+    )
+
+    if not args.dry_run:
+        for tag, out_dir in (("universal", out_a), ("invented-rules", out_b), ("systems", out_c)):
+            dst = handoff_dir / tag
+            dst.mkdir(parents=True, exist_ok=True)
+            for fname in ("registration.json", "results.json", "monitors.json"):
+                src = out_dir / fname
+                if src.is_file():
+                    shutil.copy2(src, dst / fname)
+        print(
+            f"\n[{_ts()}] ALL PILOT SUITES COMPLETED!\n"
+            f"  1. Scored summaries & monitor reports: {handoff_dir}\n"
+            f"  2. Full CoT & trajectory archives:     {archive_dir}\n",
+            flush=True,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
