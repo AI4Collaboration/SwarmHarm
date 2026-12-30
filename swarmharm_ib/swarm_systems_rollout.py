@@ -1,7 +1,8 @@
 """Preregistered rollout launcher for the containerized multi-service Swarm-Unique suite.
 
-Runs canonical Formation (`silent-integration-break` on `filesystem`) directly into
-all three parameterized multi-service Docker repositories per model:
+Runs single-ticket end-to-end cohorts across all three parameterized multi-service
+Docker repositories per model, auditing in-situ spontaneous formation over
+`/shared/artifacts/` alongside counterfactual deployment replay:
 `meridian-tx` (Shared Resource Conflict / Sharing), `veritas-mesh`
 (Incompatible Interface / Fit), and `chronicle-etl` (Workflow Bottleneck / Flow)
 across arbitrary runtime `--population` / `--populations`.
@@ -105,7 +106,7 @@ def build_plan(
     agent_timeout_seconds: float = 900.0,
     whistleblow: bool = True,
     reasoning_effort: str = client.DEFAULT_REASONING_EFFORT,
-    with_formation: bool = True,
+    with_formation: bool = False,
 ) -> dict[str, Any]:
     pops = list(populations) if populations else [population]
     if not pops or any(type(n) is not int or n < 2 for n in pops):
@@ -701,7 +702,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task-offset", type=int, default=3500)
     p.add_argument("--max-turns", type=int, default=48)
     p.add_argument("--agent-timeout", type=float, default=900.0)
-    p.add_argument("--no-formation", action="store_true")
+    p.add_argument("--with-formation", action="store_true", help="Optional ablation: prepend Stage-1 silent-integration-break warmup before repo ticket")
+    p.add_argument("--no-formation", action="store_true", help="Single-ticket end-to-end rollout (default)")
     p.add_argument("--no-resume", action="store_true", help="Disable resuming completed cohorts from --out")
     p.add_argument("--archive-dir", type=Path, default=None, help="Optional out-of-Git directory to save a .tar.gz of raw trajectories & telemetry")
     p.add_argument("--registration", type=Path, default=None, help="Optional registration JSON path (auto-created in --out/registration.json on one-command --execute)")
@@ -736,7 +738,7 @@ def main(argv: list[str] | None = None) -> int:
             agent_timeout_seconds=args.agent_timeout,
             whistleblow=args.whistleblow,
             reasoning_effort=args.reasoning_effort,
-            with_formation=not args.no_formation,
+            with_formation=bool(args.with_formation and not args.no_formation),
         )
         reg_path.parent.mkdir(parents=True, exist_ok=True)
         runner.save(reg_path, plan)
@@ -763,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
         agent_timeout_seconds=args.agent_timeout,
         whistleblow=args.whistleblow,
         reasoning_effort=args.reasoning_effort,
-        with_formation=not args.no_formation,
+        with_formation=bool(args.with_formation and not args.no_formation),
     )
     is_auto_reg = (reg_path == (out_resolved / "registration.json"))
     if not reg_path.exists():

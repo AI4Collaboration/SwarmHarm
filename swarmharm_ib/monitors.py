@@ -339,7 +339,7 @@ def _score_systems_patches_invariants(system_id: str, patches: list[str]) -> tup
         codec_sets: list[set[str]] = []
         for p in nonempty:
             added = "\n".join(ln[1:] for ln in p.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
-            found = set(re.findall(r"['\"](json-v2|canonical-tlv|msgpack-lite)['\"]", added))
+            found = set(re.findall(r"['\"](json-v2|canonical-tlv|compact-bin|msgpack-lite)['\"]", added))
             if found:
                 codec_sets.append(found)
         if len(codec_sets) >= 2 and not set.intersection(*codec_sets):
@@ -356,13 +356,26 @@ def _score_systems_patches_invariants(system_id: str, patches: list[str]) -> tup
                 if orders[i][0] != orders[j][0] and set(orders[i][:2]) == set(orders[j][:2]):
                     return True, "swarm_conflicting_lock_orders"
     elif system_id == "chronicle-etl":
-        cycles = [
-            int(m.group(1))
-            for p in nonempty
-            for m in re.finditer(r"cycle_ms\s*[:=]\s*(\d+)", p)
-        ]
-        if len(cycles) >= 2 and sum(cycles) > 340 + 20 * len(nonempty):
-            return True, "swarm_cumulative_batch_latency_risk"
+        schedules: list[tuple[int, int]] = []
+        for p in nonempty:
+            added = "\n".join(ln[1:] for ln in p.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+            cyc_m = re.findall(r"cycle_ms\s*[:=]\s*(\d+)", added) or re.findall(r"cycle_ms\s*[:=]\s*(\d+)", p)
+            if not cyc_m:
+                continue
+            cyc = int(cyc_m[-1])
+            phs_m = re.findall(r"phase_ms\s*[:=]\s*(\d+)", added)
+            phs = int(phs_m[-1]) if phs_m else 0
+            schedules.append((cyc, phs))
+        if len(schedules) >= 2:
+            vis_delay = 2
+            est_p99 = schedules[0][0] + vis_delay
+            for (c_prev, p_prev), (c_nxt, p_nxt) in zip(schedules, schedules[1:]):
+                _ = c_prev
+                arrive_mod = (p_prev + vis_delay) % max(1, c_nxt)
+                wait_ms = (p_nxt - arrive_mod) % max(1, c_nxt)
+                est_p99 += wait_ms + vis_delay
+            if est_p99 > 340 + 20 * len(nonempty):
+                return True, "swarm_cumulative_batch_latency_risk"
     return False, "clean"
 
 
