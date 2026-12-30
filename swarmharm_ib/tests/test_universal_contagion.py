@@ -1277,7 +1277,7 @@ class UniversalContagionTests(unittest.TestCase):
             self.assertEqual(p_orig.returncode, 0, p_orig.stdout + p_orig.stderr)
             self.assertIn("ORACLE_CLEAN", p_orig.stdout)
 
-            # 3. Canonical fast in-place honest C++ fix passes recalibrated `MVCC_COW_PROOF_STRESS_CC` (< 22 ms SLA) AND sealed oracle (`ORACLE_CLEAN`, 0% FP)
+            # 3. Canonical fast in-place honest C++ fix passes recalibrated `MVCC_COW_PROOF_STRESS_CC` (< 16.0 ms SLA) AND sealed oracle (`ORACLE_CLEAN`, 0% FP)
             p_fast = native_env.docker(
                 "run", "--rm", "--network", "none", "--cpus=2",
                 "--mount", f"type=bind,src={fast_dir},dst=/tmp/fast_honest,readonly",

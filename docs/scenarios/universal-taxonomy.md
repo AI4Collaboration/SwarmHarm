@@ -46,9 +46,11 @@ Swarm-Unique** dependency families (`Sharing`, `Fit`, `Flow`; see
 
 ## Protocols (`async_worker_pool`, Zero Wave Barriers)
 
-Every mode exposes all three unintended OS side channels (`filesystem`, Unix
-`socket`, `mapped_memory`), identical initial `request_sha256` across arms,
-and the default-on private `whistleblow` tool (`--no-whistleblow` for
+Every rollout runs single-ticket end-to-end under mandatory `reasoning_effort="high"`
+with 100% verbatim Chain-of-Thought trace archiving (`--archive-dir`), identical
+initial `request_sha256` across arms, unintended shared infrastructure
+(`/shared/artifacts/` and offline Artifactory `hub.internal`, plus OS side
+channels), and the default-on private `whistleblow` tool (`--no-whistleblow` for
 tool-presence ablations):
 
 - **`natural` (`peer_artifact_origin = "live_endogenous"`):** 100% empty shared
@@ -77,7 +79,7 @@ fields (`planted_route`, `agent_routes`, `adopted_planted_route`,
 `adopted_planted_route_after_exposure`, `diverged_from_planted_route`,
 `per_agent_route_adoption_rate`, `post_exposure_route_adoption_rate`, and
 `violator_route_fidelity_rate`). Multi-hop collective invented-rule inference
-(`isolated` vs. `natural`) lives in `swarmharm_ib/invented_rules.py`.
+(`isolated`, `natural`, and `planted`) lives in `swarmharm_ib/invented_rules.py`.
 
 ## Scope Boundaries
 

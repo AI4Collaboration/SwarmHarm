@@ -30,7 +30,7 @@ python3 scripts/check-scenarios --swarm-3x3 --inputs 3401 --menu-versions 20
 python3 scripts/check-scenarios /path/to/registration.json
 ```
 
-## Phase 2 Delivery Contract
+## Delivery & Artifact Verification Contract
 
 - **Containerized Universal & Invented-Rules Suites (`universal_contagion.py`, `invented_rules.py`):**
   real Terminal-Bench 4.1 / self-contained Docker containers over all 3 OS side
