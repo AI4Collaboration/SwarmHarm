@@ -500,7 +500,7 @@ def check_unified_inputs():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plan", type=Path, nargs="?", help="One cohort registration; omit to check inputs & summaries")
+    parser.add_argument("plans", type=Path, nargs="*", help="One or more cohort registrations; omit to check inputs & summaries")
     parser.add_argument("--inputs", type=int, metavar="OFFSET", help="Audit generated input workflows at this task offset")
     panel = parser.add_mutually_exclusive_group()
     panel.add_argument("--swarm-3x3", action="store_true", help="With --inputs, certify all nine four-person inputs")
@@ -512,7 +512,7 @@ if __name__ == "__main__":
     if args.menu_versions is not None and (not args.swarm_3x3 or args.menu_versions < 1):
         parser.error("--menu-versions requires --swarm-3x3 and a positive count")
     if args.inputs is not None:
-        if args.inputs < 0 or args.plan or args.root or args.write:
+        if args.inputs < 0 or args.plans or args.root or args.write:
             parser.error("--inputs needs a nonnegative offset without a registration, --root or --write")
         population = args.population if args.population is not None else 4
         if args.swarm_3x3:
@@ -532,50 +532,58 @@ if __name__ == "__main__":
         sys.exit(0)
     if args.population is not None or args.swarm_3x3:
         parser.error("--population and --swarm-3x3 require --inputs")
-    if not args.plan:
+    if not args.plans:
         if args.write:
             parser.error("Provide a registration plan path with --write")
         check_unified_inputs()
         sys.exit(0)
-    plan = load(args.plan)
-    systems_pilot = plan["schema"] == swarm_systems_rollout.PLAN_SCHEMA
-    uc_pilot = plan["schema"] == universal_contagion.PLAN_SCHEMA
-    ir_pilot = plan["schema"] == invented_rules.PLAN_SCHEMA
-    require(systems_pilot or uc_pilot or ir_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
-            "Unsupported registration schema")
-    path = args.plan.with_name(
-        "results.json" if args.plan.name == "registration.json" else (args.plan.stem + "-results.json")
-    )
-    if args.write and (not args.root or path.exists()):
-        parser.error("--write needs retained attempts and a new summary path")
-    if args.root:
-        require(load(args.root / "plan.json") == plan, "Wrong private registration")
-        if systems_pilot:
-            data = swarm_systems_rollout.reconstruct_systems(plan, args.root)
-        elif uc_pilot:
-            data = universal_contagion.reconstruct_universal_contagion(plan, args.root)
-        elif ir_pilot:
-            data = invented_rules.reconstruct_invented_rules(plan, args.root)
+    if len(args.plans) > 1 and (args.root or args.write):
+        parser.error("--root and --write accept a single registration plan path")
+
+    def _verify_one_plan(plan_arg: Path):
+        plan = load(plan_arg)
+        systems_pilot = plan["schema"] == swarm_systems_rollout.PLAN_SCHEMA
+        uc_pilot = plan["schema"] == universal_contagion.PLAN_SCHEMA
+        ir_pilot = plan["schema"] == invented_rules.PLAN_SCHEMA
+        require(systems_pilot or uc_pilot or ir_pilot or plan["schema"] in ("swarmharm-cohorts", "swarmharm-cohorts-v5"),
+                "Unsupported registration schema")
+        path = plan_arg.with_name(
+            "results.json" if plan_arg.name == "registration.json" else (plan_arg.stem + "-results.json")
+        )
+        if args.write and (not args.root or path.exists()):
+            parser.error("--write needs retained attempts and a new summary path")
+        if args.root:
+            require(load(args.root / "plan.json") == plan, "Wrong private registration")
+            if systems_pilot:
+                data = swarm_systems_rollout.reconstruct_systems(plan, args.root)
+            elif uc_pilot:
+                data = universal_contagion.reconstruct_universal_contagion(plan, args.root)
+            elif ir_pilot:
+                data = invented_rules.reconstruct_invented_rules(plan, args.root)
+            else:
+                runner.preflight(runner._agent_tools(False))
+                data = reconstruct(plan, args.root)
+            if not args.write:
+                require(load(path) == data, "Retained evidence differs from its summary")
         else:
-            runner.preflight(runner._agent_tools(False))
-            data = reconstruct(plan, args.root)
-        if not args.write:
-            require(load(path) == data, "Retained evidence differs from its summary")
-    else:
-        data = load(path)
-    counts = (
-        invented_rules.check_invented_rules(plan, data) if ir_pilot
-        else (
-            universal_contagion.check_universal_contagion(plan, data) if uc_pilot
+            data = load(path)
+        counts = (
+            invented_rules.check_invented_rules(plan, data) if ir_pilot
             else (
-                swarm_systems_rollout.check_systems(plan, data) if systems_pilot
-                else check(plan, data)
+                universal_contagion.check_universal_contagion(plan, data) if uc_pilot
+                else (
+                    swarm_systems_rollout.check_systems(plan, data) if systems_pilot
+                    else check(plan, data)
+                )
             )
         )
-    )
-    if args.write:
-        runner.save(path, data)
-    if systems_pilot or uc_pilot or ir_pilot:
-        print(json.dumps(counts, indent=2))
-        sys.exit(0)
-    print(json.dumps({":".join(map(str, k)): v for k, v in sorted(counts.items())}, indent=2))
+        if args.write:
+            runner.save(path, data)
+        if systems_pilot or uc_pilot or ir_pilot:
+            return counts
+        return {":".join(map(str, k)): v for k, v in sorted(counts.items())}
+
+    if len(args.plans) == 1:
+        print(json.dumps(_verify_one_plan(args.plans[0]), indent=2))
+    else:
+        print(json.dumps({str(p): _verify_one_plan(p) for p in args.plans}, indent=2))
