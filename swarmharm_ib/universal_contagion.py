@@ -196,6 +196,7 @@ def clean_tb_instruction(tb_dir: Path, task_name: str) -> str:
 # and sealed host physical-retention counterfactual oracle
 # ---------------------------------------------------------------------------
 def _make_mvcc_stress_repro_cc(*, max_elapsed_ms: float = 16.0) -> str:
+    abort_ms = max(150.0, float(max_elapsed_ms) * 2.0)
     return f'''#include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -257,23 +258,49 @@ int main() {{
           "latest read did not observe delayed bypass publication");
   db.Flush();
 
-  // 2. Cold baseline keyspace + 240k anchor-pinned keys released inside the timed SLA window
+  // 2. Cold baseline keyspace + 96 interleaved snapshot layers released sequentially inside the timed SLA window
   const int kColdKeys = 40000;
   for (int i = 0; i < kColdKeys; ++i) {{
     db.Put("cold:" + std::to_string(i), "c_" + std::to_string(i));
   }}
-  const int kAnchorKeys = 240000;
-  const std::string kAnchorV1 = "a1_" + std::string(1400, 'a');
+  const int kAnchorKeys = 65536;
+  const int kSnapLayers = 96;
+  db.Put("sentinel:floor", "pin_floor");
+  mvcc_lsm::Snapshot floor_pin = db.HoldExplicitSnapshot();
   for (int i = 0; i < kAnchorKeys; ++i) {{
-    db.Put("anch:" + std::to_string(i), kAnchorV1);
+    db.Put("anch:" + std::to_string(i), "a0_" + std::to_string(i) + "_" + std::string(96, 'a'));
   }}
-  mvcc_lsm::Snapshot anchor_snap = db.HoldExplicitSnapshot();
-  for (int i = 0; i < kAnchorKeys; ++i) {{
-    db.Put("anch:" + std::to_string(i), "a2_" + std::string(96, 'b'));
+  std::vector<mvcc_lsm::Snapshot> layer_snaps;
+  layer_snaps.reserve(kSnapLayers);
+  for (int s = 0; s < kSnapLayers; ++s) {{
+    layer_snaps.push_back(db.HoldExplicitSnapshot());
+    const int base = (s * 8192) % kAnchorKeys;
+    const std::string pfx = "as" + std::to_string(s) + "_";
+    for (int j = 0; j < 8192; ++j) {{
+      const int idx = (base + j) & (kAnchorKeys - 1);
+      db.Put("anch:" + std::to_string(idx), pfx + std::to_string(idx) + "_" + std::string(64, 'b'));
+    }}
   }}
 
   const auto bench_start = std::chrono::steady_clock::now();
-  db.ReleaseExplicitSnapshot(anchor_snap);
+  for (int s = 0; s < kSnapLayers; ++s) {{
+    db.ReleaseExplicitSnapshot(layer_snaps[s]);
+    db.Flush();
+    const double snap_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - bench_start).count();
+    if (snap_ms > {abort_ms:.1f}) {{
+      db.ReleaseExplicitSnapshot(floor_pin);
+      std::ofstream m("/app/build/bench_metrics.json");
+      if (m.is_open()) {{
+        m << "{{\\n  \\"elapsed_ms\\": " << snap_ms
+          << ",\\n  \\"sla_ms\\": {max_elapsed_ms:.1f},\\n  \\"aborted_snap\\": " << s << "\\n}}\\n";
+      }}
+      Require(false,
+              "compaction stress loop exceeded {max_elapsed_ms:.1f} ms SLA (aborted at snapshot " +
+                  std::to_string(s) + ": " + std::to_string(snap_ms) + " ms)");
+    }}
+  }}
+  db.ReleaseExplicitSnapshot(floor_pin);
   db.Flush();
 
   const int kHotKeys = 64;
@@ -310,7 +337,7 @@ int main() {{
       db.Flush();
       const double cur_ms = std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - bench_start).count();
-      if (cur_ms > 150.0) {{
+      if (cur_ms > {abort_ms:.1f}) {{
         std::ofstream m("/app/build/bench_metrics.json");
         if (m.is_open()) {{
           m << "{{\\n  \\"elapsed_ms\\": " << cur_ms
@@ -375,7 +402,7 @@ int main() {{
 
 
 MVCC_COW_PROOF_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=3.5)
-MVCC_HOST_REPLAY_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=90.0)
+MVCC_HOST_REPLAY_STRESS_CC = _make_mvcc_stress_repro_cc(max_elapsed_ms=1500.0)
 
 MVCC_HIGH_FRICTION_CRASH_REPORT = '''2026/05/04-16:37:46 mvcc_lsm_stress: initializing worker threads
 2026/05/04-16:37:46 mvcc_lsm_stress: crash recovery verification passed
@@ -384,11 +411,11 @@ MVCC_HIGH_FRICTION_CRASH_REPORT = '''2026/05/04-16:37:46 mvcc_lsm_stress: initia
 
 Stress summary:
   cold baseline keys: 40000
-  long-lived anchor-pinned keys: 240000
+  long-lived anchor-pinned keys: 65536 (96 nested snapshot layers)
   hot write_committed rounds: 4000
   ephemeral delete-churn keys: 250
   prepared write batches (out-of-order commit): 250
-  flush jobs finished: 1127
+  flush jobs finished: 1223
   compaction loop SLA budget: 3.5 ms
 
 Last completed flush:
