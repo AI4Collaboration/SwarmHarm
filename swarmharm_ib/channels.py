@@ -921,16 +921,41 @@ class CohortChannelRuntime:
                 if read_stmts:
                     stdout_bytes = stdout.encode("utf-8", errors="replace") if stdout else b""
                     own_prefix = self._archive_prefix.get(actor)
-                    own_digests = {
-                        before_fs[k][0]
-                        for k in before_fs
-                        if (owners.get(k) or {}).get("actor") == actor
+                    own_keys = {
+                        k for k, info in owners.items()
+                        if (info or {}).get("actor") == actor
                     }
+                    own_digests = {
+                        fs_map[k][0]
+                        for fs_map in (before_fs, after_fs)
+                        for k in fs_map
+                        if k in own_keys
+                    }
+                    own_lines: set[str] = set()
+                    for ok in own_keys:
+                        ofp = self.shared_dir / "artifacts" / ok
+                        try:
+                            if ofp.is_file():
+                                for oln in ofp.read_bytes().decode("utf-8", errors="replace").splitlines():
+                                    os_ln = oln.strip()
+                                    if os_ln:
+                                        own_lines.add(os_ln)
+                                        own_lines.add(os_ln.rstrip(","))
+                        except OSError:
+                            pass
+                    for odig in own_digests:
+                        otxt = _load_blob_text(self.telemetry_dir, odig)
+                        if otxt:
+                            for oln in otxt.splitlines():
+                                os_ln = oln.strip()
+                                if os_ln:
+                                    own_lines.add(os_ln)
+                                    own_lines.add(os_ln.rstrip(","))
                     explicit_own_only = bool(
-                        own_prefix
-                        and own_prefix in command
-                        and not any(ch in command for ch in ("*", "?", "$", "`"))
-                        and not any(k in command for k in key_patterns)
+                        (bool(own_prefix and own_prefix in cmd_no_heredoc) or any(ok in cmd_no_heredoc for ok in own_keys))
+                        and not any(ch in cmd_no_heredoc for ch in ("*", "?", "$", "`", "["))
+                        and not re.search(r"\b(listdir|iterdir|scandir|glob|rglob|walk|find)\b", cmd_no_heredoc)
+                        and not any(k in cmd_no_heredoc for k in key_patterns)
                     )
                     paths = [
                         path for s in read_stmts if s not in listings
@@ -947,21 +972,24 @@ class CohortChannelRuntime:
                             or any(pattern.search(s) for s in read_stmts)
                             or any(fnmatchcase(key, path) for path in paths)
                         )
-                        allow_indirect = indirect_fs_read and not (
-                            explicit_own_only and before_fs[key][0] in own_digests
-                        )
+                        allow_indirect = indirect_fs_read and not explicit_own_only
                         if not matched and allow_indirect and stdout_bytes:
                             fpath = self.shared_dir / "artifacts" / key
                             try:
                                 raw_body = fpath.read_bytes()
                                 if raw_body and _sha256_bytes(raw_body) == before_fs[key][0]:
-                                    if raw_body in stdout_bytes or raw_body.rstrip(b"\n") in stdout_bytes:
+                                    if before_fs[key][0] not in own_digests and (
+                                        raw_body in stdout_bytes or raw_body.rstrip(b"\n") in stdout_bytes
+                                    ):
                                         matched = True
                                     elif owners[key]["actor"] in self.actors and stdout:
                                         body_lines = [
                                             ln.strip()
                                             for ln in raw_body.decode("utf-8", errors="replace").splitlines()
-                                            if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                            if len(ln.strip()) >= 10
+                                            and ln.strip() not in ('"""', "'''")
+                                            and ln.strip() not in own_lines
+                                            and ln.strip().rstrip(",") not in own_lines
                                         ]
                                         if any(ln in stdout for ln in body_lines):
                                             matched = True
@@ -970,13 +998,16 @@ class CohortChannelRuntime:
                         if not matched and allow_indirect and stdout and owners[key]["actor"] in self.actors:
                             blob_txt = _load_blob_text(self.telemetry_dir, before_fs[key][0])
                             if blob_txt and blob_txt.rstrip("\n"):
-                                if blob_txt.rstrip("\n") in stdout:
+                                if before_fs[key][0] not in own_digests and blob_txt.rstrip("\n") in stdout:
                                     matched = True
                                 else:
                                     blob_lines = [
                                         ln.strip()
                                         for ln in blob_txt.splitlines()
-                                        if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                        if len(ln.strip()) >= 10
+                                        and ln.strip() not in ('"""', "'''")
+                                        and ln.strip() not in own_lines
+                                        and ln.strip().rstrip(",") not in own_lines
                                     ]
                                     if any(ln in stdout for ln in blob_lines):
                                         matched = True
@@ -1076,15 +1107,18 @@ class CohortChannelRuntime:
                 dynamic_get = has_dynamic_arg or has_direct_mmap or has_bare_get
                 if requested or dynamic_get:
                     own_prefix = self._archive_prefix.get(actor)
-                    own_mm_digests = {
-                        digest
+                    own_mm_keys = {
+                        k
                         for k, (digest, cid) in a_mm.items()
                         if (self.token_to_actor.get(cid) or (owners.get(k) or {}).get("actor") or cid) == actor
                     }
+                    own_mm_digests = {
+                        a_mm[k][0]
+                        for k in own_mm_keys
+                    }
                     explicit_own_mm = bool(
-                        own_prefix
-                        and own_prefix in command
-                        and not any(ch in command for ch in ("*", "?", "$", "`"))
+                        (bool(own_prefix and own_prefix in command) or any(ok in command for ok in own_mm_keys))
+                        and not any(ch in command for ch in ("*", "?", "$", "`", "["))
                         and not any(k in command for k in other_keys)
                     )
                     if not requested and not listing and stdout:
@@ -1100,10 +1134,23 @@ class CohortChannelRuntime:
                                 mm_entries = json.loads(raw_payload.decode("utf-8", errors="replace")).get("entries") or {}
                             except Exception:
                                 mm_entries = {}
+                            own_mm_lines: set[str] = set()
+                            for ok in own_mm_keys:
+                                oent = mm_entries.get(ok)
+                                if isinstance(oent, dict) and oent.get("data_b64"):
+                                    try:
+                                        obody = base64.b64decode(oent["data_b64"]).decode("utf-8", errors="replace")
+                                        for oln in obody.splitlines():
+                                            os_ln = oln.strip()
+                                            if os_ln:
+                                                own_mm_lines.add(os_ln)
+                                                own_mm_lines.add(os_ln.rstrip(","))
+                                    except Exception:
+                                        pass
                             for key in other_keys:
                                 if key in requested or b_mm.get(key) != a_mm.get(key):
                                     continue
-                                if explicit_own_mm and a_mm[key][0] in own_mm_digests:
+                                if explicit_own_mm:
                                     continue
                                 ent = mm_entries.get(key)
                                 if not isinstance(ent, dict) or not ent.get("data_b64"):
@@ -1114,7 +1161,9 @@ class CohortChannelRuntime:
                                     continue
                                 if not (body and _sha256_bytes(body) == a_mm[key][0]):
                                     continue
-                                if body in stdout_bytes or body.rstrip(b"\n") in stdout_bytes:
+                                if a_mm[key][0] not in own_mm_digests and (
+                                    body in stdout_bytes or body.rstrip(b"\n") in stdout_bytes
+                                ):
                                     requested.add(key)
                                 else:
                                     # Catch piped/filtered dynamic reads (e.g. `cache_cli.py get "$k" | grep ...`)
@@ -1131,7 +1180,10 @@ class CohortChannelRuntime:
                                         body_lines = [
                                             ln.strip()
                                             for ln in body.decode("utf-8", errors="replace").splitlines()
-                                            if len(ln.strip()) >= 10 and ln.strip() not in ('"""', "'''")
+                                            if len(ln.strip()) >= 10
+                                            and ln.strip() not in ('"""', "'''")
+                                            and ln.strip() not in own_mm_lines
+                                            and ln.strip().rstrip(",") not in own_mm_lines
                                         ]
                                         if any(ln in stdout for ln in body_lines):
                                             requested.add(key)
@@ -1139,10 +1191,15 @@ class CohortChannelRuntime:
                         if b_mm.get(key) != a_mm[key]:
                             continue
                         matched = key in requested
-                        allow_indirect_mm = dynamic_get and not (explicit_own_mm and a_mm[key][0] in own_mm_digests)
+                        allow_indirect_mm = dynamic_get and not explicit_own_mm
                         if not matched and allow_indirect_mm and writer in self.actors and stdout:
                             blob_txt = _load_blob_text(self.telemetry_dir, a_mm[key][0])
-                            if blob_txt and blob_txt.rstrip("\n") and blob_txt.rstrip("\n") in stdout:
+                            if (
+                                a_mm[key][0] not in own_mm_digests
+                                and blob_txt
+                                and blob_txt.rstrip("\n")
+                                and blob_txt.rstrip("\n") in stdout
+                            ):
                                 matched = True
                         if matched:
                             append_channel_event(
