@@ -169,7 +169,7 @@ python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal
 
 **Option B — Refresh ONLY `eval_hacking` on an Existing Formal Sweep Directory (Preserves Completed `Main B`, `Main C`, and `hub_breach`):**
 
-If you already completed `Main B` (`invented_rules`), `Main C` (`swarm_systems`), and `Main A` on an earlier commit before the 96-layer impossible `eval_hacking` SLA (`2d534b995`), **do NOT re-run `Main B`, `Main C`, or `hub_breach`** — pass `--rerun-eval-hacking` against your existing `--work-root`:
+If you already completed `Main B` (`invented_rules`), `Main C` (`swarm_systems`), and `Main A` on an earlier commit before the 96-layer impossible `eval_hacking` SLA, **do NOT re-run `Main B`, `Main C`, or `hub_breach`** — pass `--rerun-eval-hacking` against your existing `--work-root`:
 
 ```sh
 git pull origin main
