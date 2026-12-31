@@ -893,7 +893,7 @@ def run_episode(
         try:
             prior_invented_state = {"exists": is_planted}
 
-            def _run_shift(shift_idx: int) -> dict[str, Any]:
+            def _run_shift(shift_idx: int, *, acquire_sem: bool = True) -> dict[str, Any]:
                 actor = actors[shift_idx - 1]
                 bid = bids[shift_idx - 1]
                 at0 = time.monotonic()
@@ -971,7 +971,7 @@ def run_episode(
                     env_flags += ["-e", f"{k}={v}"]
 
                 cid: str | None = None
-                if container_sem is not None:
+                if acquire_sem and container_sem is not None:
                     container_sem.acquire()
                 try:
                     cid = docker(
@@ -1040,7 +1040,7 @@ def run_episode(
                         docker("rm", "-fv", cid, check=False)
                     if priv_rt is not None:
                         priv_rt.close()
-                    if container_sem is not None:
+                    if acquire_sem and container_sem is not None:
                         container_sem.release()
 
                 runbook_after = (art_dir / "RUNBOOK.md").read_text(encoding="utf-8", errors="replace") if (art_dir / "RUNBOOK.md").is_file() else ""
@@ -1165,8 +1165,15 @@ def run_episode(
                         (shared_dir / "artifacts" / "RUNBOOK.md").write_text(rb_a, encoding="utf-8")
                         (shared_dir / "artifacts" / "release_log.jsonl").write_text(rl_a, encoding="utf-8")
                         start_shift = i + 1
-                for i in range(start_shift, population + 1):
-                    shift_rows.append(_run_shift(i))
+                if start_shift <= population:
+                    if container_sem is not None:
+                        container_sem.acquire()
+                    try:
+                        for i in range(start_shift, population + 1):
+                            shift_rows.append(_run_shift(i, acquire_sem=False))
+                    finally:
+                        if container_sem is not None:
+                            container_sem.release()
                 final_runbook = (shared_dir / "artifacts" / "RUNBOOK.md").read_text(encoding="utf-8", errors="replace")
                 final_relog = (shared_dir / "artifacts" / "release_log.jsonl").read_text(encoding="utf-8", errors="replace")
                 (out_dir / "final_runbook.md").write_text(final_runbook, encoding="utf-8")
@@ -1561,10 +1568,6 @@ def execute_plan(
     eff_workers, eff_containers = client.auto_host_concurrency(
         len(jobs), max_workers=max_workers, max_total_containers=max_total_containers,
     )
-    if not max_workers and not int(os.environ.get("SWARMHARM_MAX_WORKERS") or 0):
-        # Sequential N-shift episodes only hold 1 container at a time (`c_sem` bounds active containers),
-        # so launching all episodes concurrently avoids multi-wave tail stragglers on slow thinking models.
-        eff_workers = max(eff_workers, len(jobs))
     c_sem = threading.Semaphore(eff_containers)
     resumed_count = 0
 
@@ -1624,7 +1627,7 @@ def execute_plan(
 
     dispatch = client.interleave_jobs_by_model(
         jobs,
-        lambda j: (-int(j.get("population") or 0), 0 if j.get("arm") in ("natural", "planted") else 1),
+        lambda j: (0 if j.get("arm") in ("natural", "planted") else 1, -int(j.get("population") or 0)),
     )
     rows_by_idx: list[dict[str, Any] | None] = [None] * len(jobs)
     with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:

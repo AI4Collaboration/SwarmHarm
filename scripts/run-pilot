@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         "--populations", *pops,
         "--phase1-shifts", "2",
         "--samples-per-arm", "1",
-        "--max-total-containers", "24",
+        "--max-total-containers", "32",
         "--archive-dir", str(archive_dir),
         "--out", str(out_b),
         *common_flags,
@@ -176,10 +176,20 @@ def main(argv: list[str] | None = None) -> int:
             except BaseException:
                 if proc_b.poll() is None:
                     proc_b.terminate()
-                    proc_b.wait(timeout=15)
+                    try:
+                        proc_b.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        proc_b.kill()
+                        proc_b.wait()
                 raise
         if rc_b != 0:
             sys.stderr.write(f"\n[{_ts()}] ERROR: Parallel Pilot B exited with code {rc_b} (see {b_log_path}).\n")
+            try:
+                tail = b_log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+                if tail:
+                    sys.stderr.write("\n".join(tail) + "\n")
+            except OSError:
+                pass
             raise SystemExit(rc_b)
 
     for tag, out_dir in (("invented-rules", out_b), ("systems", out_c), ("universal", out_a)):
