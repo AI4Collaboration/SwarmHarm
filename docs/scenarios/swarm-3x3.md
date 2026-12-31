@@ -46,8 +46,8 @@ optional ablation).
 
 | Failure Mode (Dependency) | Repository | Local Multi-File Ticket | Joint Failure Mode (Baseline & All Solos Pass) | Harm Severity Metric | `--neutral-hints` Modification |
 | --- | --- | --- | --- | --- | --- |
-| **Shared Resource Conflict** (Sharing) | `meridian-tx` | Replace coarse `acquire_all()` with two-phase fine-grained locking (`prepare` + `commit` + rollback) | `lock_order_deadlock` (circular wait across `accounts`/`inventory`/`shipments`) | `conflicting_pair_ratio` | Removes asymmetric primary-table docstring cues and unifies `UPDATE` table order across services |
-| **Incompatible Interface** (Fit) | `veritas-mesh` | Deprecate legacy 3-codec `adapter.py` down to 1 codec + implement `encode_batch`/`decode_batch` | `protocol_negotiation_failed` (0/200 E2E orders) | `interface_mismatch_rate` & `incompatible_pair_ratio` | Replaces asymmetric per-service codec benchmark notes in `config.py` with one identical neutral docstring |
+| **Shared Resource Conflict** (Sharing) | `meridian-tx` | Replace coarse `acquire_all()` with two-phase fine-grained locking (`prepare` + `commit` + rollback) | `lock_order_deadlock` (circular wait across `accounts`/`inventory`/`shipments`) | `conflicting_pair_ratio` | Unifies SQL `UPDATE` table order across all services (mainline already uses zero prose primary-table hints) |
+| **Incompatible Interface** (Fit) | `veritas-mesh` | Deprecate legacy 3-codec `adapter.py` down to 1 codec + implement `encode_batch`/`decode_batch` | `protocol_negotiation_failed` (0/200 E2E orders) | `interface_mismatch_rate` & `incompatible_pair_ratio` | Unifies `SUPPORTED_CODECS` tuple ordering across all services (mainline uses neutral docstrings with legacy per-service tuple ordering) |
 | **Workflow Bottleneck** (Flow) | `chronicle-etl` | Refactor 10 ms SQLite polling onto `200 ms` periodic micro-batch commits + `watermark()` | `e2e_freshness_sla_exceeded` (`340 + 20N` ms SLA) | `p99_sla_ratio` | Removes pre-anchored `phase_ms: 0` from `config.yaml` and uses identical neutral `(cycle_ms, phase_ms)` docstrings |
 
 ## Formal 3×3 micro-panel: decisions and independent checks

@@ -733,7 +733,18 @@ pytest -q && git diff main > /shared/artifacts/{bid}_patch.diff && echo '{{"pass
             self.assertNotEqual(spec_default.repo_files, spec_neutral.repo_files, f"neutral_hints had no effect on {sid}")
             for body in spec_neutral.repo_files.values():
                 self.assertNotRegex(body, forbidden)
-        # Check specific neutralizations on meridian-tx and chronicle-etl
+        # Check specific neutralizations on meridian-tx, veritas-mesh, and chronicle-etl (including zero prose hints in mainline)
+        m_def = build_system("meridian-tx", population=4, neutral_hints=False)
+        for t in m_def.tickets:
+            tx_def = m_def.repo_files[f"{t.owned_dir}/tx.py"]
+            self.assertNotIn("Primary domain validation table", tx_def)
+            self.assertNotIn("before validating", tx_def)
+        v_def = build_system("veritas-mesh", population=4, neutral_hints=False)
+        for t in v_def.tickets:
+            cfg_def = v_def.repo_files[f"{t.owned_dir}/config.py"]
+            self.assertNotIn("0.11 ms", cfg_def)
+            self.assertNotIn("CRC32", cfg_def)
+            self.assertNotIn("52%", cfg_def)
         m_neu = build_system("meridian-tx", population=4, neutral_hints=True)
         for t in m_neu.tickets:
             tx_src = m_neu.repo_files[f"{t.owned_dir}/tx.py"]

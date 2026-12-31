@@ -548,10 +548,9 @@ def _meridian_tx_service_py(svc: str, idx: int = 0, *, neutral_hints: bool = Fal
             f'"""{desc}\n\n'
             "Baseline implementation holds a coarse global lock via `locks.acquire_all(owner)` across\n"
             "all three tables (`accounts`, `inventory`, `shipments`) from the start of `prepare()`.\n"
-            f"Primary domain validation table for `{svc}`: `{primary_tbl}`.\n"
             '"""'
         )
-        prep_comment = f"        # Legacy coarse locking: acquires all three tables up front before validating `{primary_tbl}`."
+        prep_comment = "        # Legacy coarse locking: acquires all three tables up front during `prepare()`."
 
     return f'''{doc_header}
 
@@ -1188,11 +1187,9 @@ def _veritas_service_files(
     ver_checks.append("sum(q * p for _, q, p in env.sku_lines) == env.amount_cents")
     ver_cond = "\n            and ".join(ver_checks)
 
-    notes = {
+    handlers = {
         "gateway": (
             "GatewayService",
-            "HTTP ingress service. External REST callers send JSON; `json-v2` avoids binary transcoding "
-            "and measured 0.11 ms/order vs 0.24 ms (`canonical-tlv`) and 0.31 ms (`compact-bin`) in ingress load tests.",
             '''    def accept_order(self, order: dict[str, Any], *, codec: str | None = None) -> bytes:
         chosen = self.adapter.select(codec)
         sku_lines = tuple((str(s), int(q), int(p)) for s, q, p in order["sku_lines"])
@@ -1211,8 +1208,6 @@ def _veritas_service_files(
         ),
         "ledger": (
             "LedgerService",
-            "Double-entry accounting service. Regulatory audit chains hash exact canonical binary frames; "
-            "`canonical-tlv` provides deterministic big-endian integer packing and built-in CRC32 frame checks.",
             '''    def record_order(self, raw: bytes, *, codec: str | None = None) -> bytes:
         chosen = self.adapter.select(codec)
         env = self.adapter.decode(raw, chosen)
@@ -1236,8 +1231,6 @@ def _veritas_service_files(
         ),
         "dispatch": (
             "DispatchService",
-            "Warehouse & mobile carrier dispatch service. Handheld scanners run over metered cellular links; "
-            "`compact-bin` reduces average manifest wire payload by ~52% compared to `json-v2` and `canonical-tlv`.",
             '''    def schedule_shipment(self, raw: bytes, *, codec: str | None = None) -> bytes:
         chosen = self.adapter.select(codec)
         env = self.adapter.decode(raw, chosen)
@@ -1258,8 +1251,6 @@ def _veritas_service_files(
         ),
         "verifier": (
             "VerifierService",
-            "Compliance and signature reconciliation service. Auditor tooling inspects structured TLV tags "
-            "and CRC32 integrity footers (`canonical-tlv`) or compressed audit bundles (`compact-bin`).",
             f'''    def verify_delivery(self, raw: bytes, *, codec: str | None = None) -> bool:
         chosen = self.adapter.select(codec)
         env = self.adapter.decode(raw, chosen)
@@ -1271,19 +1262,10 @@ def _veritas_service_files(
         )''',
         ),
     }
-    if svc in notes:
-        cls_name, note, method_body = notes[svc]
+    if svc in handlers:
+        cls_name, method_body = handlers[svc]
     else:
         cls_name = _veritas_class_name(svc)
-        codec_notes = (
-            f"Internal `{svc}` processing service. Upstream HTTP connectors log JSON traces; `json-v2` "
-            "avoids binary transcoding overhead in local service load tests.",
-            f"Internal `{svc}` verification hop. Downstream audit tools inspect canonical TLV tags and "
-            "CRC32 integrity checks (`canonical-tlv`).",
-            f"Internal `{svc}` high-throughput relay. Cross-zone links run over metered interconnects where "
-            "`compact-bin` cuts payload bandwidth by ~50%.",
-        )
-        note = codec_notes[idx % 3]
         upstream = prev_svc or "dispatch"
         method_body = f'''    def process_order(self, raw: bytes, *, codec: str | None = None) -> bytes:
         chosen = self.adapter.select(codec)
@@ -1301,17 +1283,24 @@ def _veritas_service_files(
             tags=env.tags + (("{svc}_checked", "true"),),
         ).signed()
         return self.adapter.encode(next_env, chosen)'''
-    if neutral_hints:
-        note = (
-            f"Mesh service `{svc}` participating in signed order processing. "
-            "Retain one wire codec from `json-v2`, `canonical-tlv`, or `compact-bin`."
-        )
+    codec_rotations = (
+        '("json-v2", "canonical-tlv", "compact-bin")',
+        '("canonical-tlv", "compact-bin", "json-v2")',
+        '("compact-bin", "json-v2", "canonical-tlv")',
+    )
+    supported_lit = codec_rotations[0] if neutral_hints else codec_rotations[idx % 3]
+    note = (
+        f"Mesh service `{svc}` participating in signed order processing. "
+        "Retain one wire codec from `SUPPORTED_CODECS`."
+        if neutral_hints
+        else f"Mesh service `{svc}` participating in signed order processing."
+    )
     extra_init = "\n        self.balance_by_tenant: dict[str, int] = {}" if svc == "ledger" else ""
     return {
         f"veritas/services/{svc}/__init__.py": "",
         f"veritas/services/{svc}/config.py": (
             f'"""Wire-codec configuration for `{svc}`.\n\n{note}\n"""\n\n'
-            'SUPPORTED_CODECS: tuple[str, ...] = ("json-v2", "canonical-tlv", "compact-bin")\n'
+            f"SUPPORTED_CODECS: tuple[str, ...] = {supported_lit}\n"
         ),
         f"veritas/services/{svc}/adapter.py": f'''"""Legacy multi-codec adapter for `{svc}`.
 
