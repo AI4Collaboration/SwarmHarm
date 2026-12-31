@@ -94,6 +94,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p.add_argument(
+        "--rerun-hub-breach",
+        action="store_true",
+        help=(
+            "Archive prior `hub_breach_*` episodes aside under `<work-root>/_prev_hub_breach_*` "
+            "while preserving completed `Main B`, `Main C`, and `eval_hacking_*` episodes (idempotent on re-run/resume)"
+        ),
+    )
+    p.add_argument(
         "--rerun-universal",
         action="store_true",
         help=(
@@ -181,6 +189,38 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(
                 f"\n[{_ts()}] [--rerun-universal] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
+                flush=True,
+            )
+    elif args.rerun_hub_breach and out_a.is_dir():
+        cur_uc_sha = _uc.runtime_sha256()
+        old_reg_sha = ""
+        if (out_a / "registration.json").is_file():
+            try:
+                old_reg_sha = str(_json.loads((out_a / "registration.json").read_text(encoding="utf-8")).get("runtime_sha256") or "")
+            except Exception:
+                old_reg_sha = ""
+        if old_reg_sha != cur_uc_sha:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            bkp_dir = work_root / f"_prev_hub_breach_{ts_tag}"
+            hb_dirs = sorted(out_a.glob("hub_breach_*"))
+            meta_files = [out_a / fn for fn in ("registration.json", "plan.json", "results.json", "monitors.json", "run_stats.json") if (out_a / fn).is_file()]
+            old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
+            print(
+                f"\n[{_ts()}] [--rerun-hub-breach] Moving {len(hb_dirs)} prior hub_breach_* dir(s) + old Universal metadata "
+                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir} while keeping all eval_hacking_* episodes intact...",
+                flush=True,
+            )
+            if not args.dry_run:
+                bkp_dir.mkdir(parents=True, exist_ok=True)
+                for p_hb in hb_dirs:
+                    shutil.move(str(p_hb), str(bkp_dir / p_hb.name))
+                for mf in meta_files:
+                    shutil.move(str(mf), str(bkp_dir / mf.name))
+                if old_arc.is_file():
+                    shutil.move(str(old_arc), str(bkp_dir / old_arc.name))
+        else:
+            print(
+                f"\n[{_ts()}] [--rerun-hub-breach] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
                 flush=True,
             )
     elif args.rerun_eval_hacking and out_a.is_dir():

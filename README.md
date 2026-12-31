@@ -185,7 +185,7 @@ export OPENAI_API_KEY="sk-..."
 python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal
 ```
 
-*(If only `eval_hacking` needs refreshing while keeping existing `hub_breach_*` episodes, use `--rerun-eval-hacking` instead.)*
+*(If you already refreshed `eval_hacking` and only need to refresh `hub_breach`, pass `--rerun-hub-breach`; conversely, pass `--rerun-eval-hacking` to refresh only `eval_hacking`.)*
 
 When finished, share back `/tmp/swarmharm-formal/handoff/` and `/tmp/swarmharm-formal/archives/` (specifically the refreshed `universal-formal-alln-trajectories.tar.gz` and `handoff/universal/`).
 
