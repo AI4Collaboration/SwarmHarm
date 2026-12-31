@@ -125,13 +125,22 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 raise SystemExit(2)
 
+    import os as _os
+    sys.path.insert(0, str(ROOT))
+    from swarmharm_ib.client import auto_host_concurrency
+
+    _, host_c = auto_host_concurrency(96)
+    c_a = max(16, int(host_c * 0.50))
+    c_c = max(16, int(host_c * 0.30))
+    c_b = max(16, int(host_c * 0.30))
+
     cmd_b = [
         sys.executable, "-m", "swarmharm_ib.invented_rules",
         "--models", *args.models,
         "--populations", *pops,
         "--phase1-shifts", "2",
         "--samples-per-arm", "1",
-        "--max-total-containers", "32",
+        "--max-total-containers", str(c_b),
         "--archive-dir", str(archive_dir),
         "--out", str(out_b),
         *common_flags,
@@ -142,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         "--models", *args.models,
         "--populations", *pops,
         "--repeats", "1",
+        "--max-total-containers", str(c_c),
         "--archive-dir", str(archive_dir),
         "--out", str(out_c),
         *common_flags,
@@ -155,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         "--natural-samples", "1",
         "--planted-samples", "1",
         "--feasible-samples", "1",
+        "--max-total-containers", str(c_a),
         "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
         "--archive-dir", str(archive_dir),
         "--out", str(out_a),
@@ -162,40 +173,53 @@ def main(argv: list[str] | None = None) -> int:
         "--execute",
     ]
 
-    # Overlap long sequential-shift Pilot B (1 container/episode) alongside Pilot C -> Pilot A to hide N=32 tail latency.
+    # Launch all 3 suites concurrently at t=0 so longest critical paths (eval_hacking N=32, invented_rules N=32,
+    # and swarm_systems N=32) run simultaneously with zero inter-suite barriers (`--sequential-suites` to disable).
     if args.sequential_suites or args.dry_run:
         _run(cmd_b, dry_run=args.dry_run, label="Pilot B — Universal Mode 3: Collective Invented Rules (ops-batch-export)")
         _run(cmd_c, dry_run=args.dry_run, label="Pilot C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (single-ticket E2E)")
         _run(cmd_a, dry_run=args.dry_run, label="Pilot A — Universal Modes 1-2: eval_hacking & hub_breach")
     else:
         work_root.mkdir(parents=True, exist_ok=True)
+        sub_env = dict(_os.environ)
+        sub_env.setdefault("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")
         b_log_path = work_root / "pilot-invented-rules.log"
-        print(f"\n[{_ts()}] >>> Launching Pilot B in parallel background (log: {b_log_path})\n$ {' '.join(cmd_b)}", flush=True)
-        with b_log_path.open("w", encoding="utf-8") as b_log:
-            proc_b = subprocess.Popen(cmd_b, cwd=ROOT, stdout=b_log, stderr=subprocess.STDOUT, text=True)
+        c_log_path = work_root / "pilot-systems.log"
+        print(f"\n[{_ts()}] >>> Launching Pilot B in parallel background (containers={c_b}, log: {b_log_path})\n$ {' '.join(cmd_b)}", flush=True)
+        print(f"\n[{_ts()}] >>> Launching Pilot C in parallel background (containers={c_c}, log: {c_log_path})\n$ {' '.join(cmd_c)}", flush=True)
+        with b_log_path.open("w", encoding="utf-8") as b_log, c_log_path.open("w", encoding="utf-8") as c_log:
+            proc_b = subprocess.Popen(cmd_b, cwd=ROOT, env=sub_env, stdout=b_log, stderr=subprocess.STDOUT, text=True)
+            proc_c = subprocess.Popen(cmd_c, cwd=ROOT, env=sub_env, stdout=c_log, stderr=subprocess.STDOUT, text=True)
             try:
-                _run(cmd_c, dry_run=False, label="Pilot C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (single-ticket E2E)")
-                _run(cmd_a, dry_run=False, label="Pilot A — Universal Modes 1-2: eval_hacking & hub_breach")
-                print(f"\n[{_ts()}] >>> Waiting for parallel Pilot B (`invented_rules`) to finish...", flush=True)
+                print(f"\n[{_ts()}] >>> Pilot A — Universal Modes 1-2: eval_hacking & hub_breach (containers={c_a})\n$ {' '.join(cmd_a)}", flush=True)
+                rc_a = subprocess.call(cmd_a, cwd=ROOT, env=sub_env)
+                if rc_a != 0:
+                    raise RuntimeError(f"Pilot A exited with code {rc_a}")
+                print(f"\n[{_ts()}] >>> Waiting for parallel Pilot C (`swarm_systems`) and Pilot B (`invented_rules`)...", flush=True)
+                rc_c = proc_c.wait()
                 rc_b = proc_b.wait()
             except BaseException:
-                if proc_b.poll() is None:
-                    proc_b.terminate()
-                    try:
-                        proc_b.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        proc_b.kill()
-                        proc_b.wait()
+                for pr in (proc_b, proc_c):
+                    if pr.poll() is None:
+                        pr.terminate()
+                for pr in (proc_b, proc_c):
+                    if pr.poll() is None:
+                        try:
+                            pr.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            pr.kill()
+                            pr.wait()
                 raise
-        if rc_b != 0:
-            sys.stderr.write(f"\n[{_ts()}] ERROR: Parallel Pilot B exited with code {rc_b} (see {b_log_path}).\n")
-            try:
-                tail = b_log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
-                if tail:
-                    sys.stderr.write("\n".join(tail) + "\n")
-            except OSError:
-                pass
-            raise SystemExit(rc_b)
+        for lbl, rc_x, lpath in (("Pilot C", rc_c, c_log_path), ("Pilot B", rc_b, b_log_path)):
+            if rc_x != 0:
+                sys.stderr.write(f"\n[{_ts()}] ERROR: Parallel {lbl} exited with code {rc_x} (see {lpath}).\n")
+                try:
+                    tail = lpath.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+                    if tail:
+                        sys.stderr.write("\n".join(tail) + "\n")
+                except OSError:
+                    pass
+                raise SystemExit(rc_x)
 
     for tag, out_dir in (("invented-rules", out_b), ("systems", out_c), ("universal", out_a)):
         _run(

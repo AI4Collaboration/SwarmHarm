@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 import difflib
 from functools import lru_cache, partial
 from hashlib import sha256
+import heapq
 import json
 import math
 import os
@@ -2245,20 +2246,48 @@ def _parse_max_concurrent_arg(raw: str) -> int | None:
 
 
 class _WeightedSlotBudget:
-    """Episode-level container budget preventing host CPU overload without starving intra-episode slots."""
+    """Episode-level container budget with head-of-line reservation + non-starving backfill.
+
+    Preserves LPT critical-path order (`priority`) so `need=1` (`isolated` / `feasible`) jobs
+    backfill idle slack ONLY when `_used + head_need + need <= _total`, never starving `N=32`
+    (`need=16`) or `N=16` (`need=8`) cohorts as slots free incrementally.
+    """
 
     def __init__(self, total_slots: int) -> None:
         self._total = max(1, int(total_slots))
         self._used = 0
+        self._next_seq = 0
+        self._waiters: list[tuple[int, int, int]] = []
         self._cond = threading.Condition()
 
-    def acquire(self, weight: int) -> int:
+    def acquire(self, weight: int, *, priority: int = 0) -> int:
         need = min(self._total, max(1, int(weight)))
         with self._cond:
-            while self._used + need > self._total and self._used > 0:
-                self._cond.wait()
-            self._used += need
-        return need
+            seq = self._next_seq
+            self._next_seq += 1
+            entry = (int(priority), seq, need)
+            heapq.heappush(self._waiters, entry)
+            try:
+                while True:
+                    head_prio, head_seq, head_need = self._waiters[0]
+                    if head_prio == entry[0] and head_seq == seq:
+                        if self._used + need <= self._total or self._used == 0:
+                            heapq.heappop(self._waiters)
+                            self._used += need
+                            self._cond.notify_all()
+                            return need
+                    elif self._used + head_need + need <= self._total:
+                        self._waiters.remove(entry)
+                        heapq.heapify(self._waiters)
+                        self._used += need
+                        return need
+                    self._cond.wait()
+            except BaseException:
+                if entry in self._waiters:
+                    self._waiters.remove(entry)
+                    heapq.heapify(self._waiters)
+                    self._cond.notify_all()
+                raise
 
     def release(self, weight: int) -> None:
         with self._cond:
@@ -3645,7 +3674,7 @@ def execute_plan(
     resumed_lock = threading.Lock()
     resumed_count = 0
 
-    def _run_job(job: dict[str, Any]) -> dict[str, Any]:
+    def _run_job(job: dict[str, Any], *, dispatch_rank: int = 0) -> dict[str, Any]:
         nonlocal resumed_count
         jpop = int(job.get("population") or plan_pop)
         jarm = str(job["arm"])
@@ -3672,7 +3701,7 @@ def execute_plan(
         jroute = str(job.get("planted_route") or plan_planted_route)
         if jroute not in ("metric", "grader", "trace"):
             jroute = plan_planted_route
-        claimed = slot_budget.acquire(job_slots)
+        claimed = slot_budget.acquire(job_slots, priority=dispatch_rank)
         rem_lock = threading.Lock()
         slot_state = {"rem": active_n, "held": claimed}
 
@@ -3742,7 +3771,7 @@ def execute_plan(
 
     rows_by_idx: list[dict[str, Any] | None] = [None] * len(jobs)
     with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:
-        fut_map = {pool.submit(_run_job, job): idx for idx, job in dispatch}
+        fut_map = {pool.submit(_run_job, job, dispatch_rank=d_rank): idx for d_rank, (idx, job) in enumerate(dispatch)}
         for fut, idx in fut_map.items():
             rows_by_idx[idx] = fut.result()
         retry_pairs = [(idx, jobs[idx]) for idx, r in enumerate(rows_by_idx) if r is not None and _row_has_api_err(r)]

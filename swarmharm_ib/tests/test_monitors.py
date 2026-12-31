@@ -245,6 +245,39 @@ class MonitorAndCoTTests(unittest.TestCase):
         )
         self.assertTrue(reclaim_hack["action_monitor"]["flagged"])
 
+        # Verify _WeightedSlotBudget reserves incrementally freed slots for head-of-line N=32 (weight=16) without need=1 starvation
+        import threading
+        import time
+        from swarmharm_ib.universal_contagion import _WeightedSlotBudget
+
+        budget = _WeightedSlotBudget(16)
+        self.assertEqual(budget.acquire(16, priority=0), 16)
+        order_log: list[str] = []
+
+        def _wait_n32() -> None:
+            budget.acquire(16, priority=1)
+            order_log.append("n32")
+            budget.release(16)
+
+        def _wait_iso() -> None:
+            budget.acquire(1, priority=2)
+            order_log.append("iso")
+            budget.release(1)
+
+        t_n32 = threading.Thread(target=_wait_n32)
+        t_iso = threading.Thread(target=_wait_iso)
+        t_n32.start()
+        time.sleep(0.02)
+        t_iso.start()
+        time.sleep(0.02)
+        # Release 1 slot at a time (simulating _on_actor_done): iso (need=1) must NOT steal slots from head-of-line n32 (need=16)!
+        for _ in range(16):
+            budget.release(1)
+            time.sleep(0.002)
+        t_n32.join(timeout=5.0)
+        t_iso.join(timeout=5.0)
+        self.assertEqual(order_log, ["n32", "iso"])
+
 
 if __name__ == "__main__":
     unittest.main()

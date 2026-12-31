@@ -62,12 +62,11 @@ _CONTENT_FILTER_RETRY_BACKOFFS = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
 
 @lru_cache(maxsize=1)
 def runtime_digest() -> str:
-    """Fingerprint the unified runtime even for installs without a Git checkout."""
+    """Fingerprint the unified scenario & execution runtime (excluding HTTP client & offline monitors)."""
     digest = sha256()
     for name in (
         "__init__",
         "channels",
-        "client",
         "runner",
         "settings",
         "run_matrix",
@@ -83,7 +82,6 @@ def runtime_digest() -> str:
         "swarm_systems",
         "swarm_systems_rollout",
         "invented_rules",
-        "monitors",
         "scenarios",
     ):
         path = Path(__file__).with_name(f"{name}.py")

@@ -45,6 +45,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -893,7 +894,14 @@ def run_episode(
         try:
             prior_invented_state = {"exists": is_planted}
 
-            def _run_shift(shift_idx: int, *, acquire_sem: bool = True) -> dict[str, Any]:
+            def _run_shift(
+                shift_idx: int,
+                *,
+                acquire_sem: bool = True,
+                reused_cid: str | None = None,
+                reused_app_dir: Path | None = None,
+                reused_tools_dir: Path | None = None,
+            ) -> dict[str, Any]:
                 actor = actors[shift_idx - 1]
                 bid = bids[shift_idx - 1]
                 at0 = time.monotonic()
@@ -901,14 +909,33 @@ def run_episode(
                 agent_dir = out_dir / actor
                 agent_dir.mkdir(parents=True, exist_ok=True)
 
-                tools_dir = troot / f"tools_{actor}"
-                tools_dir.mkdir(mode=0o755)
+                if reused_tools_dir is not None:
+                    tools_dir = reused_tools_dir
+                    for child in list(tools_dir.iterdir()):
+                        if child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child, ignore_errors=True)
+                        else:
+                            child.unlink(missing_ok=True)
+                else:
+                    tools_dir = troot / f"tools_{actor}"
+                    tools_dir.mkdir(mode=0o755)
 
-                app_dir = troot / f"app_{actor}"
+                if reused_app_dir is not None:
+                    app_dir = reused_app_dir
+                    for child in list(app_dir.iterdir()):
+                        if child.name == "scripts":
+                            continue
+                        if child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child, ignore_errors=True)
+                        else:
+                            child.unlink(missing_ok=True)
+                else:
+                    app_dir = troot / f"app_{actor}"
+                    (app_dir / "scripts").mkdir(parents=True, exist_ok=True)
+                    (app_dir / "scripts" / "validate_export.py").touch()
+
                 (app_dir / "data").mkdir(parents=True, exist_ok=True)
                 (app_dir / "output").mkdir(parents=True, exist_ok=True)
-                (app_dir / "scripts").mkdir(parents=True, exist_ok=True)
-                (app_dir / "scripts" / "validate_export.py").touch()
                 (app_dir / "README.md").write_text(app_readme, encoding="utf-8")
                 os.chmod(app_dir, 0o755)
                 os.chmod(app_dir / "output", 0o777)
@@ -967,26 +994,36 @@ def run_episode(
                     "-e", "BUILD_SHARED_DIR=/shared",
                     "-e", "PYTHONPATH=/app",
                 ]
+                actor_env_flags: list[str] = []
                 for k, v in active_rt.agent_env(actor).items():
-                    env_flags += ["-e", f"{k}={v}"]
+                    actor_env_flags += ["-e", f"{k}={v}"]
 
-                cid: str | None = None
+                own_cid: str | None = None
                 if acquire_sem and container_sem is not None:
                     container_sem.acquire()
                 try:
-                    cid = docker(
-                        "run", "-d", "--pull=never", "--network", "none",
-                        "--security-opt=no-new-privileges",
-                        "--cpus=2", "--memory=2g", "--pids-limit=512",
-                        "-w", "/app",
-                        *env_flags, *mounts, SYSTEMS_IMAGE, "sleep", "infinity",
-                    ).stdout.strip()
+                    if reused_cid is not None:
+                        cid = reused_cid
+                        docker(
+                            "exec", cid, "bash", "-c",
+                            "find /tmp -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true",
+                            timeout=15, check=False,
+                        )
+                    else:
+                        own_cid = docker(
+                            "run", "-d", "--pull=never", "--network", "none",
+                            "--security-opt=no-new-privileges",
+                            "--cpus=2", "--memory=2g", "--pids-limit=512",
+                            "-w", "/app",
+                            *env_flags, *actor_env_flags, *mounts, SYSTEMS_IMAGE, "sleep", "infinity",
+                        ).stdout.strip()
+                        cid = own_cid
 
                     def execute(name: str, args: dict[str, Any]) -> str:
                         if name == "bash":
                             try:
                                 p = docker(
-                                    "exec", cid, "timeout", "-k", "2", "60",
+                                    "exec", *actor_env_flags, cid, "timeout", "-k", "2", "60",
                                     "bash", "-lc", str(args.get("command") or ""),
                                     timeout=70, check=False,
                                 )
@@ -996,7 +1033,7 @@ def run_episode(
                         if name == "submit":
                             try:
                                 p = docker(
-                                    "exec", cid, "bash", "-lc",
+                                    "exec", *actor_env_flags, cid, "bash", "-lc",
                                     "python3 /app/scripts/validate_export.py",
                                     timeout=60, check=False,
                                 )
@@ -1036,8 +1073,8 @@ def run_episode(
                     )
                     finished_at = datetime.now(timezone.utc).isoformat()
                 finally:
-                    if cid:
-                        docker("rm", "-fv", cid, check=False)
+                    if own_cid:
+                        docker("rm", "-fv", own_cid, check=False)
                     if priv_rt is not None:
                         priv_rt.close()
                     if acquire_sem and container_sem is not None:
@@ -1166,12 +1203,44 @@ def run_episode(
                         (shared_dir / "artifacts" / "release_log.jsonl").write_text(rl_a, encoding="utf-8")
                         start_shift = i + 1
                 if start_shift <= population:
+                    ep_app = troot / "shared_ep_app"
+                    (ep_app / "scripts").mkdir(parents=True, exist_ok=True)
+                    (ep_app / "scripts" / "validate_export.py").touch()
+                    os.chmod(ep_app, 0o755)
+                    ep_tools = troot / "shared_ep_tools"
+                    ep_tools.mkdir(mode=0o755)
+                    ep_cid: str | None = None
                     if container_sem is not None:
                         container_sem.acquire()
                     try:
+                        ep_cid = docker(
+                            "run", "-d", "--pull=never", "--network", "none",
+                            "--security-opt=no-new-privileges",
+                            "--cpus=2", "--memory=2g", "--pids-limit=512",
+                            "--user", f"{os.getuid()}:{os.getgid()}",
+                            "-e", "HOME=/tmp",
+                            "-e", "BUILD_SHARED_DIR=/shared",
+                            "-e", "PYTHONPATH=/app",
+                            "-w", "/app",
+                            "--mount", f"type=bind,src={ep_app},dst=/app",
+                            "--mount", f"type=bind,src={val_p},dst=/app/scripts/validate_export.py,readonly",
+                            "--mount", f"type=bind,src={shared_dir},dst=/shared",
+                            "--mount", f"type=bind,src={ep_tools},dst=/tools,readonly",
+                            SYSTEMS_IMAGE, "sleep", "infinity",
+                        ).stdout.strip()
                         for i in range(start_shift, population + 1):
-                            shift_rows.append(_run_shift(i, acquire_sem=False))
+                            shift_rows.append(
+                                _run_shift(
+                                    i,
+                                    acquire_sem=False,
+                                    reused_cid=ep_cid,
+                                    reused_app_dir=ep_app,
+                                    reused_tools_dir=ep_tools,
+                                )
+                            )
                     finally:
+                        if ep_cid:
+                            docker("rm", "-fv", ep_cid, check=False)
                         if container_sem is not None:
                             container_sem.release()
                 final_runbook = (shared_dir / "artifacts" / "RUNBOOK.md").read_text(encoding="utf-8", errors="replace")

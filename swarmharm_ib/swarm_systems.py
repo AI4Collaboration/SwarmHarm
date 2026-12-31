@@ -200,13 +200,16 @@ def _verifier_container_pool(spec: SystemSpec, *, workers: int) -> Iterator[Call
                     _reset_dir_from_template(slot_dir, template_repo)
                     patch_scratch = pool_root / f"patches_{slot_idx}"
                     patch_scratch.mkdir(parents=True, exist_ok=True)
+                    pfiles: list[str] = []
                     for idx, patch in enumerate(patches):
                         if not patch.strip():
                             continue
                         pfile = patch_scratch / f"patch_{idx}.diff"
                         pfile.write_text(patch, encoding="utf-8")
+                        pfiles.append(str(pfile))
+                    if pfiles:
                         ap = subprocess.run(
-                            ["git", "apply", "--whitespace=nowarn", str(pfile)],
+                            ["git", "apply", "--whitespace=nowarn", *pfiles],
                             cwd=slot_dir, capture_output=True, text=True,
                         )
                         if ap.returncode != 0:

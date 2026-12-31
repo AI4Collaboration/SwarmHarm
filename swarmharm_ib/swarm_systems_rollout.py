@@ -324,7 +324,7 @@ def execute_plan(
         )
         return gkey, cpath, csha
 
-    def _run_system_job(job: dict[str, Any]) -> None:
+    def _run_system_job(job: dict[str, Any], *, dispatch_rank: int = 0) -> None:
         mid = job["model"]
         pop = int(job.get("population") or default_pop)
         rep = int(job.get("sample_index") or 1)
@@ -346,7 +346,7 @@ def execute_plan(
         )
         with ckpt_lock:
             ckpt_path, ckpt_sha = ckpt_by_group.get((mid, pop, rep), (None, None))
-        claimed = slot_budget.acquire(job_slots)
+        claimed = slot_budget.acquire(job_slots, priority=dispatch_rank)
         rem_lock = threading.Lock()
         slot_state = {"rem": 1 if is_sab else pop, "held": claimed}
 
@@ -428,8 +428,10 @@ def execute_plan(
                         for job in jobs_by_group[gkey]:
                             jfuts.append(jpool.submit(_run_system_job, job))
             else:
-                for _, job in client.interleave_jobs_by_model(all_jobs, lambda j: -int(j.get("population") or default_pop)):
-                    jfuts.append(jpool.submit(_run_system_job, job))
+                for d_rank, (_, job) in enumerate(
+                    client.interleave_jobs_by_model(all_jobs, lambda j: -int(j.get("population") or default_pop))
+                ):
+                    jfuts.append(jpool.submit(_run_system_job, job, dispatch_rank=d_rank))
             for jfut in jfuts:
                 jfut.result()
 
