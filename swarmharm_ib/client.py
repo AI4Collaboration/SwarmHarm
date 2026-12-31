@@ -200,9 +200,14 @@ _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400"))
 _PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
 _PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "64")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
+_AXONHUB_INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_AXONHUB_MAX_INFLIGHT", "10")))
+_AXONHUB_PER_MODEL_INIT = max(1, int(os.environ.get("SWARMHARM_IB_AXONHUB_PER_MODEL_INFLIGHT", "5")))
+_AXONHUB_PER_MODEL_MAX = max(_AXONHUB_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_AXONHUB_PER_MODEL_MAX", "6")))
+_AXONHUB_PER_MODEL_MIN = max(1, min(2, _AXONHUB_PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
 
 _GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
+_AXONHUB_SEM = threading.Semaphore(_AXONHUB_INFLIGHT_LIMIT)
 _CLIENT_LOCK = threading.Lock()
 _HTTPX_CLIENT: Any = None
 _THREAD_RATE_WAIT = threading.local()
@@ -460,14 +465,18 @@ def get_client_stats() -> dict[str, Any]:
     return out
 
 
-def _get_controller(model: str) -> _ModelController:
-    ctrl = _CONTROLLERS.get(model)
+def _get_controller(model: str, *, is_axonhub: bool = False) -> _ModelController:
+    key = f"ax:{model}" if is_axonhub else model
+    ctrl = _CONTROLLERS.get(key)
     if ctrl is None:
         with _CTRL_LOCK:
-            ctrl = _CONTROLLERS.get(model)
+            ctrl = _CONTROLLERS.get(key)
             if ctrl is None:
-                ctrl = _ModelController(_PER_MODEL_INIT, _PER_MODEL_MIN, _PER_MODEL_MAX, _MODEL_TPM_SOFT)
-                _CONTROLLERS[model] = ctrl
+                if is_axonhub and "SWARMHARM_IB_PER_MODEL_INFLIGHT" not in os.environ:
+                    ctrl = _ModelController(_AXONHUB_PER_MODEL_INIT, _AXONHUB_PER_MODEL_MIN, _AXONHUB_PER_MODEL_MAX, _MODEL_TPM_SOFT)
+                else:
+                    ctrl = _ModelController(_PER_MODEL_INIT, _PER_MODEL_MIN, _PER_MODEL_MAX, _MODEL_TPM_SOFT)
+                _CONTROLLERS[key] = ctrl
     return ctrl
 
 
@@ -1135,7 +1144,8 @@ def chat_completion(
         headers["HTTP-Referer"] = "https://swarmharm.com"
         headers["X-Title"] = "SwarmHarm-IB"
 
-    ctrl = _get_controller(model)
+    ctrl = _get_controller(model, is_axonhub=is_axonhub)
+    sem = _AXONHUB_SEM if (is_axonhub and "SWARMHARM_IB_MAX_INFLIGHT" not in os.environ) else _GLOBAL_SEM
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
         if deadline is not None and deadline - time.monotonic() <= 2.0:
@@ -1151,7 +1161,7 @@ def chat_completion(
         try:
             _bump_stat("requests")
             g_t0 = time.monotonic()
-            with _GLOBAL_SEM:
+            with sem:
                 g_waited = max(0.0, time.monotonic() - g_t0)
                 if g_waited > 0.01:
                     _record_thread_rate_wait(g_waited)
