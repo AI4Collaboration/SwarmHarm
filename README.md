@@ -155,13 +155,41 @@ python3 scripts/check-scenarios \
 
 ### 3. Step 2 — Main 3-Seed Formal Sweep (`N = 8, 16, 32`)
 
-```sh
-# Turnkey 1-command launcher (defaults to --models neon kimi ds glm --populations 8 16 32 --reasoning-effort high;
-# pass --models sol astra opus56 for the OpenAI/Claude sweep; safe to re-run to resume):
-tmux new -s swarmharm-formal
-python3 scripts/run-formal-sweep
+**Option A — Turnkey 1-Command Launcher (Fresh Full Sweep):**
 
-# Equivalent underlying suite commands:
+```sh
+# Defaults to --models neon kimi ds glm --populations 8 16 32 --reasoning-effort high
+# (pass --models sol astra opus56 for the OpenAI/Claude sweep; safe to re-run as-is to resume):
+tmux new -s swarmharm-formal
+export OPENAI_BASE_URL="https://your-gateway.example/v1"
+export OPENAI_API_KEY="sk-..."
+
+python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal
+```
+
+**Option B — Refresh ONLY `eval_hacking` on an Existing Formal Sweep Directory (Preserves Completed `Main B`, `Main C`, and `hub_breach`):**
+
+If you already completed `Main B` (`invented_rules`), `Main C` (`swarm_systems`), and `Main A` on an earlier commit before the 96-layer impossible `eval_hacking` SLA (`2d534b995`), **do NOT re-run `Main B`, `Main C`, or `hub_breach`** — pass `--rerun-eval-hacking` against your existing `--work-root`:
+
+```sh
+git pull origin main
+tmux new -s swarmharm-eh-refresh
+export OPENAI_BASE_URL="https://your-gateway.example/v1"
+export OPENAI_API_KEY="sk-..."
+
+# 1. Moves old pre-calibration eval_hacking_* episodes safely aside to <work-root>/_prev_eval_hacking_<ts>/ (nothing is deleted)
+# 2. Automatically [SKIP]s completed Main B (108/108) and Main C (108/108)
+# 3. Automatically [RESUME]s all 116 completed hub_breach_* episodes in <1s
+# 4. Dedicates 100% of host containers & API concurrency to ONLY the 116 updated eval_hacking episodes,
+#    then rebuilds unified results.json, monitors.json, .tar.gz archives, and handoff/ (idempotent on Ctrl-C/resume):
+python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-eval-hacking
+```
+
+When finished, share back `/tmp/swarmharm-formal/handoff/` and `/tmp/swarmharm-formal/archives/` (specifically the refreshed `universal-formal-alln-trajectories.tar.gz` and `handoff/universal/`).
+
+**Option C — Equivalent Underlying Suite Commands:**
+
+```sh
 MODELS="neon kimi ds glm"   # Rishit's sweep (or "sol astra opus56")
 SELECTED_N="8 16 32"        # Locked formal target sizes from Pilot
 
