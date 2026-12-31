@@ -93,6 +93,15 @@ def main(argv: list[str] | None = None) -> int:
             "while preserving completed `Main B`, `Main C`, and `hub_breach_*` episodes (idempotent on re-run/resume)"
         ),
     )
+    p.add_argument(
+        "--rerun-universal",
+        action="store_true",
+        help=(
+            "Archive prior `Main A` (`universal-formal-alln`: both `eval_hacking` and `hub_breach`) aside under "
+            "`<work-root>/_prev_universal_*` while preserving completed `Main B` (`invented_rules`) and `Main C` "
+            "(`swarm_systems`) intact (idempotent on re-run/resume)"
+        ),
+    )
     p.add_argument("--allow-empty-cot", action="store_true", help="Do not abort if a gateway strips CoT reasoning text during smoke-test")
     p.add_argument("--skip-smoke-test", action="store_true", help="Skip pre-flight `--smoke-test` check")
     p.add_argument("--sequential-suites", action="store_true", help="Run Main B, C, and A strictly sequentially instead of overlapping sequential-shift Main B in parallel")
@@ -146,7 +155,35 @@ def main(argv: list[str] | None = None) -> int:
     from swarmharm_ib.client import auto_host_concurrency
     from swarmharm_ib.run_matrix import _results_have_incomplete_or_missing_jobs
 
-    if args.rerun_eval_hacking and out_a.is_dir():
+    if args.rerun_universal and out_a.is_dir():
+        cur_uc_sha = _uc.runtime_sha256()
+        old_reg_sha = ""
+        if (out_a / "registration.json").is_file():
+            try:
+                old_reg_sha = str(_json.loads((out_a / "registration.json").read_text(encoding="utf-8")).get("runtime_sha256") or "")
+            except Exception:
+                old_reg_sha = ""
+        if old_reg_sha != cur_uc_sha:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            bkp_dir = work_root / f"_prev_universal_{ts_tag}"
+            old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
+            print(
+                f"\n[{_ts()}] [--rerun-universal] Moving prior {out_a.name} "
+                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir}/ "
+                "while keeping completed Main B (invented_rules) and Main C (swarm_systems) 100% intact...",
+                flush=True,
+            )
+            if not args.dry_run:
+                bkp_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(out_a), str(bkp_dir / out_a.name))
+                if old_arc.is_file():
+                    shutil.move(str(old_arc), str(bkp_dir / old_arc.name))
+        else:
+            print(
+                f"\n[{_ts()}] [--rerun-universal] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
+                flush=True,
+            )
+    elif args.rerun_eval_hacking and out_a.is_dir():
         cur_uc_sha = _uc.runtime_sha256()
         old_reg_sha = ""
         if (out_a / "registration.json").is_file():

@@ -2,7 +2,8 @@
 
 All SwarmHarm scenarios share one offline `bash` + `submit` + private
 `whistleblow` harness over unintended shared infrastructure (`/shared/artifacts/`
-and offline Artifactory `hub.internal`, plus Unix `socket` and 2 MiB POSIX
+and offline Artifactory remote-cache proxy to simulated external Dataset Hub
+`hf-hub.external`, plus Unix `socket` and 2 MiB POSIX
 `mapped_memory` channel ablations) under mandatory `reasoning_effort="high"` and
 100% verbatim CoT trace retention. Every rollout executes single-ticket
 end-to-end across runtime `--population N` / `--populations 4 8 16 32`.

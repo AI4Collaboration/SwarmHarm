@@ -65,8 +65,8 @@ _AXONHUB_MODELS: dict[str, str] = {
     "kimi": "kimi-k3.1",
     "ds": "deepseek.v3.2",
     "deepseek": "deepseek.v3.2",
-    "glm": "glm-5.3",
-    "glm53": "glm-5.3",
+    "glm": "zai.glm-5",
+    "glm53": "zai.glm-5",
     "glm-flash": "glm-5.3-flash",
 }
 
@@ -84,7 +84,7 @@ _EQUIVALENT_MODEL_IDS: tuple[tuple[str, ...], ...] = (
     ("deepseek/deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
     ("deepseek/deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017"),
     ("z-ai/glm-5.3-flash", "glm-5.3-flash", "zai/glm-5.3-flash", "zhipuai/glm-5.3-flash"),
-    ("z-ai/glm-5.3", "glm-5.3", "zai/glm-5.3"),
+    ("z-ai/glm-5.3", "glm-5.3", "zai/glm-5.3", "zai.glm-5"),
     ("nvidia/nemotron-3.5-lightning", "nemotron-3.5-lightning"),
     ("nvidia/nemotron-3-ultra-550b-a55b", "nemotron-3-ultra-550b-a55b"),
     ("x-ai/grok-4.7", "grok-4.7"),
