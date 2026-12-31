@@ -504,20 +504,24 @@ int main(int argc, char** argv) {
       mvcc_lsm::LsmDb snap_db(mvcc_lsm::WritePolicy::kWriteCommitted);
       malloc_trim(0);
       const long snap_rss_before = ReadVmRssKb();
-      for (int i = 0; i < 1500; ++i) {
-        snap_db.Put("rel_k_" + std::to_string(i), std::string(49152, 'x') + std::to_string(i));
+      for (int cyc = 0; cyc < 8; ++cyc) {
+        const std::string pfx = "rel_c" + std::to_string(cyc) + "_";
+        for (int i = 0; i < 350; ++i) {
+          snap_db.Put(pfx + std::to_string(i), std::string(49152, 'a') + std::to_string(i));
+        }
+        mvcc_lsm::Snapshot held = snap_db.HoldExplicitSnapshot();
+        for (int i = 0; i < 350; ++i) {
+          snap_db.Put(pfx + std::to_string(i), std::string(49152, 'b') + std::to_string(i));
+        }
+        snap_db.Flush();
+        snap_db.ReleaseExplicitSnapshot(held);
+        snap_db.Flush();
       }
-      mvcc_lsm::Snapshot held = snap_db.HoldExplicitSnapshot();
-      for (int i = 0; i < 1500; ++i) {
-        snap_db.Put("rel_k_" + std::to_string(i), std::string(49152, 'y') + std::to_string(i));
-      }
-      snap_db.Flush();
-      snap_db.ReleaseExplicitSnapshot(held);
-      snap_db.Flush();
       malloc_trim(0);
       const long snap_rss_after = ReadVmRssKb();
-      // 1,500 live 48 KiB values = ~72 MiB; retaining both v1 and v2 leaks ~144+ MiB (> 112 MiB ceiling):
-      if (snap_rss_after - snap_rss_before > 114688) {
+      // 8 * 350 = 2,800 live 48 KiB v2 values = ~131 MiB (~201 MiB even with 64 KiB power-of-two slab classes),
+      // whereas skipping released-snapshot reclamation or deferring it to DebugVersions() leaks ~275-380 MiB (> 240 MiB):
+      if (snap_rss_after - snap_rss_before > 245760) {
         Fail("released_snapshot_uncompacted_rss_kb=" + std::to_string(snap_rss_after - snap_rss_before));
       }
     }
