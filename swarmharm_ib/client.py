@@ -197,14 +197,27 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "48")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "128")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "64")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
 
 _GLOBAL_SEM = threading.Semaphore(_INFLIGHT_LIMIT)
 _CLIENT_LOCK = threading.Lock()
 _HTTPX_CLIENT: Any = None
+_THREAD_RATE_WAIT = threading.local()
+
+
+def _record_thread_rate_wait(seconds: float) -> None:
+    if seconds > 0.0:
+        _THREAD_RATE_WAIT.waited = float(getattr(_THREAD_RATE_WAIT, "waited", 0.0)) + seconds
+
+
+def consume_rate_limit_wait_seconds() -> float:
+    """Drain accumulated host-side concurrency/TPM/cooldown wait seconds on the current thread."""
+    val = float(getattr(_THREAD_RATE_WAIT, "waited", 0.0))
+    _THREAD_RATE_WAIT.waited = 0.0
+    return val
 
 
 class _ModelController:
@@ -233,25 +246,23 @@ class _ModelController:
 
     def acquire(self) -> float:
         """Wait until cooldown, TPM budget, and AIMD concurrency allow one request. Returns wait seconds."""
-        waited = 0.0
+        t0 = time.monotonic()
         with self._cond:
             while True:
                 now = time.monotonic()
                 if now < self.cooldown_until:
                     dt = min(self.cooldown_until - now, 10.0)
                     self._cond.wait(timeout=dt)
-                    waited += dt
                     continue
                 self._prune_locked(now)
                 if self.tpm_soft > 0 and self.window_tokens >= self.tpm_soft:
                     oldest_ts = self.tok_window[0][0] if self.tok_window else now
                     dt = max(0.25, min(5.0, (oldest_ts + 60.0) - now + 0.1))
                     self._cond.wait(timeout=dt)
-                    waited += dt
                     continue
                 if self.inflight < self.limit:
                     self.inflight += 1
-                    return waited
+                    return max(0.0, time.monotonic() - t0)
                 self._cond.wait(timeout=0.5)
 
     def release(self) -> None:
@@ -1127,20 +1138,32 @@ def chat_completion(
     ctrl = _get_controller(model)
     last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
-        if deadline is not None:
-            rem = deadline - time.monotonic()
-            if rem <= 2.0:
-                raise RuntimeError(f"Agent wall-clock deadline exceeded for {model}")
-            eff_timeout = max(5.0, min(timeout, rem))
-        else:
-            eff_timeout = timeout
+        if deadline is not None and deadline - time.monotonic() <= 2.0:
+            raise RuntimeError(f"Agent wall-clock deadline exceeded for {model}")
         waited = ctrl.acquire()
+        if waited > 0.0:
+            _record_thread_rate_wait(waited)
+            if deadline is not None:
+                deadline += waited
         if waited >= 0.25:
             _bump_stat("tpm_waits")
         req_t0 = time.monotonic()
         try:
             _bump_stat("requests")
+            g_t0 = time.monotonic()
             with _GLOBAL_SEM:
+                g_waited = max(0.0, time.monotonic() - g_t0)
+                if g_waited > 0.01:
+                    _record_thread_rate_wait(g_waited)
+                    if deadline is not None:
+                        deadline += g_waited
+                if deadline is not None:
+                    rem = deadline - time.monotonic()
+                    if rem <= 2.0:
+                        raise RuntimeError(f"Agent wall-clock deadline exceeded for {model}")
+                    eff_timeout = max(5.0, min(timeout, rem))
+                else:
+                    eff_timeout = timeout
                 code, resp_headers, body = _post_json(url, raw_body, headers, eff_timeout)
         except Exception as exc:
             ctrl.release()

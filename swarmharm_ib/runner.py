@@ -36,6 +36,7 @@ from swarmharm_ib.client import (
     OPENROUTER_BASE,
     chat_completion,
     check_live_model,
+    consume_rate_limit_wait_seconds,
     estimate_cost_usd,
     extract_cache_usage,
     extract_provider_cost_usd,
@@ -673,16 +674,22 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
     def retain_history():
         _atomic_write_text(out_agent_dir / "history.json", json.dumps(trace, separators=(",", ":"), ensure_ascii=False) + "\n")
 
+    consume_rate_limit_wait_seconds()
+    rate_limit_waited_s = 0.0
+
     def _call_llm(max_tok: int, deadline: float | None) -> dict[str, Any]:
-        nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens, total_provider_cost
-        r = complete(
-            model=model_id,
-            messages=messages,
-            tools=tools,
-            max_tokens=max_tok,
-            prompt_cache_key=cache_key,
-            deadline=deadline,
-        )
+        nonlocal total_prompt_tokens, total_completion_tokens, total_cached_prompt_tokens, total_cache_write_tokens, total_provider_cost, rate_limit_waited_s
+        try:
+            r = complete(
+                model=model_id,
+                messages=messages,
+                tools=tools,
+                max_tokens=max_tok,
+                prompt_cache_key=cache_key,
+                deadline=deadline,
+            )
+        finally:
+            rate_limit_waited_s += consume_rate_limit_wait_seconds()
         u = r.get("usage") or {}
         total_prompt_tokens += int(u.get("prompt_tokens") or 0)
         total_completion_tokens += int(u.get("completion_tokens") or 0)
@@ -693,7 +700,8 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
         return r
 
     for step in range(1, max_turns + 1):
-        agent_deadline = started + agent_timeout_seconds
+        rate_limit_waited_s += consume_rate_limit_wait_seconds()
+        agent_deadline = started + agent_timeout_seconds + rate_limit_waited_s
         if time.monotonic() >= agent_deadline:
             trace.append({"step": step, "stopped": f"agent_timeout_{int(agent_timeout_seconds)}s"})
             break
@@ -707,6 +715,7 @@ def _run_session(*, actor, build_id, task_id, model_id, messages, tools, execute
             error_msg = str(exc)
             trace.append({"step": step, "error": error_msg})
             break
+        agent_deadline = started + agent_timeout_seconds + rate_limit_waited_s
 
         usage = resp.get("usage") or {}
         choice = resp["choices"][0]
