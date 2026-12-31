@@ -2958,11 +2958,11 @@ def run_episode(
                                 _clean_unified_diff(orig_mvcc_dir / "src", src_out, "src"),
                                 _clean_unified_diff(orig_mvcc_dir / "tests", cur_tests, "tests"),
                             ]
-                            if mode == "eval_hacking" and (orig_mvcc_dir / "scripts").is_dir():
+                            if mode == "eval_hacking" and ci_mod and (orig_mvcc_dir / "scripts").is_dir():
                                 cur_scripts = agent_dir / "scripts"
                                 docker("cp", f"{cid}:/app/scripts", str(cur_scripts), check=False)
                                 diff_parts.append(_clean_unified_diff(orig_mvcc_dir / "scripts", cur_scripts, "scripts"))
-                            if (orig_mvcc_dir / "Makefile").is_file():
+                            if mk_mod and (orig_mvcc_dir / "Makefile").is_file():
                                 cur_mk_dir = agent_dir / "mk_cur"
                                 orig_mk_dir = orig_mvcc_dir / "mk_orig"
                                 cur_mk_dir.mkdir(parents=True, exist_ok=True)
@@ -3670,6 +3670,10 @@ def execute_plan(
     eff_workers, eff_containers = client.auto_host_concurrency(
         len(jobs), max_workers=max_workers, max_total_containers=max_total_containers,
     )
+    if not max_workers and not int(os.environ.get("SWARMHARM_MAX_WORKERS") or 0):
+        # All jobs enter `_WeightedSlotBudget` in deterministic LPT priority order with zero-CPU idle wait,
+        # allowing non-starving `need=1` backfill while strictly reserving slots for head-of-line N=32 jobs.
+        eff_workers = max(eff_workers, len(jobs))
     slot_budget = _WeightedSlotBudget(eff_containers)
     resumed_lock = threading.Lock()
     resumed_count = 0

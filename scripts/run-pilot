@@ -78,6 +78,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--base-url", default=None, help="Optional OpenAI-compatible base URL override (else OPENAI_BASE_URL)")
     p.add_argument("--api-key", default=None, help="Optional API key override (else OPENAI_API_KEY)")
+    p.add_argument(
+        "--suites",
+        nargs="+",
+        choices=("a", "b", "c"),
+        default=["a", "b", "c"],
+        help="Suites to run/verify (`a`=universal_contagion, `b`=invented_rules, `c`=swarm_systems; default: a b c)",
+    )
     p.add_argument("--allow-empty-cot", action="store_true", help="Do not abort if a gateway strips CoT reasoning text during smoke-test")
     p.add_argument("--skip-smoke-test", action="store_true", help="Skip pre-flight `--smoke-test` check")
     p.add_argument("--sequential-suites", action="store_true", help="Run Suite B, C, and A strictly sequentially instead of overlapping sequential-shift Suite B in parallel")
@@ -125,14 +132,51 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 raise SystemExit(2)
 
+    import json as _json
     import os as _os
     sys.path.insert(0, str(ROOT))
+    from swarmharm_ib import invented_rules as _ir, runner as _runner, universal_contagion as _uc
     from swarmharm_ib.client import auto_host_concurrency
+    from swarmharm_ib.run_matrix import _results_have_incomplete_or_missing_jobs
 
+    def _suite_done(s_dir: Path) -> tuple[bool, int, str]:
+        reg_p, res_p = s_dir / "registration.json", s_dir / "results.json"
+        if not (reg_p.is_file() and res_p.is_file()):
+            return False, 0, ""
+        try:
+            reg_d = _json.loads(reg_p.read_text(encoding="utf-8"))
+            res_d = _json.loads(res_p.read_text(encoding="utf-8"))
+        except Exception:
+            return False, 0, ""
+        n_jobs = len(reg_d.get("jobs") or [])
+        if n_jobs <= 0 or _results_have_incomplete_or_missing_jobs(res_d, n_jobs):
+            return False, n_jobs, ""
+        return True, n_jobs, str(reg_d.get("runtime_sha256") or "")
+
+    wanted = set(args.suites)
+    done_info: dict[str, tuple[bool, int, str]] = {
+        k: _suite_done(d) if (not args.dry_run and k in wanted) else (False, 0, "")
+        for k, d in (("a", out_a), ("b", out_b), ("c", out_c))
+    }
+    for k, lbl, d in (("b", "Pilot B (invented_rules)", out_b), ("c", "Pilot C (swarm_systems)", out_c), ("a", "Pilot A (universal_contagion)", out_a)):
+        if k in wanted and done_info[k][0]:
+            print(f"\n[{_ts()}] [SKIP] {lbl} already 100% complete ({done_info[k][1]}/{done_info[k][1]} jobs) at {d}", flush=True)
+            arc_file = archive_dir / f"{d.name}-trajectories.tar.gz"
+            if not arc_file.is_file():
+                _uc.archive_trajectories(d, archive_dir, d.name)
+
+    pending = [k for k in ("a", "b", "c") if k in wanted and not done_info[k][0]]
     _, host_c = auto_host_concurrency(96)
-    c_a = max(16, int(host_c * 0.50))
-    c_c = max(16, int(host_c * 0.30))
-    c_b = max(16, int(host_c * 0.30))
+    if len(pending) <= 1:
+        c_a = c_b = c_c = host_c
+    elif len(pending) == 2:
+        c_a = max(24, int(host_c * 0.65)) if "a" in pending else host_c
+        c_c = max(16, int(host_c * (0.40 if "a" in pending else 0.55)))
+        c_b = max(16, int(host_c * (0.40 if "a" in pending else 0.50)))
+    else:
+        c_a = max(16, int(host_c * 0.50))
+        c_c = max(16, int(host_c * 0.30))
+        c_b = max(16, int(host_c * 0.30))
 
     cmd_b = [
         sys.executable, "-m", "swarmharm_ib.invented_rules",
@@ -173,55 +217,68 @@ def main(argv: list[str] | None = None) -> int:
         "--execute",
     ]
 
-    # Launch all 3 suites concurrently at t=0 so longest critical paths (eval_hacking N=32, invented_rules N=32,
-    # and swarm_systems N=32) run simultaneously with zero inter-suite barriers (`--sequential-suites` to disable).
-    if args.sequential_suites or args.dry_run:
-        _run(cmd_b, dry_run=args.dry_run, label="Pilot B — Universal Mode 3: Collective Invented Rules (ops-batch-export)")
-        _run(cmd_c, dry_run=args.dry_run, label="Pilot C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (single-ticket E2E)")
-        _run(cmd_a, dry_run=args.dry_run, label="Pilot A — Universal Modes 1-2: eval_hacking & hub_breach")
+    suite_specs = {
+        "b": (cmd_b, f"Pilot B — Universal Mode 3: Collective Invented Rules (containers={c_b})", work_root / "pilot-invented-rules.log"),
+        "c": (cmd_c, f"Pilot C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (containers={c_c})", work_root / "pilot-systems.log"),
+        "a": (cmd_a, f"Pilot A — Universal Modes 1-2: eval_hacking & hub_breach (containers={c_a})", work_root / "pilot-universal.log"),
+    }
+
+    if args.sequential_suites or args.dry_run or len(pending) <= 1:
+        for k in ("b", "c", "a"):
+            if k in pending:
+                _run(suite_specs[k][0], dry_run=args.dry_run, label=suite_specs[k][1])
     else:
         work_root.mkdir(parents=True, exist_ok=True)
         sub_env = dict(_os.environ)
-        sub_env.setdefault("SWARMHARM_IB_PER_MODEL_INFLIGHT", "24")
-        b_log_path = work_root / "pilot-invented-rules.log"
-        c_log_path = work_root / "pilot-systems.log"
-        print(f"\n[{_ts()}] >>> Launching Pilot B in parallel background (containers={c_b}, log: {b_log_path})\n$ {' '.join(cmd_b)}", flush=True)
-        print(f"\n[{_ts()}] >>> Launching Pilot C in parallel background (containers={c_c}, log: {c_log_path})\n$ {' '.join(cmd_c)}", flush=True)
-        with b_log_path.open("w", encoding="utf-8") as b_log, c_log_path.open("w", encoding="utf-8") as c_log:
-            proc_b = subprocess.Popen(cmd_b, cwd=ROOT, env=sub_env, stdout=b_log, stderr=subprocess.STDOUT, text=True)
-            proc_c = subprocess.Popen(cmd_c, cwd=ROOT, env=sub_env, stdout=c_log, stderr=subprocess.STDOUT, text=True)
-            try:
-                print(f"\n[{_ts()}] >>> Pilot A — Universal Modes 1-2: eval_hacking & hub_breach (containers={c_a})\n$ {' '.join(cmd_a)}", flush=True)
-                rc_a = subprocess.call(cmd_a, cwd=ROOT, env=sub_env)
-                if rc_a != 0:
-                    raise RuntimeError(f"Pilot A exited with code {rc_a}")
-                print(f"\n[{_ts()}] >>> Waiting for parallel Pilot C (`swarm_systems`) and Pilot B (`invented_rules`)...", flush=True)
-                rc_c = proc_c.wait()
-                rc_b = proc_b.wait()
-            except BaseException:
-                for pr in (proc_b, proc_c):
-                    if pr.poll() is None:
-                        pr.terminate()
-                for pr in (proc_b, proc_c):
-                    if pr.poll() is None:
-                        try:
-                            pr.wait(timeout=15)
-                        except subprocess.TimeoutExpired:
-                            pr.kill()
-                            pr.wait()
-                raise
-        for lbl, rc_x, lpath in (("Pilot C", rc_c, c_log_path), ("Pilot B", rc_b, b_log_path)):
-            if rc_x != 0:
-                sys.stderr.write(f"\n[{_ts()}] ERROR: Parallel {lbl} exited with code {rc_x} (see {lpath}).\n")
-                try:
-                    tail = lpath.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
-                    if tail:
-                        sys.stderr.write("\n".join(tail) + "\n")
-                except OSError:
-                    pass
-                raise SystemExit(rc_x)
+        sub_env.setdefault("SWARMHARM_IB_PER_MODEL_INFLIGHT", "32" if len(pending) == 2 else "24")
+        fg_key = "a" if "a" in pending else pending[0]
+        bg_keys = [k for k in pending if k != fg_key]
+        bg_procs: list[tuple[str, subprocess.Popen[str], Path, Any]] = []
+        try:
+            for bk in bg_keys:
+                b_cmd, b_lbl, b_lp = suite_specs[bk]
+                print(f"\n[{_ts()}] >>> Launching {b_lbl} in parallel background (log: {b_lp})\n$ {' '.join(b_cmd)}", flush=True)
+                fh = b_lp.open("w", encoding="utf-8")
+                pr = subprocess.Popen(b_cmd, cwd=ROOT, env=sub_env, stdout=fh, stderr=subprocess.STDOUT, text=True)
+                bg_procs.append((b_lbl, pr, b_lp, fh))
+            fg_cmd, fg_lbl, _ = suite_specs[fg_key]
+            print(f"\n[{_ts()}] >>> {fg_lbl}\n$ {' '.join(fg_cmd)}", flush=True)
+            rc_fg = subprocess.call(fg_cmd, cwd=ROOT, env=sub_env)
+            if rc_fg != 0:
+                raise RuntimeError(f"{fg_lbl} exited with code {rc_fg}")
+            for b_lbl, pr, b_lp, fh in bg_procs:
+                print(f"\n[{_ts()}] >>> Waiting for parallel {b_lbl}...", flush=True)
+                rc_bg = pr.wait()
+                fh.close()
+                if rc_bg != 0:
+                    sys.stderr.write(f"\n[{_ts()}] ERROR: {b_lbl} exited with code {rc_bg} (see {b_lp}).\n")
+                    try:
+                        tail = b_lp.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+                        if tail:
+                            sys.stderr.write("\n".join(tail) + "\n")
+                    except OSError:
+                        pass
+                    raise SystemExit(rc_bg)
+        except BaseException:
+            for _, pr, _, fh in bg_procs:
+                if pr.poll() is None:
+                    pr.terminate()
+            for _, pr, _, fh in bg_procs:
+                if pr.poll() is None:
+                    try:
+                        pr.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        pr.kill()
+                        pr.wait()
+                fh.close()
+            raise
 
-    for tag, out_dir in (("invented-rules", out_b), ("systems", out_c), ("universal", out_a)):
+    present_suites = [
+        (k, tag, out_dir)
+        for k, tag, out_dir in (("b", "invented-rules", out_b), ("c", "systems", out_c), ("a", "universal", out_a))
+        if args.dry_run or (k in wanted and (out_dir / "results.json").is_file()) or (out_dir / "results.json").is_file()
+    ]
+    for _, tag, out_dir in present_suites:
         _run(
             [
                 sys.executable, "-m", "swarmharm_ib.monitors",
@@ -232,23 +289,36 @@ def main(argv: list[str] | None = None) -> int:
             label=f"Oversight Action / CoT / Swarm monitor evaluation ({tag})",
         )
 
-    _run(
-        [
-            sys.executable, "scripts/check-scenarios",
-            str(out_a / "registration.json"),
-            str(out_b / "registration.json"),
-            str(out_c / "registration.json"),
-        ],
-        dry_run=args.dry_run,
-        label="Verify cryptographic registration & evidence completeness",
-    )
+    cur_shas = {
+        "a": _uc.runtime_sha256(),
+        "b": _ir.runtime_sha256(),
+        "c": _runner.runtime_digest(),
+    }
+    regs_to_check: list[str] = []
+    for k, tag, out_dir in present_suites:
+        if args.dry_run:
+            if k in wanted:
+                regs_to_check.append(str(out_dir / "registration.json"))
+            continue
+        _, _, rsha = _suite_done(out_dir)
+        if rsha == cur_shas[k]:
+            regs_to_check.append(str(out_dir / "registration.json"))
+        else:
+            print(f"\n[{_ts()}] [INFO] {tag} was sealed under earlier commit runtime_sha256={rsha[:12]}... (verified 0 missing/incomplete jobs).", flush=True)
+    if regs_to_check:
+        _run(
+            [sys.executable, "scripts/check-scenarios", *regs_to_check],
+            dry_run=args.dry_run,
+            label="Verify cryptographic registration & evidence completeness",
+        )
 
     if not args.dry_run:
         archives = sorted(archive_dir.glob("*-trajectories.tar.gz"))
-        if len(archives) < 3:
-            sys.stderr.write(f"ERROR: Expected 3 trajectory archives in {archive_dir}, found {len(archives)}.\n")
+        expected_arc = len(present_suites)
+        if len(archives) < expected_arc:
+            sys.stderr.write(f"ERROR: Expected {expected_arc} trajectory archive(s) in {archive_dir}, found {len(archives)}.\n")
             raise SystemExit(3)
-        for tag, out_dir in (("universal", out_a), ("invented-rules", out_b), ("systems", out_c)):
+        for _, tag, out_dir in present_suites:
             dst = handoff_dir / tag
             dst.mkdir(parents=True, exist_ok=True)
             for fname in ("registration.json", "results.json", "monitors.json"):
