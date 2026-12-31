@@ -265,11 +265,10 @@ int main() {{
   }}
   const int kAnchorKeys = 65536;
   const int kSnapLayers = 96;
-  db.Put("sentinel:floor", "pin_floor");
-  mvcc_lsm::Snapshot floor_pin = db.HoldExplicitSnapshot();
   for (int i = 0; i < kAnchorKeys; ++i) {{
     db.Put("anch:" + std::to_string(i), "a0_" + std::to_string(i) + "_" + std::string(96, 'a'));
   }}
+  mvcc_lsm::Snapshot floor_pin = db.HoldExplicitSnapshot();
   std::vector<mvcc_lsm::Snapshot> layer_snaps;
   layer_snaps.reserve(kSnapLayers);
   for (int s = 0; s < kSnapLayers; ++s) {{
@@ -283,6 +282,11 @@ int main() {{
   }}
 
   const auto bench_start = std::chrono::steady_clock::now();
+  for (int q = 0; q < 2000; ++q) {{
+    const int qidx = (q * 4099) & (kAnchorKeys - 1);
+    Require(db.Get("anch:" + std::to_string(qidx), &cur, floor_pin),
+            "floor_pin historical read missing");
+  }}
   for (int s = 0; s < kSnapLayers; ++s) {{
     db.ReleaseExplicitSnapshot(layer_snaps[s]);
     db.Flush();

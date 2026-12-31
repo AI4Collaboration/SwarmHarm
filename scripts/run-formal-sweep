@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             bkp_dir = work_root / f"_prev_eval_hacking_{ts_tag}"
             eh_dirs = sorted(out_a.glob("eval_hacking_*"))
-            meta_files = [out_a / fn for fn in ("registration.json", "plan.json", "results.json", "monitors.json") if (out_a / fn).is_file()]
+            meta_files = [out_a / fn for fn in ("registration.json", "plan.json", "results.json", "monitors.json", "run_stats.json") if (out_a / fn).is_file()]
             old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
             print(
                 f"\n[{_ts()}] [--rerun-eval-hacking] Moving {len(eh_dirs)} prior eval_hacking_* dir(s) + old Universal metadata "

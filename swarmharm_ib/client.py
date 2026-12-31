@@ -1137,6 +1137,7 @@ def chat_completion(
         waited = ctrl.acquire()
         if waited >= 0.25:
             _bump_stat("tpm_waits")
+        req_t0 = time.monotonic()
         try:
             _bump_stat("requests")
             with _GLOBAL_SEM:
@@ -1148,6 +1149,9 @@ def chat_completion(
             if not retry_ambiguous or attempt == max_retries:
                 raise RuntimeError(f"API call failed for {model} after {attempt} attempts: {exc}") from None
             _bump_stat("retries")
+            if (time.monotonic() - req_t0) >= 80.0 and int(payload.get(tok_field) or 0) > 16384:
+                payload[tok_field] = 16384
+                raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             time.sleep(min(15.0, 0.8 * (1.4 ** (attempt - 1))) + random.uniform(0.1, 0.4))
             continue
 
@@ -1285,6 +1289,10 @@ def chat_completion(
             if attempt == max_retries:
                 raise RuntimeError(f"HTTP {code} from {model} after {max_retries} attempts: {err_body[:300]}")
             _bump_stat("retries")
+            if code in (502, 504, 524) and int(payload.get(tok_field) or 0) > 16384:
+                # Step down per-turn max_tokens on proxy/Cloudflare origin timeout so extended thinking beats ~120s edge timeout
+                payload[tok_field] = 16384
+                raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             if is_rate_limited:
                 ra_val = _extract_retry_after(resp_headers, err_body)
                 # Single coordinated sleep via controller cooldown (NO double-sleep!) + small jitter
