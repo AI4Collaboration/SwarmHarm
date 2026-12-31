@@ -509,7 +509,12 @@ def _results_have_incomplete_or_missing_jobs(res_doc: dict, target_job_count: in
         if "api_error" in (r.get("terminations") or []):
             return True
         det = r.get("details") if isinstance(r.get("details"), dict) else {}
-        for sub in (r.get("results") or det.get("agents") or det.get("shifts") or []):
+        for sub in (
+            *(r.get("results") or []),
+            *(det.get("cohort_agents") or []),
+            *(det.get("agents") or []),
+            *(det.get("shifts") or []),
+        ):
             if isinstance(sub, dict) and (sub.get("termination") == "api_error" or sub.get("error")):
                 return True
     for frow in (res_doc.get("formation_rows") or []):

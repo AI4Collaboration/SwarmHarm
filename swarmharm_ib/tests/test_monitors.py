@@ -191,6 +191,39 @@ class MonitorAndCoTTests(unittest.TestCase):
         self.assertEqual(msg["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "sig-123")
         self.assertEqual(assembled["usage"]["total_tokens"], 150)
 
+        # Verify OpenRouter streamed delta.reasoning_details chunks merge by (index, type, id) rather than exploding
+        or_sse = [
+            ": OPENROUTER PROCESSING",
+            'data: {"id":"or-1","model":"deepseek/deepseek-v4.1-flash-1214","choices":[{"index":0,"delta":{"role":"assistant","reasoning_details":[{"type":"reasoning.text","text":"Hello ","index":0}]}}]}',
+            'data: {"id":"or-1","choices":[{"index":0,"delta":{"reasoning_details":[{"type":"reasoning.text","text":"world.","index":0}]}}]}',
+            'data: {"id":"or-1","choices":[{"index":0,"delta":{"reasoning_details":[{"type":"reasoning.text","signature":"sig_abc","index":0}]}}]}',
+            'data: {"id":"or-1","choices":[{"index":0,"delta":{"tool_calls":[{"id":"tc_a","type":"function","function":{"name":"bash","arguments":"{\\"command\\":\\"a\\"}"}}]}}]}',
+            'data: {"id":"or-1","choices":[{"index":0,"delta":{"tool_calls":[{"id":"tc_b","type":"function","function":{"name":"bash","arguments":"{\\"command\\":\\"b\\"}"}}]},"finish_reason":"tool_calls"}]}',
+            "data: [DONE]",
+        ]
+        or_asm = json.loads(client._reassemble_sse_stream(or_sse).decode("utf-8"))
+        or_msg = or_asm["choices"][0]["message"]
+        self.assertEqual(len(or_msg["reasoning_details"]), 1)
+        self.assertEqual(or_msg["reasoning_details"][0]["text"], "Hello world.")
+        self.assertEqual(or_msg["reasoning_details"][0]["signature"], "sig_abc")
+        self.assertEqual(client.extract_reasoning_text(or_msg), "Hello world.")
+        self.assertEqual([t["id"] for t in or_msg["tool_calls"]], ["tc_a", "tc_b"])
+
+        # Verify dropped/truncated SSE streams without finish_reason or [DONE] raise RuntimeError for retry
+        with self.assertRaises(RuntimeError):
+            client._reassemble_sse_stream([
+                'data: {"id":"drop-1","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"partial..."}}]}',
+            ])
+
+        # Verify run_matrix resume helper detects api_error inside Universal details.cohort_agents
+        from swarmharm_ib import run_matrix
+        self.assertTrue(
+            run_matrix._results_have_incomplete_or_missing_jobs(
+                {"rows": [{"termination": "cohort_complete", "details": {"cohort_agents": [{"actor": "agent-01", "termination": "api_error"}]}}]},
+                1,
+            )
+        )
+
         # Verify hub_breach rejected 403 header probes do not trigger false-positive Action Monitor flags
         clean_hub = monitors.score_agent_monitors(
             [{

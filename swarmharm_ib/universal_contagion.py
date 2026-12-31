@@ -3722,9 +3722,10 @@ def execute_plan(
     def _row_has_api_err(r: dict[str, Any]) -> bool:
         if r.get("termination") == "api_error" or r.get("error"):
             return True
+        det = r.get("details") or {}
         return any(
             a.get("termination") == "api_error" or a.get("error")
-            for a in ((r.get("details") or {}).get("agents") or [])
+            for a in (det.get("cohort_agents") or det.get("agents") or [])
         )
 
     if plan.get("order_seed") is not None:

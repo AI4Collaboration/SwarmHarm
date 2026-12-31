@@ -104,7 +104,12 @@ def main(argv: list[str] | None = None) -> int:
     if not args.skip_smoke_test:
         smoke_lines: list[str] = []
         _run(
-            [sys.executable, "-m", "swarmharm_ib.client", "--smoke-test", "--models", *args.models, *common_flags],
+            [
+                sys.executable, "-m", "swarmharm_ib.client", "--smoke-test",
+                "--models", *args.models,
+                "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
+                *common_flags,
+            ],
             dry_run=args.dry_run,
             label="Pre-flight smoke test (5 Docker images + parallel 2-turn tool & CoT check at reasoning_effort=high)",
             capture_lines=smoke_lines,

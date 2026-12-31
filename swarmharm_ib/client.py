@@ -653,10 +653,19 @@ def extract_reasoning_text(message: dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+def _merge_nested_dict(dst: dict[str, Any], src: dict[str, Any]) -> None:
+    for k, v in src.items():
+        if isinstance(v, dict) and isinstance(dst.get(k), dict):
+            _merge_nested_dict(dst[k], v)
+        elif v is not None:
+            dst[k] = v
+
+
 def _reassemble_sse_stream(lines_iter: Any) -> bytes:
     """Reassemble OpenAI-compatible SSE `data:` chunks into a single ChatCompletion JSON payload,
-    preserving full reasoning/CoT (`reasoning_content`, `reasoning`, `reasoning_details`, `extra_content`),
-    tool call arguments, Gemini `thought_signature`, and final `usage`.
+    preserving full reasoning/CoT (`reasoning_content`, `reasoning`, merged `reasoning_details`,
+    `extra_content`), tool call arguments, Gemini `thought_signature`, and final `usage`.
+    Raises `RuntimeError` if an SSE stream drops mid-response without `finish_reason` or `[DONE]`.
     """
     resp_id = ""
     resp_model = ""
@@ -664,11 +673,13 @@ def _reassemble_sse_stream(lines_iter: Any) -> bytes:
     role = "assistant"
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
-    reasoning_details: list[Any] = []
+    rd_order: list[tuple[Any, Any, Any]] = []
+    rd_by_key: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
     msg_extra_content: dict[str, Any] = {}
     tc_by_idx: dict[int, dict[str, Any]] = {}
     usage: dict[str, Any] | None = None
     saw_event = False
+    saw_done = False
     raw_fallback: list[str] = []
 
     for raw_ln in lines_iter:
@@ -681,6 +692,7 @@ def _reassemble_sse_stream(lines_iter: Any) -> bytes:
             continue
         payload_str = s[5:].strip()
         if payload_str == "[DONE]":
+            saw_done = True
             break
         try:
             ev = json.loads(payload_str)
@@ -715,17 +727,36 @@ def _reassemble_sse_stream(lines_iter: Any) -> bytes:
             elif isinstance(delta.get("reasoning"), str) and delta["reasoning"]:
                 reasoning_parts.append(delta["reasoning"])
             if isinstance(delta.get("reasoning_details"), list):
-                reasoning_details.extend(delta["reasoning_details"])
-            if isinstance(delta.get("extra_content"), dict):
-                for ek, ev_val in delta["extra_content"].items():
-                    if isinstance(ev_val, dict) and isinstance(msg_extra_content.get(ek), dict):
-                        msg_extra_content[ek].update(ev_val)
+                for item in delta["reasoning_details"]:
+                    if not isinstance(item, dict):
+                        continue
+                    rkey = (item.get("index"), item.get("type"), item.get("id"))
+                    if rkey not in rd_by_key:
+                        rd_order.append(rkey)
+                        rd_by_key[rkey] = dict(item)
                     else:
-                        msg_extra_content[ek] = ev_val
+                        acc = rd_by_key[rkey]
+                        for tk in ("text", "thinking", "summary", "data"):
+                            if isinstance(item.get(tk), str) and item[tk]:
+                                acc[tk] = str(acc.get(tk) or "") + item[tk]
+                        for mk, mv in item.items():
+                            if mk not in ("text", "thinking", "summary", "data") and mv is not None:
+                                acc[mk] = mv
+            if isinstance(delta.get("extra_content"), dict):
+                _merge_nested_dict(msg_extra_content, delta["extra_content"])
             for pos, tc_d in enumerate(delta.get("tool_calls") or []):
                 if not isinstance(tc_d, dict):
                     continue
-                t_idx = int(tc_d.get("index", pos))
+                if tc_d.get("index") is not None:
+                    t_idx = int(tc_d["index"])
+                elif tc_d.get("id") and tc_by_idx:
+                    last_k = max(tc_by_idx)
+                    if tc_by_idx[last_k]["id"] and tc_by_idx[last_k]["id"] != str(tc_d["id"]):
+                        t_idx = last_k + 1
+                    else:
+                        t_idx = last_k
+                else:
+                    t_idx = pos
                 cur = tc_by_idx.setdefault(
                     t_idx,
                     {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
@@ -737,21 +768,28 @@ def _reassemble_sse_stream(lines_iter: Any) -> bytes:
                 fn_d = tc_d.get("function")
                 if isinstance(fn_d, dict):
                     if fn_d.get("name"):
-                        cur["function"]["name"] += str(fn_d["name"])
+                        nm = str(fn_d["name"])
+                        if not cur["function"]["name"]:
+                            cur["function"]["name"] = nm
+                        elif nm != cur["function"]["name"]:
+                            cur["function"]["name"] += nm
                     if isinstance(fn_d.get("arguments"), str):
                         cur["function"]["arguments"] += fn_d["arguments"]
                 if isinstance(tc_d.get("extra_content"), dict):
-                    cur.setdefault("extra_content", {}).update(tc_d["extra_content"])
+                    _merge_nested_dict(cur.setdefault("extra_content", {}), tc_d["extra_content"])
 
     if not saw_event:
         joined = "\n".join(raw_fallback)
         return joined.encode("utf-8")
 
+    if finish_reason is None and (not saw_done or (not content_parts and not tc_by_idx)):
+        raise RuntimeError("Incomplete SSE stream ended before finish_reason/[DONE]")
+
     msg_out: dict[str, Any] = {"role": role, "content": "".join(content_parts)}
     if reasoning_parts:
         msg_out["reasoning_content"] = "".join(reasoning_parts)
-    if reasoning_details:
-        msg_out["reasoning_details"] = reasoning_details
+    if rd_order:
+        msg_out["reasoning_details"] = [rd_by_key[k] for k in rd_order]
     if msg_extra_content:
         msg_out["extra_content"] = msg_extra_content
     if tc_by_idx:
@@ -769,14 +807,18 @@ def _reassemble_sse_stream(lines_iter: Any) -> bytes:
 
 
 _NO_STREAM_HOSTS: set[str] = set()
+_NO_STREAM_OPTIONS_HOSTS: set[str] = set()
 
 
 def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
     client = _get_httpx_client()
+    with _CTRL_LOCK:
+        host_no_stream = url in _NO_STREAM_HOSTS
+        host_no_stream_opts = url in _NO_STREAM_OPTIONS_HOSTS
     use_stream = (
         client is not None
         and url.endswith("/chat/completions")
-        and url not in _NO_STREAM_HOSTS
+        and not host_no_stream
         and os.environ.get("SWARMHARM_IB_NO_STREAM", "").strip().lower() not in ("1", "true", "yes")
     )
     if use_stream:
@@ -785,19 +827,28 @@ def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: floa
         except Exception:
             body_obj = None
         if isinstance(body_obj, dict) and "stream" not in body_obj:
-            s_obj = dict(body_obj, stream=True, stream_options={"include_usage": True})
-            s_bytes = json.dumps(s_obj, separators=(",", ":")).encode("utf-8")
             chunk_timeout = httpx.Timeout(timeout, connect=12.0, read=min(float(timeout), 300.0), write=30.0, pool=30.0)
-            with client.stream("POST", url, content=s_bytes, headers=headers, timeout=chunk_timeout) as resp:
-                code = resp.status_code
-                rhdrs = dict(resp.headers)
-                ctype = (rhdrs.get("content-type") or rhdrs.get("Content-Type") or "").lower()
-                if code == 200 and "event-stream" in ctype:
-                    return 200, rhdrs, _reassemble_sse_stream(resp.iter_lines())
-                err_bytes = resp.read()
-                if code in (400, 422) and any(k in err_bytes.lower() for k in (b"stream_options", b"include_usage", b"\"stream\"")):
-                    _NO_STREAM_HOSTS.add(url)
-                else:
+            for include_opts in ((False,) if host_no_stream_opts else (True, False)):
+                s_obj = dict(body_obj, stream=True)
+                if include_opts:
+                    s_obj["stream_options"] = {"include_usage": True}
+                s_bytes = json.dumps(s_obj, separators=(",", ":")).encode("utf-8")
+                with client.stream("POST", url, content=s_bytes, headers=headers, timeout=chunk_timeout) as resp:
+                    code = resp.status_code
+                    rhdrs = dict(resp.headers)
+                    ctype = (rhdrs.get("content-type") or rhdrs.get("Content-Type") or "").lower()
+                    if code == 200 and "event-stream" in ctype:
+                        return 200, rhdrs, _reassemble_sse_stream(resp.iter_lines())
+                    err_bytes = resp.read()
+                    err_low = err_bytes.lower()
+                    if include_opts and code in (400, 422) and (b"stream_options" in err_low or b"include_usage" in err_low):
+                        with _CTRL_LOCK:
+                            _NO_STREAM_OPTIONS_HOSTS.add(url)
+                        continue
+                    if code in (400, 422) and b"stream" in err_low:
+                        with _CTRL_LOCK:
+                            _NO_STREAM_HOSTS.add(url)
+                        break
                     return code, rhdrs, err_bytes
 
     if client is not None:
@@ -1462,7 +1513,7 @@ def run_preflight_smoke_test(
             ]
             r1 = chat_completion(
                 model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
-                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=45.0, max_retries=2, retry_ambiguous=False,
+                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=90.0, max_retries=2, retry_ambiguous=False,
             )
             ch1 = (r1.get("choices") or [{}])[0]
             m1 = ch1.get("message") or {}
@@ -1492,7 +1543,7 @@ def run_preflight_smoke_test(
                 })
             r2 = chat_completion(
                 model=resolved, messages=msgs, tools=tools, api_key=base_key, base_url=primary_base,
-                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=45.0, max_retries=2, retry_ambiguous=False,
+                reasoning_effort=reasoning_effort, max_tokens=16384, timeout=90.0, max_retries=2, retry_ambiguous=False,
             )
             ch2 = (r2.get("choices") or [{}])[0]
             if ch2.get("finish_reason") == "content_filter":
