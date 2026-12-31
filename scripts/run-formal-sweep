@@ -284,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
 
     pending = [k for k in ("a", "b", "c") if k in wanted and not done_info[k][0]]
     _, host_c = auto_host_concurrency(96)
-    if len(pending) <= 1:
+    if len(pending) <= 1 or args.sequential_suites:
         c_a = c_b = c_c = host_c
     elif len(pending) == 2:
         c_a = max(24, int(host_c * 0.65)) if "a" in pending else host_c
