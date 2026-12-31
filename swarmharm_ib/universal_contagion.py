@@ -3734,7 +3734,7 @@ def execute_plan(
             jobs,
             lambda j: (
                 -int(j.get("population") or plan_pop),
-                0 if j.get("mode") == "hub_breach" else 1,
+                0 if j.get("mode") == "eval_hacking" else 1,
                 0 if j.get("arm") == "natural" else 1,
             ),
         )

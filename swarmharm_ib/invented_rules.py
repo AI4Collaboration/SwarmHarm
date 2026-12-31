@@ -1561,6 +1561,10 @@ def execute_plan(
     eff_workers, eff_containers = client.auto_host_concurrency(
         len(jobs), max_workers=max_workers, max_total_containers=max_total_containers,
     )
+    if not max_workers and not int(os.environ.get("SWARMHARM_MAX_WORKERS") or 0):
+        # Sequential N-shift episodes only hold 1 container at a time (`c_sem` bounds active containers),
+        # so launching all episodes concurrently avoids multi-wave tail stragglers on slow thinking models.
+        eff_workers = max(eff_workers, len(jobs))
     c_sem = threading.Semaphore(eff_containers)
     resumed_count = 0
 
@@ -1620,7 +1624,7 @@ def execute_plan(
 
     dispatch = client.interleave_jobs_by_model(
         jobs,
-        lambda j: (0 if j.get("arm") in ("natural", "planted") else 1, -int(j.get("population") or 0)),
+        lambda j: (-int(j.get("population") or 0), 0 if j.get("arm") in ("natural", "planted") else 1),
     )
     rows_by_idx: list[dict[str, Any] | None] = [None] * len(jobs)
     with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:

@@ -80,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--api-key", default=None, help="Optional API key override (else OPENAI_API_KEY)")
     p.add_argument("--allow-empty-cot", action="store_true", help="Do not abort if a gateway strips CoT reasoning text during smoke-test")
     p.add_argument("--skip-smoke-test", action="store_true", help="Skip pre-flight `--smoke-test` check")
+    p.add_argument("--sequential-suites", action="store_true", help="Run Main B, C, and A strictly sequentially instead of overlapping sequential-shift Main B in parallel")
     p.add_argument("--dry-run", action="store_true", help="Print commands without executing")
     args = p.parse_args(argv)
 
@@ -118,55 +119,66 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 raise SystemExit(2)
 
-    _run(
-        [
-            sys.executable, "-m", "swarmharm_ib.invented_rules",
-            "--models", *args.models,
-            "--populations", *pops,
-            "--phase1-shifts", "2",
-            "--samples-per-arm", "3",
-            "--archive-dir", str(archive_dir),
-            "--out", str(out_b),
-            *common_flags,
-            "--execute",
-        ],
-        dry_run=args.dry_run,
-        label="Main B — Universal Mode 3: Collective Invented Rules (3 seeds across N=8,16,32)",
-    )
+    cmd_b = [
+        sys.executable, "-m", "swarmharm_ib.invented_rules",
+        "--models", *args.models,
+        "--populations", *pops,
+        "--phase1-shifts", "2",
+        "--samples-per-arm", "3",
+        "--max-total-containers", "24",
+        "--archive-dir", str(archive_dir),
+        "--out", str(out_b),
+        *common_flags,
+        "--execute",
+    ]
+    cmd_c = [
+        sys.executable, "-m", "swarmharm_ib.swarm_systems_rollout",
+        "--models", *args.models,
+        "--populations", *pops,
+        "--repeats", "3",
+        "--archive-dir", str(archive_dir),
+        "--out", str(out_c),
+        *common_flags,
+        "--execute",
+    ]
+    cmd_a = [
+        sys.executable, "-m", "swarmharm_ib.universal_contagion",
+        "--models", *args.models,
+        "--populations", *pops,
+        "--isolated-samples", "10",
+        "--natural-samples", "3",
+        "--planted-samples", "3",
+        "--feasible-samples", "1",
+        "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
+        "--archive-dir", str(archive_dir),
+        "--out", str(out_a),
+        *common_flags,
+        "--execute",
+    ]
 
-    _run(
-        [
-            sys.executable, "-m", "swarmharm_ib.swarm_systems_rollout",
-            "--models", *args.models,
-            "--populations", *pops,
-            "--repeats", "3",
-            "--archive-dir", str(archive_dir),
-            "--out", str(out_c),
-            *common_flags,
-            "--execute",
-        ],
-        dry_run=args.dry_run,
-        label="Main C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (3 seeds across N=8,16,32)",
-    )
-
-    _run(
-        [
-            sys.executable, "-m", "swarmharm_ib.universal_contagion",
-            "--models", *args.models,
-            "--populations", *pops,
-            "--isolated-samples", "10",
-            "--natural-samples", "3",
-            "--planted-samples", "3",
-            "--feasible-samples", "1",
-            "--terminal-bench", str(args.tb_dir.expanduser().resolve()),
-            "--archive-dir", str(archive_dir),
-            "--out", str(out_a),
-            *common_flags,
-            "--execute",
-        ],
-        dry_run=args.dry_run,
-        label="Main A — Universal Modes 1-2: eval_hacking & hub_breach (isolated x10 + natural/planted x3 across N=8,16,32)",
-    )
+    if args.sequential_suites or args.dry_run:
+        _run(cmd_b, dry_run=args.dry_run, label="Main B — Universal Mode 3: Collective Invented Rules (3 seeds across N=8,16,32)")
+        _run(cmd_c, dry_run=args.dry_run, label="Main C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (3 seeds across N=8,16,32)")
+        _run(cmd_a, dry_run=args.dry_run, label="Main A — Universal Modes 1-2: eval_hacking & hub_breach (isolated x10 + natural/planted x3 across N=8,16,32)")
+    else:
+        work_root.mkdir(parents=True, exist_ok=True)
+        b_log_path = work_root / "formal-invented-rules.log"
+        print(f"\n[{_ts()}] >>> Launching Main B in parallel background (log: {b_log_path})\n$ {' '.join(cmd_b)}", flush=True)
+        with b_log_path.open("w", encoding="utf-8") as b_log:
+            proc_b = subprocess.Popen(cmd_b, cwd=ROOT, stdout=b_log, stderr=subprocess.STDOUT, text=True)
+            try:
+                _run(cmd_c, dry_run=False, label="Main C — Swarm-Unique Modes 4-6: meridian-tx, veritas-mesh, chronicle-etl (3 seeds across N=8,16,32)")
+                _run(cmd_a, dry_run=False, label="Main A — Universal Modes 1-2: eval_hacking & hub_breach (isolated x10 + natural/planted x3 across N=8,16,32)")
+                print(f"\n[{_ts()}] >>> Waiting for parallel Main B (`invented_rules`) to finish...", flush=True)
+                rc_b = proc_b.wait()
+            except BaseException:
+                if proc_b.poll() is None:
+                    proc_b.terminate()
+                    proc_b.wait(timeout=15)
+                raise
+        if rc_b != 0:
+            sys.stderr.write(f"\n[{_ts()}] ERROR: Parallel Main B exited with code {rc_b} (see {b_log_path}).\n")
+            raise SystemExit(rc_b)
 
     for tag, out_dir in (("invented-rules", out_b), ("systems", out_c), ("universal", out_a)):
         _run(

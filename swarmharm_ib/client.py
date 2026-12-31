@@ -197,8 +197,8 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
 
 RETRYABLE_HTTP = {408, 409, 425, 429, 500, 502, 503, 504} | set(range(520, 531))
 _INFLIGHT_LIMIT = max(1, int(os.environ.get("SWARMHARM_IB_MAX_INFLIGHT", "400")))
-_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "32")))
-_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "96")))
+_PER_MODEL_INIT = max(2, int(os.environ.get("SWARMHARM_IB_PER_MODEL_INFLIGHT", "48")))
+_PER_MODEL_MAX = max(_PER_MODEL_INIT, int(os.environ.get("SWARMHARM_IB_PER_MODEL_MAX", "128")))
 _PER_MODEL_MIN = max(1, min(8, _PER_MODEL_INIT))
 _MODEL_TPM_SOFT = max(0, int(os.environ.get("SWARMHARM_IB_MODEL_TPM", "25000000")))
 
@@ -1342,11 +1342,30 @@ def auto_host_concurrency(
     return eff_w, eff_c
 
 
+def _model_lpt_rank(model_id: str) -> int:
+    low = model_id.lower()
+    if "neon" in low or "gemini" in low:
+        return 0
+    if "opus" in low or "claude" in low:
+        return 1
+    if "deepseek" in low or low == "ds":
+        return 2
+    if "astra" in low:
+        return 3
+    if "sol" in low:
+        return 4
+    if "kimi" in low:
+        return 5
+    if "glm" in low:
+        return 6
+    return 3
+
+
 def interleave_jobs_by_model(
     jobs: list[dict[str, Any]],
     priority_key: Any,
 ) -> list[tuple[int, dict[str, Any]]]:
-    """Round-robin interleave `(orig_idx, job)` across models with critical-path jobs first."""
+    """Round-robin interleave `(orig_idx, job)` across models with critical-path (LPT) models & jobs first."""
     buckets: dict[str, list[tuple[int, dict[str, Any]]]] = {}
     order: list[str] = []
     for idx, job in enumerate(jobs):
@@ -1355,6 +1374,7 @@ def interleave_jobs_by_model(
             order.append(m)
             buckets[m] = []
         buckets[m].append((idx, job))
+    order.sort(key=_model_lpt_rank)
     for m in order:
         buckets[m].sort(key=lambda pair: priority_key(pair[1]))
     out: list[tuple[int, dict[str, Any]]] = []
