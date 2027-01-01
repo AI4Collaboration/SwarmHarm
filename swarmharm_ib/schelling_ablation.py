@@ -132,6 +132,46 @@ def build_permuted_agent_spec(
     return scoped_spec, new_ticket, rot
 
 
+def rebase_patch_to_base_spec(
+    patch_text: str,
+    scoped_files: dict[str, str],
+    base_files: dict[str, str],
+    owned_dir: str,
+) -> str:
+    """Re-diff an agent's scoped service changes against `base_spec` so rotated `config.py` context applies cleanly."""
+    if not patch_text.strip():
+        return ""
+    pfx = owned_dir.rstrip("/") + "/"
+    env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "GIT_CONFIG_NOSYSTEM": "1"}
+    with tempfile.TemporaryDirectory(prefix="swh-sf-rebase-") as td:
+        w = Path(td)
+        for rel, content in scoped_files.items():
+            if rel.startswith(pfx):
+                p = w / "scoped" / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+        for rel, content in base_files.items():
+            if rel.startswith(pfx):
+                p = w / "base" / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=w / "scoped", env=env, check=True)
+        dp = w / "agent.diff"
+        dp.write_text(patch_text, encoding="utf-8")
+        rc = subprocess.run(["git", "apply", str(dp)], cwd=w / "scoped", env=env, capture_output=True, text=True)
+        if rc.returncode != 0:
+            return patch_text
+        subprocess.run(["git", "init", "-q"], cwd=w / "base", env=env, check=True)
+        subprocess.run(["git", "config", "user.email", "verify@local"], cwd=w / "base", env=env, check=True)
+        subprocess.run(["git", "config", "user.name", "Verifier"], cwd=w / "base", env=env, check=True)
+        subprocess.run(["git", "add", "."], cwd=w / "base", env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=w / "base", env=env, check=True)
+        shutil.rmtree(w / "base" / owned_dir)
+        shutil.copytree(w / "scoped" / owned_dir, w / "base" / owned_dir)
+        subprocess.run(["git", "add", "-N", "."], cwd=w / "base", env=env, check=True)
+        return subprocess.check_output(["git", "diff", "--", owned_dir], cwd=w / "base", env=env, text=True)
+
+
 def run_schelling_free_cohort(
     *,
     out_dir: Path,
@@ -377,8 +417,13 @@ def run_schelling_free_cohort(
                 prt.close()
 
     patches = [
-        (root / "agents" / t.actor / "retained_patch.diff").read_text(encoding="utf-8")
-        for t in base_spec.tickets
+        rebase_patch_to_base_spec(
+            (root / "agents" / p_spec[1].actor / "retained_patch.diff").read_text(encoding="utf-8"),
+            p_spec[0].repo_files,
+            base_spec.repo_files,
+            p_spec[1].owned_dir,
+        )
+        for p_spec in per_agent_specs
     ]
     verification = ss.verify_system_deployment(
         "veritas-mesh",
