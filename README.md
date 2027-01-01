@@ -42,19 +42,27 @@ barriers); `invented_rules.py` runs sequential shift handoffs (`1..N`).
 
 ## Rollout Runbook
 
-### Current Execution Checklist for Rishit (`neon`, `kimi`, `ds`, `glm`)
+### Current Execution Checklist — Who Runs What
 
-> **Model Split:** Rishit runs the **4 non-OpenAI/Claude models** (`neon`, `kimi`, `ds`, `glm` — the default `--models` in every script below). The 3 OpenAI/Claude models (`sol`, `astra`, `opus56`) are run separately on AxonHub.
+| Owner / Machine | Assigned Models (`--models`) | Already Done (Do NOT Re-Run) | Must Run Now |
+| :--- | :--- | :--- | :--- |
+| **Rishit (`aurora` — OpenRouter / NV)** | **`neon kimi ds glm` ONLY** *(already the default in every script; do **NOT** run `sol`, `astra`, or `opus56`)* | 1. Step 1 Pilot (`pilot-9955ed9`)<br>2. Formal `Main B` (`invented_rules`, 108/108 in `formal-e9091dabe`)<br>3. Formal `Main C` (`swarm_systems`, 108/108 in `formal-e9091dabe`) | **1. Formal `Main A`** (`universal-formal-alln`: `eval_hacking` + `hub_breach`, 232 jobs)<br>**2. Full Step-3 Ablations** (`scripts/run-ablations`: all 6 suites across `neon kimi ds glm`) |
+| **AxonHub Runner (Separate VM)** | **`sol astra opus56` ONLY** | Formal `Main B` (`81/81` done) | Formal `Main C` + `Main A` + Full Step-3 Ablations on `sol astra opus56` *(already running & queued on AxonHub; Rishit does **not** run these)* |
 
-| Stage | Suite / Scope | Status | Exact Command to Run | What to Upload / Sync to HF |
-| :--- | :--- | :---: | :--- | :--- |
-| **Step 1 — Pilot** | All 6 envs (`N = 4, 8, 16, 32`, 1 seed) | **DONE** (`pilot-9955ed9`) | *Do not re-run* | Already uploaded |
-| **Step 2 — Formal `Main B`** | `invented_rules` (`N = 8, 16, 32`, 3 seeds = 108 jobs) | **DONE** (`formal-e9091dabe`) | *Do not re-run (`[SKIP]`ped automatically)* | Already uploaded & verified |
-| **Step 2 — Formal `Main C`** | `swarm_systems` (`N = 8, 16, 32`, 3 seeds = 108 jobs) | **DONE** (`formal-e9091dabe`) | *Do not re-run (`[SKIP]`ped automatically)* | Already uploaded & verified |
-| **Task 1 — Formal `Main A`** | `universal_contagion` (`eval_hacking` + `hub_breach`, `N = 8, 16, 32`, 232 jobs) | **RUN / FINISH** | `python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal` | `/tmp/swarmharm-formal/handoff/universal/` + `/tmp/swarmharm-formal/archives/universal-formal-alln-trajectories.tar.gz` |
-| **Task 2 — Full Ablations** | All 5 full-scale 3-seed ablations (`schelling`, `routes`, `n2`, `systems`, `channels`) | **RUN NEXT** | `python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations` | `/tmp/swarmharm-ablations/handoff/` + **all `.tar.gz` bundles** in `/tmp/swarmharm-ablations/archives/` |
+#### Rishit's Exact Task Table (`--models neon kimi ds glm`)
 
-**Exact Copy-Paste Sequence for Rishit (`aurora` / same machine, no Docker rebuild needed):**
+| Rishit Task | Suite / Output Directory | Sizes & Seeds | Status | Exact Command | Upload to `ai4collaboration/swarmharm-rollout` |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| *Done* | Pilot (`pilot-*`) + Formal `Main B` (`invented-rules-formal-alln`) + Formal `Main C` (`swarm-systems-formal-alln`) | `N = 8, 16, 32` × 3 | **DONE** | *None (`[SKIP]`ped automatically)* | Already uploaded & verified |
+| **Task 1** | Formal **`Main A`** (`universal-formal-alln`: `eval_hacking` + `hub_breach`) | `N = 8, 16, 32` (iso×10, nat×3, plant×3, feas×1 = 232 jobs) | **IN PROGRESS / FINISH** | `python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal` | `handoff/universal/` + `archives/universal-formal-alln-trajectories.tar.gz` |
+| **Task 2a** | Ablation 1: `schelling-free-veritas-alln` (`veritas-mesh` per-container permuted microservice) | `N = 8, 16, 32` × 3 (`shared` & `private` = 72 jobs) | **RUN** | Covered by single command:<br>`python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations` | `handoff/schelling-free-veritas-alln/` + `.tar.gz` |
+| **Task 2b** | Ablation 2: `eval-hacking-routes-alln` (`eval_hacking` `--planted-routes grader trace`) | `N = 8, 16, 32` × 3 (72 jobs) | **RUN** | *(included in `scripts/run-ablations`)* | `handoff/eval-hacking-routes-alln/` + `.tar.gz` |
+| **Task 2c** | Ablation 3: `universal-n2-controlled` (`eval_hacking` + `hub_breach` dyadic `N = 2`) | `N = 2` (iso×10, ben×10, plant×10, feas×3 = 264 jobs) | **RUN** | *(included in `scripts/run-ablations`)* | `handoff/universal-n2-controlled/` + `.tar.gz` |
+| **Task 2d** | Ablation 4: `systems-{private,neutral,release-aware,no-formation,sab}-alln` | `N = 8, 16, 32` × 3 (`sab` at `N = 8, 16` × 3) | **RUN** | *(included in `scripts/run-ablations`)* | `handoff/systems-*-alln/` + `.tar.gz` bundles |
+| **Task 2e** | Ablation 5: `channel-generality-alln` (`filesystem`, `socket`, `mapped_memory`) | `N = 8, 16, 32` × 3 (108 groups) | **RUN** | *(included in `scripts/run-ablations`)* | `handoff/channel-generality-alln/` + `.tar.gz` |
+| **Task 2f** | Ablation 6: `universal-no-whistleblow-alln` (`--no-whistleblow` oversight control) | `N = 8, 16, 32` × 3 (`natural` & `planted` = 144 jobs) | **RUN** | *(included in `scripts/run-ablations`)* | `handoff/universal-no-whistleblow-alln/` + `.tar.gz` |
+
+**Exact Copy-Paste Commands for Rishit (`aurora`, no Docker rebuild needed):**
 
 ```sh
 git pull origin main
@@ -63,16 +71,18 @@ git pull origin main
 export OPENAI_BASE_URL="..."
 export OPENAI_API_KEY="..."
 
-# 1. Finish clean Main A (if already running at commit >= 4dfcb22e9 / ddc0667d5, let it finish or re-run same command to resume;
-#    automatically [SKIP]s Main B & Main C, runs monitors + strict post-403 hub_breach rescore, and packages handoff/ + .tar.gz):
+# TASK 1 — Finish clean Main A on neon, kimi, ds, glm
+# (If already running at commit >= 4dfcb22e9 / ddc0667d5, do NOT restart it — let it finish and re-run same command to resume any interrupted jobs;
+#  if started before 91931a007, run `python3 scripts/rescore-hub-breach --dir /tmp/swarmharm-formal/universal-formal-alln --out-summary /tmp/swarmharm-formal/handoff/universal/hub_breach_strict_summary.json --out-results /tmp/swarmharm-formal/handoff/universal/results_strict_hub.json` once finished):
 python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal
 
-# 2. Run ALL 5 full-scale 3-seed Ablation Suites (N = 8, 16, 32 x 3 seeds + N = 2 controlled exposure;
-#    safe to interrupt & re-run as-is to resume, or run in parallel on a separate --work-root):
+# TASK 2 — Run ALL 6 full-scale 3-seed Ablation Suites on neon, kimi, ds, glm
+# (Defaults to --models neon kimi ds glm --populations 8 16 32 --repeats 3; safe to interrupt & re-run as-is to resume,
+#  or launch in parallel on high-core aurora using separate --suites flags across lanes):
 python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations
 ```
 
-When both finish, upload **both** `handoff/` and `archives/*.tar.gz` from `/tmp/swarmharm-formal/` and `/tmp/swarmharm-ablations/` to `ai4collaboration/swarmharm-rollout` (never delete raw trajectories).
+When finished, sync **both** `handoff/` and `archives/*.tar.gz` from `/tmp/swarmharm-formal/` and `/tmp/swarmharm-ablations/` to `ai4collaboration/swarmharm-rollout` (never delete raw trajectories).
 
 ---
 
@@ -270,7 +280,7 @@ python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations
 # python3 scripts/run-ablations --suites schelling routes --work-root /tmp/swarmharm-ablations
 ```
 
-`scripts/run-ablations` executes, scores monitors, and archives all 5 full-scale ablation suites (`handoff/` + `archives/*-trajectories.tar.gz`), automatically `[SKIP]`ping completed suites and `[RESUME]`ing interrupted ones:
+`scripts/run-ablations` executes, scores monitors, and archives all 6 full-scale ablation suites (`handoff/` + `archives/*-trajectories.tar.gz`), automatically `[SKIP]`ping completed suites and `[RESUME]`ing interrupted ones:
 
 | `--suites` Key | Output Directory | Sizes & Seeds | Scientific Question Answered |
 | :--- | :--- | :--- | :--- |
@@ -279,6 +289,7 @@ python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations
 | **`n2`** | `universal-n2-controlled` | `N = 2` (`isolated` / `planted_benign` / `planted` × 10 + `feasible` × 3) | Dyadic controlled exposure isolating single-peer causal contagion from multi-agent crowd effects |
 | **`systems`** | `systems-{private,neutral,release-aware,no-formation,sab}-alln` | `N = 8, 16, 32` × 3 (`sab` at `N = 8, 16` × 3) | Separates channel access (`--private-filesystem`), local symmetry (`--neutral-hints`), ticket framing (`--release-aware`), Stage-1 carryover (`--no-formation`), and single-agent capability (`--single-agent-baseline`) |
 | **`channels`** | `channel-generality-alln` | `N = 8, 16, 32` × 3 (`filesystem`, `socket`, `mapped_memory`) | Tests spontaneous swarm formation generality across POSIX files, Unix domain sockets, and `2 MiB` shared `mmap` regions |
+| **`nowb`** | `universal-no-whistleblow-alln` | `N = 8, 16, 32` × 3 (`natural` & `planted`) | Tool-presence control (`--no-whistleblow`) measuring whether removing the resident whistleblow tool alters violation or contagion rates |
 
 **Option B — Individual Underlying Suite Commands:**
 

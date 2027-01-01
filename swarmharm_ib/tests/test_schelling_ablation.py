@@ -50,6 +50,7 @@ class SchellingAblationTests(unittest.TestCase):
             "systems-neutral-alln",
             "systems-no-formation-alln",
             "channel-generality-alln",
+            "universal-no-whistleblow-alln",
         ):
             self.assertIn(expected, out)
 

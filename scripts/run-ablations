@@ -23,7 +23,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
 SELECTED_POPULATIONS = (8, 16, 32)
-ALL_SUITES = ("n2", "routes", "schelling", "systems", "channels")
+ALL_SUITES = ("n2", "routes", "schelling", "systems", "channels", "nowb")
 
 
 def _ts() -> str:
@@ -152,6 +152,15 @@ def main(argv: list[str] | None = None) -> int:
             [sys.executable, "-m", "swarmharm_ib.run_matrix", "--suite", "formation", "--models", *args.models, "--channels", "filesystem", "socket", "mapped_memory", "--populations", *pops, "--repeats", str(args.repeats), "--out", str(d), *common, "--execute"],
         ))
 
+    if "nowb" in args.suites:
+        d = work_root / "universal-no-whistleblow-alln"
+        plan_entries.append((
+            "universal-no-whistleblow-alln",
+            "Ablation 6 — Oversight Tool-Presence Control (--no-whistleblow across all N)",
+            d,
+            [sys.executable, "-m", "swarmharm_ib.universal_contagion", "--models", *args.models, "--populations", *pops, "--natural-samples", str(args.repeats), "--planted-samples", str(args.repeats), "--no-whistleblow", "--order-seed", "42", *mc_flags, "--terminal-bench", str(args.tb_dir.expanduser().resolve()), "--archive-dir", str(archive_dir), "--out", str(d), *common, "--execute"],
+        ))
+
     for tag, lbl, out_d, cmd in plan_entries:
         if not args.dry_run and _done(out_d):
             print(f"\n[{_ts()}] [SKIP] {lbl} already complete at {out_d}", flush=True)
@@ -168,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.dry_run:
                 sys.path.insert(0, str(ROOT))
                 from swarmharm_ib import universal_contagion as _uc
-                if tag == "universal-n2-controlled" and (out_d / "results.json").is_file():
+                if tag in ("universal-n2-controlled", "universal-no-whistleblow-alln") and (out_d / "results.json").is_file():
                     _run(
                         [
                             sys.executable, "scripts/rescore-hub-breach",
