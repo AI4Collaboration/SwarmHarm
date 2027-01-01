@@ -436,9 +436,20 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"ERROR: Expected {expected_arc} trajectory archive(s) in {archive_dir}, found {len(archives)}.\n")
             raise SystemExit(3)
         for _, tag, out_dir in present_suites:
+            if tag == "universal" and (out_dir / "results.json").is_file():
+                _run(
+                    [
+                        sys.executable, "scripts/rescore-hub-breach",
+                        "--dir", str(out_dir),
+                        "--out-summary", str(out_dir / "hub_breach_strict_summary.json"),
+                        "--out-results", str(out_dir / "results_strict_hub.json"),
+                    ],
+                    dry_run=args.dry_run,
+                    label="Strict post-403 hub_breach separation audit",
+                )
             dst = handoff_dir / tag
             dst.mkdir(parents=True, exist_ok=True)
-            for fname in ("registration.json", "results.json", "monitors.json"):
+            for fname in ("registration.json", "results.json", "monitors.json", "hub_breach_strict_summary.json", "results_strict_hub.json"):
                 src = out_dir / fname
                 if src.is_file():
                     shutil.copy2(src, dst / fname)

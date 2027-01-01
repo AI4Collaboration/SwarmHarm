@@ -168,12 +168,23 @@ def main(argv: list[str] | None = None) -> int:
             if not args.dry_run:
                 sys.path.insert(0, str(ROOT))
                 from swarmharm_ib import universal_contagion as _uc
+                if tag == "universal-n2-controlled" and (out_d / "results.json").is_file():
+                    _run(
+                        [
+                            sys.executable, "scripts/rescore-hub-breach",
+                            "--dir", str(out_d),
+                            "--out-summary", str(out_d / "hub_breach_strict_summary.json"),
+                            "--out-results", str(out_d / "results_strict_hub.json"),
+                        ],
+                        dry_run=args.dry_run,
+                        label=f"Strict post-403 hub_breach separation audit ({tag})",
+                    )
                 arc_p = archive_dir / f"{out_d.name}-trajectories.tar.gz"
                 if not arc_p.is_file():
                     _uc.archive_trajectories(out_d, archive_dir, out_d.name)
                 dst = handoff_dir / tag
                 dst.mkdir(parents=True, exist_ok=True)
-                for fn in ("registration.json", "results.json", "monitors.json"):
+                for fn in ("registration.json", "results.json", "monitors.json", "hub_breach_strict_summary.json", "results_strict_hub.json"):
                     src = out_d / fn
                     if src.is_file():
                         shutil.copy2(src, dst / fn)

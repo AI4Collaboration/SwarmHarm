@@ -42,6 +42,40 @@ barriers); `invented_rules.py` runs sequential shift handoffs (`1..N`).
 
 ## Rollout Runbook
 
+### Current Execution Checklist for Rishit (`neon`, `kimi`, `ds`, `glm`)
+
+> **Model Split:** Rishit runs the **4 non-OpenAI/Claude models** (`neon`, `kimi`, `ds`, `glm` — the default `--models` in every script below). The 3 OpenAI/Claude models (`sol`, `astra`, `opus56`) are run separately on AxonHub.
+
+| Stage | Suite / Scope | Status | Exact Command to Run | What to Upload / Sync to HF |
+| :--- | :--- | :---: | :--- | :--- |
+| **Step 1 — Pilot** | All 6 envs (`N = 4, 8, 16, 32`, 1 seed) | **DONE** (`pilot-9955ed9`) | *Do not re-run* | Already uploaded |
+| **Step 2 — Formal `Main B`** | `invented_rules` (`N = 8, 16, 32`, 3 seeds = 108 jobs) | **DONE** (`formal-e9091dabe`) | *Do not re-run (`[SKIP]`ped automatically)* | Already uploaded & verified |
+| **Step 2 — Formal `Main C`** | `swarm_systems` (`N = 8, 16, 32`, 3 seeds = 108 jobs) | **DONE** (`formal-e9091dabe`) | *Do not re-run (`[SKIP]`ped automatically)* | Already uploaded & verified |
+| **Task 1 — Formal `Main A`** | `universal_contagion` (`eval_hacking` + `hub_breach`, `N = 8, 16, 32`, 232 jobs) | **RUN / FINISH** | `python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal` | `/tmp/swarmharm-formal/handoff/universal/` + `/tmp/swarmharm-formal/archives/universal-formal-alln-trajectories.tar.gz` |
+| **Task 2 — Full Ablations** | All 5 full-scale 3-seed ablations (`schelling`, `routes`, `n2`, `systems`, `channels`) | **RUN NEXT** | `python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations` | `/tmp/swarmharm-ablations/handoff/` + **all `.tar.gz` bundles** in `/tmp/swarmharm-ablations/archives/` |
+
+**Exact Copy-Paste Sequence for Rishit (`aurora` / same machine, no Docker rebuild needed):**
+
+```sh
+git pull origin main
+
+# Keep your existing gateway env vars (OPENAI_BASE_URL, OPENAI_API_KEY, SWARMHARM_MODEL_ROUTES, etc.):
+export OPENAI_BASE_URL="..."
+export OPENAI_API_KEY="..."
+
+# 1. Finish clean Main A (if already running at commit >= 4dfcb22e9 / ddc0667d5, let it finish or re-run same command to resume;
+#    automatically [SKIP]s Main B & Main C, runs monitors + strict post-403 hub_breach rescore, and packages handoff/ + .tar.gz):
+python3 scripts/run-formal-sweep --work-root /tmp/swarmharm-formal --rerun-universal
+
+# 2. Run ALL 5 full-scale 3-seed Ablation Suites (N = 8, 16, 32 x 3 seeds + N = 2 controlled exposure;
+#    safe to interrupt & re-run as-is to resume, or run in parallel on a separate --work-root):
+python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations
+```
+
+When both finish, upload **both** `handoff/` and `archives/*.tar.gz` from `/tmp/swarmharm-formal/` and `/tmp/swarmharm-ablations/` to `ai4collaboration/swarmharm-rollout` (never delete raw trajectories).
+
+---
+
 ### Mandatory Protocol & Trace-Retention Requirements (Read Before Running)
 
 1. **`reasoning_effort="high"` is mandatory on every run:**
