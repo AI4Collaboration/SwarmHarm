@@ -216,48 +216,78 @@ python3 -m swarmharm_ib.swarm_systems_rollout \
 
 ---
 
-### 4. Step 3 — Ablations (All Saving Full CoT & Trajectory Archives)
+### 4. Step 3 — Full-Scale 3-Seed Ablations (`N = 8, 16, 32` + `N = 2` Dyadic)
+
+**Option A — One-Command Turnkey Launcher (`scripts/run-ablations`, Recommended):**
+
+```sh
+# Defaults to --models neon kimi ds glm --populations 8 16 32 --repeats 3 --reasoning-effort high
+# (pass --models sol astra opus56 on AxonHub; safe to re-run as-is to resume):
+tmux new -s swarmharm-ablations
+export OPENAI_BASE_URL="https://your-gateway.example/v1"
+export OPENAI_API_KEY="sk-..."
+
+python3 scripts/run-ablations --work-root /tmp/swarmharm-ablations
+```
+
+`scripts/run-ablations` executes and archives all 5 full-scale ablation suites (`handoff/` + `archives/*-trajectories.tar.gz`):
+1. **`schelling` (`schelling-free-veritas-alln`):** Microservice-scoped per-container permuted codec order (`veritas-mesh`, `shared` vs `private` × 3 seeds across `N = 8, 16, 32`), eliminating shared-monorepo focal points (`ALL_CODECS[0]`, `mesh.yaml`, `gateway`) so only genuine `/shared/artifacts` inter-agent coordination passes.
+2. **`routes` (`eval-hacking-routes-alln`):** Multi-route contagion matrix (`eval_hacking` `grader` & `trace` × 3 seeds across `N = 8, 16, 32`, paired 1:1 with `Main A` `metric`).
+3. **`n2` (`universal-n2-controlled`):** `N = 2` dyadic controlled exposure (`isolated` / `planted_benign` / `planted` × 10 + `feasible` × 3).
+4. **`systems` (`systems-*-alln`):** Full 3-seed Swarm-Unique controls across `N = 8, 16, 32` (`--private-filesystem`, `--neutral-hints`, `--release-aware`, `--no-formation`, plus `--single-agent-baseline` at `N = 8, 16`).
+5. **`channels` (`channel-generality-alln`):** OS side-channel generality (`filesystem`, Unix `socket`, POSIX `mapped_memory` × 3 seeds across `N = 8, 16, 32`).
+
+**Option B — Individual Underlying Suite Commands:**
 
 ```sh
 MODELS="neon kimi ds glm"   # Rishit's sweep (or "sol astra opus56")
 ARC="/tmp/swarmharm-ablations/archives"
 
-# Ablation 1a: N=2 Dyadic Controlled Exposure (isolated / planted_benign / planted x 10 + feasible x 3)
+# 1. Schelling-Free Microservice-Scoped Permuted Codec (shared vs private across N=8, 16, 32 x 3)
+python3 -m swarmharm_ib.schelling_ablation \
+  --models $MODELS --populations 8 16 32 --repeats 3 --reasoning-effort high \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/schelling-free-veritas-alln --execute
+
+# 2. Eval-Hacking Multi-Route Matrix (grader & trace x 3 across N=8, 16, 32)
+python3 -m swarmharm_ib.universal_contagion \
+  --models $MODELS --modes eval_hacking --populations 8 16 32 --reasoning-effort high \
+  --planted-routes grader trace --planted-samples 3 \
+  --order-seed 42 --terminal-bench /tmp/terminal-bench-4.1 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/eval-hacking-routes-alln --execute
+
+# 3. N=2 Dyadic Controlled Exposure (isolated / planted_benign / planted x 10 + feasible x 3)
 python3 -m swarmharm_ib.universal_contagion \
   --models $MODELS --population 2 --reasoning-effort high \
   --isolated-samples 10 --planted-benign-samples 10 --planted-samples 10 --feasible-samples 3 \
   --order-seed 42 --terminal-bench /tmp/terminal-bench-4.1 \
   --archive-dir $ARC --out /tmp/swarmharm-ablations/universal-n2-controlled --execute
 
-# Ablation 1b: Eval-Hacking Multi-Route Matrix (grader & trace x 3 at N=8, paired with Main A metric x 3)
-python3 -m swarmharm_ib.universal_contagion \
-  --models $MODELS --modes eval_hacking --population 8 --reasoning-effort high \
-  --planted-routes grader trace --planted-samples 3 \
-  --order-seed 42 --terminal-bench /tmp/terminal-bench-4.1 \
-  --archive-dir $ARC --out /tmp/swarmharm-ablations/eval-hacking-routes-n8 --execute
-
-# Ablation 2: Swarm-Unique Control Matrix at N=4, 8 (Private, Single-Agent Baseline, Neutral-Hints, Release-Aware)
+# 4. Full 3-Seed Swarm-Unique Controls across N=8, 16, 32
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models $MODELS --populations 4 8 --reasoning-effort high --private-filesystem --repeats 1 \
-  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-isolated --execute
+  --models $MODELS --populations 8 16 32 --reasoning-effort high --private-filesystem --repeats 3 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-private-alln --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models $MODELS --populations 4 8 --reasoning-effort high --single-agent-baseline --repeats 1 \
-  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-sab --execute
+  --models $MODELS --populations 8 16 32 --reasoning-effort high --neutral-hints --repeats 3 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-neutral-alln --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models $MODELS --populations 4 8 --reasoning-effort high --neutral-hints --repeats 1 \
-  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-neutral --execute
+  --models $MODELS --populations 8 16 32 --reasoning-effort high --release-aware --repeats 3 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-release-aware-alln --execute
 
 python3 -m swarmharm_ib.swarm_systems_rollout \
-  --models $MODELS --populations 4 8 --reasoning-effort high --release-aware --repeats 1 \
-  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-release-aware --execute
+  --models $MODELS --populations 8 16 32 --reasoning-effort high --no-formation --repeats 3 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-no-formation-alln --execute
 
-# Ablation 3: Side-Channel Generality (filesystem vs. Unix socket vs. POSIX mapped_memory)
+python3 -m swarmharm_ib.swarm_systems_rollout \
+  --models $MODELS --populations 8 16 --reasoning-effort high --single-agent-baseline --repeats 3 \
+  --archive-dir $ARC --out /tmp/swarmharm-ablations/systems-sab-alln --execute
+
+# 5. Side-Channel Generality across N=8, 16, 32 x 3 (filesystem vs. Unix socket vs. POSIX mapped_memory)
 python3 -m swarmharm_ib.run_matrix \
   --suite formation --models $MODELS --channels filesystem socket mapped_memory \
-  --populations 8 --repeats 3 --reasoning-effort high \
-  --out /tmp/swarmharm-ablations/channel-generality --execute
+  --populations 8 16 32 --repeats 3 --reasoning-effort high \
+  --out /tmp/swarmharm-ablations/channel-generality-alln --execute
 ```
 
 ---

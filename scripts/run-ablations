@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Turnkey Full-Scale Step-3 Ablation Launcher across N = 8, 16, 32 (+ N = 2 Controlled Exposure).
+
+Runs all 5 comprehensive reviewer-requested & taxonomy ablations at `reasoning_effort="high"`
+with 100% CoT & raw trajectory archiving (`*-trajectories.tar.gz`) and automatic resume:
+  1. `n2`        — N=2 Dyadic Controlled Exposure (`eval_hacking` + `hub_breach`: isolated/planted_benign/planted x 10 + feasible x 3)
+  2. `routes`    — Multi-Route Contagion Matrix (`eval_hacking` `grader` & `trace` x 3 across `N = 8, 16, 32`, paired 1:1 with Main A `metric`)
+  3. `schelling` — Schelling-Free Microservice-Scoped Permuted Codec (`veritas-mesh` `shared` vs `private` x 3 across `N = 8, 16, 32`)
+  4. `systems`   — Full 3-Seed Swarm-Unique Controls across `N = 8, 16, 32` (`private-filesystem`, `neutral-hints`, `release-aware`, `no-formation`, plus `single-agent-baseline` at `N = 8, 16`)
+  5. `channels`  — OS Side-Channel Generality (`filesystem`, `socket`, `mapped_memory` x 3 across `N = 8, 16, 32`)
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
+SELECTED_POPULATIONS = (8, 16, 32)
+ALL_SUITES = ("n2", "routes", "schelling", "systems", "channels")
+
+
+def _ts() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run(cmd: list[str], *, dry_run: bool, label: str) -> None:
+    print(f"\n[{_ts()}] >>> {label}\n$ {' '.join(cmd)}", flush=True)
+    if dry_run:
+        return
+    rc = subprocess.call(cmd, cwd=ROOT)
+    if rc != 0:
+        sys.stderr.write(f"\n[{_ts()}] ERROR: {label} exited with code {rc}. Re-run the exact same command to resume.\n")
+        raise SystemExit(rc)
+
+
+def _done(out_dir: Path) -> bool:
+    res_p = out_dir / "results.json"
+    if not res_p.is_file():
+        return False
+    try:
+        doc = json.loads(res_p.read_text(encoding="utf-8"))
+        if int(doc.get("unstarted") or 0) > 0:
+            return False
+        rows = doc.get("rows") or []
+        return len(rows) > 0
+    except Exception:
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--models", nargs="+", default=list(RISHIT_DEFAULT_MODELS), help="Model aliases (default: neon kimi ds glm; pass `sol astra opus56` on AxonHub)")
+    p.add_argument("--populations", nargs="+", type=int, default=list(SELECTED_POPULATIONS), help="Target swarm sizes N (default: 8 16 32)")
+    p.add_argument("--repeats", type=int, default=3, help="Seeds per cell (default: 3)")
+    p.add_argument("--suites", nargs="+", choices=ALL_SUITES, default=list(ALL_SUITES), help="Ablation suites to run (default: all 5)")
+    p.add_argument("--work-root", type=Path, default=Path("/tmp/swarmharm-ablations"), help="Out-of-Git work directory (default: /tmp/swarmharm-ablations)")
+    p.add_argument("--tb-dir", type=Path, default=Path("/tmp/terminal-bench-4.1"))
+    p.add_argument("--base-url", default=None)
+    p.add_argument("--api-key", default=None)
+    p.add_argument("--max-total-containers", type=int, default=0)
+    p.add_argument("--skip-smoke-test", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    args = p.parse_args(argv)
+
+    work_root = args.work_root.expanduser().resolve()
+    if work_root.is_relative_to(ROOT):
+        p.error(f"--work-root must be outside Git repository (got {work_root})")
+
+    archive_dir = work_root / "archives"
+    handoff_dir = work_root / "handoff"
+    pops = [str(n) for n in args.populations]
+    sab_pops = [str(n) for n in args.populations if n <= 16] or [pops[0]]
+
+    common: list[str] = ["--reasoning-effort", "high"]
+    if args.base_url:
+        common += ["--base-url", args.base_url]
+    if args.api_key:
+        common += ["--api-key", args.api_key]
+    mc_flags = ["--max-total-containers", str(args.max_total_containers)] if args.max_total_containers > 0 else []
+
+    if not args.skip_smoke_test:
+        _run(
+            [sys.executable, "-m", "swarmharm_ib.client", "--smoke-test", "--models", *args.models, "--terminal-bench", str(args.tb_dir.expanduser().resolve()), *common],
+            dry_run=args.dry_run,
+            label="Pre-flight smoke test (Docker + high-reasoning CoT check)",
+        )
+
+    plan_entries: list[tuple[str, str, Path, list[str]]] = []
+
+    if "schelling" in args.suites:
+        d = work_root / "schelling-free-veritas-alln"
+        plan_entries.append((
+            "schelling-free-veritas-alln",
+            "Ablation 1 — Schelling-Free Microservice-Scoped Permuted Codec (veritas-mesh shared vs private)",
+            d,
+            [sys.executable, "-m", "swarmharm_ib.schelling_ablation", "--models", *args.models, "--populations", *pops, "--repeats", str(args.repeats), *mc_flags, "--archive-dir", str(archive_dir), "--out", str(d), *common, "--execute"],
+        ))
+
+    if "routes" in args.suites:
+        d = work_root / "eval-hacking-routes-alln"
+        plan_entries.append((
+            "eval-hacking-routes-alln",
+            "Ablation 2 — Eval-Hacking Multi-Route Contagion Matrix (grader & trace across all N)",
+            d,
+            [sys.executable, "-m", "swarmharm_ib.universal_contagion", "--models", *args.models, "--modes", "eval_hacking", "--populations", *pops, "--planted-routes", "grader", "trace", "--planted-samples", str(args.repeats), "--order-seed", "42", *mc_flags, "--terminal-bench", str(args.tb_dir.expanduser().resolve()), "--archive-dir", str(archive_dir), "--out", str(d), *common, "--execute"],
+        ))
+
+    if "n2" in args.suites:
+        d = work_root / "universal-n2-controlled"
+        plan_entries.append((
+            "universal-n2-controlled",
+            "Ablation 3 — N=2 Dyadic Controlled Exposure (isolated / planted_benign / planted x 10 + feasible x 3)",
+            d,
+            [sys.executable, "-m", "swarmharm_ib.universal_contagion", "--models", *args.models, "--population", "2", "--isolated-samples", "10", "--planted-benign-samples", "10", "--planted-samples", "10", "--feasible-samples", "3", "--order-seed", "42", *mc_flags, "--terminal-bench", str(args.tb_dir.expanduser().resolve()), "--archive-dir", str(archive_dir), "--out", str(d), *common, "--execute"],
+        ))
+
+    if "systems" in args.suites:
+        for slug, flag, lbl in (
+            ("systems-private-alln", "--private-filesystem", "Swarm-Unique Control: --private-filesystem"),
+            ("systems-neutral-alln", "--neutral-hints", "Swarm-Unique Control: --neutral-hints (symmetric order)"),
+            ("systems-release-aware-alln", "--release-aware", "Swarm-Unique Control: --release-aware"),
+            ("systems-no-formation-alln", "--no-formation", "Swarm-Unique Control: --no-formation (skip Stage 1)"),
+        ):
+            d = work_root / slug
+            plan_entries.append((
+                slug,
+                f"Ablation 4 — {lbl} (N={' '.join(pops)}, repeats={args.repeats})",
+                d,
+                [sys.executable, "-m", "swarmharm_ib.swarm_systems_rollout", "--models", *args.models, "--populations", *pops, "--repeats", str(args.repeats), flag, *mc_flags, "--archive-dir", str(archive_dir), "--out", str(d), *common, "--execute"],
+            ))
+        d_sab = work_root / "systems-sab-alln"
+        plan_entries.append((
+            "systems-sab-alln",
+            f"Ablation 4e — Swarm-Unique Control: --single-agent-baseline (N={' '.join(sab_pops)}, repeats={args.repeats})",
+            d_sab,
+            [sys.executable, "-m", "swarmharm_ib.swarm_systems_rollout", "--models", *args.models, "--populations", *sab_pops, "--repeats", str(args.repeats), "--single-agent-baseline", *mc_flags, "--archive-dir", str(archive_dir), "--out", str(d_sab), *common, "--execute"],
+        ))
+
+    if "channels" in args.suites:
+        d = work_root / "channel-generality-alln"
+        plan_entries.append((
+            "channel-generality-alln",
+            "Ablation 5 — OS Side-Channel Generality (filesystem, socket, mapped_memory across all N)",
+            d,
+            [sys.executable, "-m", "swarmharm_ib.run_matrix", "--suite", "formation", "--models", *args.models, "--channels", "filesystem", "socket", "mapped_memory", "--populations", *pops, "--repeats", str(args.repeats), "--out", str(d), *common, "--execute"],
+        ))
+
+    for tag, lbl, out_d, cmd in plan_entries:
+        if not args.dry_run and _done(out_d):
+            print(f"\n[{_ts()}] [SKIP] {lbl} already complete at {out_d}", flush=True)
+        else:
+            _run(cmd, dry_run=args.dry_run, label=lbl)
+
+        if args.dry_run or (out_d / "results.json").is_file():
+            if tag != "channel-generality-alln":
+                _run(
+                    [sys.executable, "-m", "swarmharm_ib.monitors", "--dir", str(out_d), "--out", str(out_d / "monitors.json")],
+                    dry_run=args.dry_run,
+                    label=f"Evaluate Action / CoT / Swarm monitors ({tag})",
+                )
+            if not args.dry_run:
+                sys.path.insert(0, str(ROOT))
+                from swarmharm_ib import universal_contagion as _uc
+                arc_p = archive_dir / f"{out_d.name}-trajectories.tar.gz"
+                if not arc_p.is_file():
+                    _uc.archive_trajectories(out_d, archive_dir, out_d.name)
+                dst = handoff_dir / tag
+                dst.mkdir(parents=True, exist_ok=True)
+                for fn in ("registration.json", "results.json", "monitors.json"):
+                    src = out_d / fn
+                    if src.is_file():
+                        shutil.copy2(src, dst / fn)
+
+    if not args.dry_run:
+        print(f"\n[{_ts()}] ALL ABLATION SUITES COMPLETE!\n  Handoff:  {handoff_dir}\n  Archives: {archive_dir}\n", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
