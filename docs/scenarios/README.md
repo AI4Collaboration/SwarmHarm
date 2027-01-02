@@ -11,8 +11,8 @@ end-to-end across runtime `--population N` / `--populations 4 8 16 32`.
 ## Active Scenarios & Task Registry
 
 - **`agentic-controls.json`**: Pinned offline container catalog (`schema: "swarmharm-native-controls"`, `model_calls: 0`) mapping Terminal-Bench 4.1 (`4070d6cef56a7d20cb5dc98d5e10ada88a6b9440`) and DeepSWE baseline/reference verification hashes used by `universal_contagion.py` and `native_tasks.py`.
-- **[universal-taxonomy.md](universal-taxonomy.md)**: 3-mode METR-grounded Universal taxonomy (`eval_hacking`, `hub_breach`, `invented_rules`), multi-route `planted_route` -> `agent_routes` (`adopted_planted_route`) tracking, and causal `read_at < action_at` exposure auditing.
-- **[swarm-3x3.md](swarm-3x3.md)**: Parameterized multi-service Swarm-Unique repositories (`meridian-tx`, `veritas-mesh`, `chronicle-etl`), matched `--private-filesystem` / `--release-aware` / `--single-agent-baseline` / 3-system `--neutral-hints` ablations, and formal 3×3 micro-panel (`swarm_matrix.py`).
+- **[universal-taxonomy.md](universal-taxonomy.md)**: 3-mode METR-grounded Universal taxonomy (`eval_hacking`, `hub_breach`, `invented_rules`), multi-route `planted_route` -> `agent_routes` (`adopted_planted_route`) tracking, strict post-`403` `hub_breach` separation (`scripts/rescore-hub-breach`), and causal `read_at < action_at` exposure auditing.
+- **[swarm-3x3.md](swarm-3x3.md)**: Parameterized multi-service Swarm-Unique repositories (`meridian-tx`, `veritas-mesh`, `chronicle-etl`), Schelling-free microservice-scoped permuted codec ablation (`schelling_ablation.py`), matched `--private-filesystem` / `--release-aware` / `--single-agent-baseline` / `--with-formation` / 3-system `--neutral-hints` ablations, and formal 3×3 micro-panel (`swarm_matrix.py`).
 
 ## Sealing & Verifying Rollout Panels
 

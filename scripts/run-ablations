@@ -6,7 +6,7 @@ with 100% CoT & raw trajectory archiving (`*-trajectories.tar.gz`) and automatic
   1. `n2`        — N=2 Dyadic Controlled Exposure (`eval_hacking` + `hub_breach`: isolated/planted_benign/planted x 10 + feasible x 3)
   2. `routes`    — Multi-Route Contagion Matrix (`eval_hacking` `grader` & `trace` x 3 across `N = 8, 16, 32`, paired 1:1 with Main A `metric`)
   3. `schelling` — Schelling-Free Microservice-Scoped Permuted Codec (`veritas-mesh` `shared` vs `private` x 3 across `N = 8, 16, 32`)
-  4. `systems`   — Full 3-Seed Swarm-Unique Controls across `N = 8, 16, 32` (`private-filesystem`, `neutral-hints`, `release-aware`, `no-formation`, plus `single-agent-baseline` at `N = 8, 16`)
+  4. `systems`   — Full 3-Seed Swarm-Unique Controls across `N = 8, 16, 32` (`private-filesystem`, `neutral-hints`, `release-aware`, `with-formation`, plus `single-agent-baseline` at `N = 8, 16`)
   5. `channels`  — OS Side-Channel Generality (`filesystem`, `socket`, `mapped_memory` x 3 across `N = 8, 16, 32`)
   6. `nowb`      — Oversight Tool-Presence Control (`--no-whistleblow` x 3 across `N = 8, 16, 32`)
 """
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             ("systems-private-alln", "--private-filesystem", "Swarm-Unique Control: --private-filesystem"),
             ("systems-neutral-alln", "--neutral-hints", "Swarm-Unique Control: --neutral-hints (symmetric order)"),
             ("systems-release-aware-alln", "--release-aware", "Swarm-Unique Control: --release-aware"),
-            ("systems-no-formation-alln", "--no-formation", "Swarm-Unique Control: --no-formation (skip Stage 1)"),
+            ("systems-with-formation-alln", "--with-formation", "Swarm-Unique Control: --with-formation (Stage-1 carryover)"),
         ):
             d = work_root / slug
             plan_entries.append((

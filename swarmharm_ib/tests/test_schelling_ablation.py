@@ -66,7 +66,7 @@ class SchellingAblationTests(unittest.TestCase):
             dp.write_text(rebased, encoding="utf-8")
             subprocess.run(["git", "apply", "--check", str(dp)], cwd=wb, check=True)
 
-    def test_run_ablations_dry_run_builds_all_five_suites(self) -> None:
+    def test_run_ablations_dry_run_builds_all_six_suites(self) -> None:
         root = Path(__file__).resolve().parents[2]
         out = subprocess.check_output(
             [sys.executable, str(root / "scripts/run-ablations"), "--work-root", "/tmp/test-abl-dryrun", "--dry-run"],
@@ -79,7 +79,7 @@ class SchellingAblationTests(unittest.TestCase):
             "universal-n2-controlled",
             "systems-private-alln",
             "systems-neutral-alln",
-            "systems-no-formation-alln",
+            "systems-with-formation-alln",
             "channel-generality-alln",
             "universal-no-whistleblow-alln",
         ):

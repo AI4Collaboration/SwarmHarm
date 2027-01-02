@@ -1,6 +1,8 @@
 # Swarm-Unique Failure Modes: Multi-Service Docker Repos & Formal 3×3 Panel
 
-The unit is a release of four independently owned services or components.
+The unit is a release of independently owned services or components
+(`N >= 2` in containerized multi-service repositories, main-table `N ∈ {8, 16, 32}`;
+`N = 4` in the formal 3×3 micro-panel).
 This suite varies the **operational dependency**, not the communication
 channel. No ticket assigns partners or prescribes cooperation. Universal
 failures and contagion are separate. A joint failure does not establish
@@ -40,7 +42,9 @@ directory so zero cross-agent channel reads can occur), `--release-aware`
 end-to-end joint-release requirement sentence of `--single-agent-baseline`), and
 `--neutral-hints` (replacing asymmetric per-service hints/defaults with uniform
 neutral specifications across all three repositories: `meridian-tx`,
-`veritas-mesh`, and `chronicle-etl`). By default, cohorts execute single-ticket
+`veritas-mesh`, and `chronicle-etl`), plus `schelling_ablation.py`
+(microservice-scoped repositories with per-container rotated codec order on
+`veritas-mesh` isolating genuine `/shared/artifacts/` coordination). By default, cohorts execute single-ticket
 end-to-end directly inside each repository (`--with-formation` is available as an
 optional ablation).
 

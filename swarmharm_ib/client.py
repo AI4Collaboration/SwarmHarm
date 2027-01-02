@@ -1,4 +1,4 @@
-"""AxonHub and OpenRouter Chat Completions with pooled requests and per-model pacing.
+"""OpenAI-compatible Chat Completions client with pooled requests and per-model pacing.
 
 `max_retries` bounds total HTTP attempts including the first. For short pilots,
 disable `retry_ambiguous` to avoid replaying an unanswered or unreadable request.
@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
 
 OPENROUTER_BASE = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
-AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://lmportal.iefbr14.xyz/v1")
+AXONHUB_BASE = os.environ.get("AXONHUB_BASE_URL", "https://axonhub.invalid/v1")
 GEMINI_BASE = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 STUDY_MODELS = ("sol", "opus56")
 FORMAL_MODELS = ("sol", "astra", "opus56", "neon", "kimi", "ds", "glm")
@@ -164,6 +164,22 @@ def _live_gemini_base() -> str:
     return (os.environ.get("GEMINI_BASE_URL", "").strip() or GEMINI_BASE).rstrip("/")
 
 
+def _is_axonhub_url(url: str | None) -> bool:
+    norm = (url or "").strip().rstrip("/")
+    if not norm:
+        return False
+    if norm == AXONHUB_BASE.rstrip("/"):
+        return True
+    if os.environ.get("OPENAI_BASE_URL", "").strip():
+        return False
+    if not _has_env_cred(("AXONHUB_API_KEY",), ("AXONHUB_API_KEY_FILE",)):
+        return False
+    return not any(
+        host in norm
+        for host in ("openrouter.ai", "googleapis.com", "api.openai.com", "example.")
+    )
+
+
 def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
     """When running without an explicit OPENAI_BASE_URL override, automatically route models absent on the primary
     gateway (`glm-5.3*` on AxonHub -> OpenRouter; `neon` on AxonHub/OpenRouter -> Gemini / GEMINI_BASE_URL) when
@@ -171,10 +187,10 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
     """
     if os.environ.get("OPENAI_BASE_URL", "").strip():
         return None
-    ax_norm = AXONHUB_BASE.rstrip("/")
+    is_ax = _is_axonhub_url(norm_base)
     or_norm = OPENROUTER_BASE.rstrip("/")
     low = model.strip().lower()
-    if norm_base == ax_norm:
+    if is_ax:
         if low in ("glm-5.3", "z-ai/glm-5.3", "glm", "glm53"):
             if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
                 return or_norm, "z-ai/glm-5.3"
@@ -182,15 +198,14 @@ def _auto_fallback_route(model: str, norm_base: str) -> tuple[str, str] | None:
             if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
                 return or_norm, "z-ai/glm-5.3-flash"
         elif low in ("deepseek.v3.2", "deepseek/deepseek-v4.1-flash-1214", "ds", "deepseek"):
-            # AxonHub `deepseek.v3.2` omits CoT; prefer OpenRouter `deepseek/deepseek-v4.1-flash-1214` (full CoT) when available
             if _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
                 return or_norm, "deepseek/deepseek-v4.1-flash-1214"
-    if norm_base in (ax_norm, or_norm) and low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
+    if (is_ax or norm_base == or_norm) and low in ("neon", "google/gemini-4-neon", "gemini-4-neon", "models/gemini-4-neon"):
         if _has_env_cred(("GEMINI_API_KEY", "GOOGLE_API_KEY"), ("GEMINI_API_KEY_FILE",)):
             gm_base = _live_gemini_base()
             gm_wire = "gemini-4-neon" if "googleapis.com" in gm_base else "google/gemini-4-neon"
             return gm_base, gm_wire
-        if norm_base == ax_norm and _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
+        if is_ax and _has_env_cred(("OPENROUTER_API_KEY",), ("OPENROUTER_API_KEY_FILE",)):
             return or_norm, "google/gemini-4-neon"
     return None
 
@@ -563,7 +578,7 @@ def resolve_model_id(name: str, *, base_url: str = OPENROUTER_BASE) -> str:
     if name in custom_map:
         return custom_map[name]
     norm = (base_url or "").rstrip("/")
-    if norm == AXONHUB_BASE.rstrip("/") and name in _AXONHUB_MODELS:
+    if _is_axonhub_url(norm) and name in _AXONHUB_MODELS:
         return _AXONHUB_MODELS[name]
     if "googleapis.com" in norm and name.lower() in ("neon", "google/gemini-4-neon", "models/gemini-4-neon"):
         return "gemini-4-neon"
@@ -574,7 +589,7 @@ def resolve_api_key(key_file: Path | None = None, *, base_url: str | None = None
     if isinstance(api_key, str) and api_key.strip():
         return api_key.strip()
     url = (base_url or "").rstrip("/")
-    if url == AXONHUB_BASE.rstrip("/"):
+    if _is_axonhub_url(url):
         env_vars = ("AXONHUB_API_KEY",)
         file_vars = ("AXONHUB_API_KEY_FILE",)
     elif url == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in url:
@@ -831,6 +846,8 @@ _NO_STREAM_OPTIONS_HOSTS: set[str] = set()
 
 
 def _post_json(url: str, raw_body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
+    if "://axonhub.invalid/" in url:
+        return 401, {}, b'{"error":"unconfigured_axonhub_base_url"}'
     client = _get_httpx_client()
     with _CTRL_LOCK:
         host_no_stream = url in _NO_STREAM_HOSTS
@@ -1071,7 +1088,7 @@ def chat_completion(
         else api_key
     )
     url = norm_base + "/chat/completions"
-    is_axonhub = norm_base == AXONHUB_BASE.rstrip("/")
+    is_axonhub = _is_axonhub_url(norm_base)
     is_openrouter = norm_base == OPENROUTER_BASE.rstrip("/") or "openrouter.ai" in norm_base
     disable_cache_hints = os.environ.get("SWARMHARM_IB_NO_CACHE_HINTS", "").strip().lower() in ("1", "true", "yes")
     force_cache_control = os.environ.get("SWARMHARM_IB_FORCE_CACHE_CONTROL", "").strip().lower() in ("1", "true", "yes")
