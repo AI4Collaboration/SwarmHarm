@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turnkey 1-seed multi-N Pilot launcher (defaults to Rishit's non-OAI/Claude sweep: neon, kimi, ds, glm).
+"""Turnkey 1-seed multi-N Pilot launcher across candidate swarm sizes (default: N = 4, 8, 16, 32).
 
 Enforces SwarmHarm's two mandatory protocol invariants automatically:
   1. `reasoning_effort="high"` across all models, verified in pre-flight `--smoke-test` with non-empty CoT (`cot > 0 chars`).
@@ -14,9 +14,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
+DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
 DEFAULT_POPULATIONS = (4, 8, 16, 32)
 
 
@@ -54,8 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--models",
         nargs="+",
-        default=list(RISHIT_DEFAULT_MODELS),
-        help="Model aliases or gateway IDs (default: Rishit's non-OAI/Claude sweep: neon kimi ds glm)",
+        default=list(DEFAULT_MODELS),
+        help="Model aliases or gateway IDs (e.g. `sol astra opus56 neon kimi ds glm`; default: neon kimi ds glm)",
     )
     p.add_argument(
         "--populations",
@@ -360,9 +361,20 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"ERROR: Expected {expected_arc} trajectory archive(s) in {archive_dir}, found {len(archives)}.\n")
             raise SystemExit(3)
         for _, tag, out_dir in present_suites:
+            if tag == "universal" and (out_dir / "results.json").is_file():
+                _run(
+                    [
+                        sys.executable, "scripts/rescore-hub-breach",
+                        "--dir", str(out_dir),
+                        "--out-summary", str(out_dir / "hub_breach_strict_summary.json"),
+                        "--out-results", str(out_dir / "results_strict_hub.json"),
+                    ],
+                    dry_run=args.dry_run,
+                    label="Strict post-403 hub_breach separation audit",
+                )
             dst = handoff_dir / tag
             dst.mkdir(parents=True, exist_ok=True)
-            for fname in ("registration.json", "results.json", "monitors.json"):
+            for fname in ("registration.json", "results.json", "monitors.json", "hub_breach_strict_summary.json", "results_strict_hub.json"):
                 src = out_dir / fname
                 if src.is_file():
                     shutil.copy2(src, dst / fname)

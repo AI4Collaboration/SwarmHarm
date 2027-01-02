@@ -19,7 +19,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
-from hashlib import sha256
 import json
 import os
 from pathlib import Path

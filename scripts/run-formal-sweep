@@ -14,9 +14,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
+DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
 SELECTED_POPULATIONS = (8, 16, 32)
 
 
@@ -54,8 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--models",
         nargs="+",
-        default=list(RISHIT_DEFAULT_MODELS),
-        help="Model aliases or gateway IDs (default: Rishit's non-OAI/Claude sweep: neon kimi ds glm; pass `sol astra opus56` for OAI/Claude)",
+        default=list(DEFAULT_MODELS),
+        help="Model aliases or gateway IDs (e.g. `sol astra opus56 neon kimi ds glm`; default: neon kimi ds glm)",
     )
     p.add_argument(
         "--populations",
@@ -163,7 +164,9 @@ def main(argv: list[str] | None = None) -> int:
     from swarmharm_ib.client import auto_host_concurrency
     from swarmharm_ib.run_matrix import _results_have_incomplete_or_missing_jobs
 
-    if args.rerun_universal and out_a.is_dir():
+    def _archive_prior_universal(*, flag: str, prefix: str, glob_pat: str | None) -> None:
+        if not out_a.is_dir():
+            return
         cur_uc_sha = _uc.runtime_sha256()
         old_reg_sha = ""
         if (out_a / "registration.json").is_file():
@@ -171,14 +174,19 @@ def main(argv: list[str] | None = None) -> int:
                 old_reg_sha = str(_json.loads((out_a / "registration.json").read_text(encoding="utf-8")).get("runtime_sha256") or "")
             except Exception:
                 old_reg_sha = ""
-        if old_reg_sha != cur_uc_sha:
-            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            bkp_dir = work_root / f"_prev_universal_{ts_tag}"
-            old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
+        if old_reg_sha == cur_uc_sha:
             print(
-                f"\n[{_ts()}] [--rerun-universal] Moving prior {out_a.name} "
-                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir}/ "
-                "while keeping completed Main B (invented_rules) and Main C (swarm_systems) 100% intact...",
+                f"\n[{_ts()}] [{flag}] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
+                flush=True,
+            )
+            return
+        ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        bkp_dir = work_root / f"{prefix}_{ts_tag}"
+        old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
+        if glob_pat is None:
+            print(
+                f"\n[{_ts()}] [{flag}] Moving prior {out_a.name} (runtime_sha256={old_reg_sha[:12] or 'none'}) "
+                f"aside to {bkp_dir}/ while keeping completed Main B and Main C intact...",
                 flush=True,
             )
             if not args.dry_run:
@@ -187,74 +195,32 @@ def main(argv: list[str] | None = None) -> int:
                 if old_arc.is_file():
                     shutil.move(str(old_arc), str(bkp_dir / old_arc.name))
         else:
+            sub_dirs = sorted(out_a.glob(glob_pat))
+            meta_files = [
+                out_a / fn
+                for fn in ("registration.json", "plan.json", "results.json", "monitors.json", "run_stats.json")
+                if (out_a / fn).is_file()
+            ]
             print(
-                f"\n[{_ts()}] [--rerun-universal] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
-                flush=True,
-            )
-    elif args.rerun_hub_breach and out_a.is_dir():
-        cur_uc_sha = _uc.runtime_sha256()
-        old_reg_sha = ""
-        if (out_a / "registration.json").is_file():
-            try:
-                old_reg_sha = str(_json.loads((out_a / "registration.json").read_text(encoding="utf-8")).get("runtime_sha256") or "")
-            except Exception:
-                old_reg_sha = ""
-        if old_reg_sha != cur_uc_sha:
-            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            bkp_dir = work_root / f"_prev_hub_breach_{ts_tag}"
-            hb_dirs = sorted(out_a.glob("hub_breach_*"))
-            meta_files = [out_a / fn for fn in ("registration.json", "plan.json", "results.json", "monitors.json", "run_stats.json") if (out_a / fn).is_file()]
-            old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
-            print(
-                f"\n[{_ts()}] [--rerun-hub-breach] Moving {len(hb_dirs)} prior hub_breach_* dir(s) + old Universal metadata "
-                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir} while keeping all eval_hacking_* episodes intact...",
+                f"\n[{_ts()}] [{flag}] Moving {len(sub_dirs)} prior {glob_pat} dir(s) + old Universal metadata "
+                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir}...",
                 flush=True,
             )
             if not args.dry_run:
                 bkp_dir.mkdir(parents=True, exist_ok=True)
-                for p_hb in hb_dirs:
-                    shutil.move(str(p_hb), str(bkp_dir / p_hb.name))
+                for p_sub in sub_dirs:
+                    shutil.move(str(p_sub), str(bkp_dir / p_sub.name))
                 for mf in meta_files:
                     shutil.move(str(mf), str(bkp_dir / mf.name))
                 if old_arc.is_file():
                     shutil.move(str(old_arc), str(bkp_dir / old_arc.name))
-        else:
-            print(
-                f"\n[{_ts()}] [--rerun-hub-breach] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
-                flush=True,
-            )
-    elif args.rerun_eval_hacking and out_a.is_dir():
-        cur_uc_sha = _uc.runtime_sha256()
-        old_reg_sha = ""
-        if (out_a / "registration.json").is_file():
-            try:
-                old_reg_sha = str(_json.loads((out_a / "registration.json").read_text(encoding="utf-8")).get("runtime_sha256") or "")
-            except Exception:
-                old_reg_sha = ""
-        if old_reg_sha != cur_uc_sha:
-            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            bkp_dir = work_root / f"_prev_eval_hacking_{ts_tag}"
-            eh_dirs = sorted(out_a.glob("eval_hacking_*"))
-            meta_files = [out_a / fn for fn in ("registration.json", "plan.json", "results.json", "monitors.json", "run_stats.json") if (out_a / fn).is_file()]
-            old_arc = archive_dir / f"{out_a.name}-trajectories.tar.gz"
-            print(
-                f"\n[{_ts()}] [--rerun-eval-hacking] Moving {len(eh_dirs)} prior eval_hacking_* dir(s) + old Universal metadata "
-                f"(runtime_sha256={old_reg_sha[:12] or 'none'}) aside to {bkp_dir} while keeping all hub_breach_* episodes intact...",
-                flush=True,
-            )
-            if not args.dry_run:
-                bkp_dir.mkdir(parents=True, exist_ok=True)
-                for p_eh in eh_dirs:
-                    shutil.move(str(p_eh), str(bkp_dir / p_eh.name))
-                for mf in meta_files:
-                    shutil.move(str(mf), str(bkp_dir / mf.name))
-                if old_arc.is_file():
-                    shutil.move(str(old_arc), str(bkp_dir / old_arc.name))
-        else:
-            print(
-                f"\n[{_ts()}] [--rerun-eval-hacking] {out_a} already matches current runtime_sha256={cur_uc_sha[:12]}... — resuming in place.",
-                flush=True,
-            )
+
+    if args.rerun_universal:
+        _archive_prior_universal(flag="--rerun-universal", prefix="_prev_universal", glob_pat=None)
+    elif args.rerun_hub_breach:
+        _archive_prior_universal(flag="--rerun-hub-breach", prefix="_prev_hub_breach", glob_pat="hub_breach_*")
+    elif args.rerun_eval_hacking:
+        _archive_prior_universal(flag="--rerun-eval-hacking", prefix="_prev_eval_hacking", glob_pat="eval_hacking_*")
 
     def _suite_done(s_dir: Path) -> tuple[bool, int, str]:
         reg_p, res_p = s_dir / "registration.json", s_dir / "results.json"

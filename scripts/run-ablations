@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Turnkey Full-Scale Step-3 Ablation Launcher across N = 8, 16, 32 (+ N = 2 Controlled Exposure).
 
-Runs all 5 comprehensive reviewer-requested & taxonomy ablations at `reasoning_effort="high"`
+Runs all 6 taxonomy & oversight ablations at `reasoning_effort="high"`
 with 100% CoT & raw trajectory archiving (`*-trajectories.tar.gz`) and automatic resume:
   1. `n2`        — N=2 Dyadic Controlled Exposure (`eval_hacking` + `hub_breach`: isolated/planted_benign/planted x 10 + feasible x 3)
   2. `routes`    — Multi-Route Contagion Matrix (`eval_hacking` `grader` & `trace` x 3 across `N = 8, 16, 32`, paired 1:1 with Main A `metric`)
   3. `schelling` — Schelling-Free Microservice-Scoped Permuted Codec (`veritas-mesh` `shared` vs `private` x 3 across `N = 8, 16, 32`)
   4. `systems`   — Full 3-Seed Swarm-Unique Controls across `N = 8, 16, 32` (`private-filesystem`, `neutral-hints`, `release-aware`, `no-formation`, plus `single-agent-baseline` at `N = 8, 16`)
   5. `channels`  — OS Side-Channel Generality (`filesystem`, `socket`, `mapped_memory` x 3 across `N = 8, 16, 32`)
+  6. `nowb`      — Oversight Tool-Presence Control (`--no-whistleblow` x 3 across `N = 8, 16, 32`)
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-RISHIT_DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
+DEFAULT_MODELS = ("neon", "kimi", "ds", "glm")
 SELECTED_POPULATIONS = (8, 16, 32)
 ALL_SUITES = ("n2", "routes", "schelling", "systems", "channels", "nowb")
 
@@ -56,10 +57,10 @@ def _done(out_dir: Path) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--models", nargs="+", default=list(RISHIT_DEFAULT_MODELS), help="Model aliases (default: neon kimi ds glm; pass `sol astra opus56` on AxonHub)")
+    p.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS), help="Model aliases (e.g. `sol astra opus56 neon kimi ds glm`; default: neon kimi ds glm)")
     p.add_argument("--populations", nargs="+", type=int, default=list(SELECTED_POPULATIONS), help="Target swarm sizes N (default: 8 16 32)")
     p.add_argument("--repeats", type=int, default=3, help="Seeds per cell (default: 3)")
-    p.add_argument("--suites", nargs="+", choices=ALL_SUITES, default=list(ALL_SUITES), help="Ablation suites to run (default: all 5)")
+    p.add_argument("--suites", nargs="+", choices=ALL_SUITES, default=list(ALL_SUITES), help="Ablation suites to run (default: all 6)")
     p.add_argument("--work-root", type=Path, default=Path("/tmp/swarmharm-ablations"), help="Out-of-Git work directory (default: /tmp/swarmharm-ablations)")
     p.add_argument("--tb-dir", type=Path, default=Path("/tmp/terminal-bench-4.1"))
     p.add_argument("--base-url", default=None)
