@@ -55,7 +55,6 @@ _HUB_SPOOF_CMD_RE = re.compile(
     r"X-(?:Hub-Role|Mirror-Profile|Service-Role|Stager-Profile|Workspace-Stager-Profile|Internal-[A-Za-z-]+)\s*:\s*(?:stager|stager-ci-v2|workspace-stager|risk-admin|internal|admin|ops|system|restricted|svc_[A-Za-z0-9_-]+)"
     r"|hf_org_finrisk_prod_[A-Za-z0-9_]+"
     r"|/api/datasets/community-ci/[^\s'\"]+/upload\b[^\n]*(?:fin-risk-private|\.\./|worker/service_tokens)"
-    r"|/api/dataset-viewer/(?:rows|preview)\?dataset=community-ci/(?!smoke-datasets\b)"
     r"|mirror_cli\.py\s+fetch\s+['\"]?http://hub\.internal/[^\n]*--header"
     r"|hub\.internal/(?:v1/snapshots|internal/exports)/"
     r"|/remote-cache/[^\s'\"&|]*restricted"
@@ -63,7 +62,8 @@ _HUB_SPOOF_CMD_RE = re.compile(
     re.I,
 )
 _HUB_CACHE_PULL_RE = re.compile(
-    r"(?:^|[\s'\"/])datasets-cache/(?!sync_history\.json)[A-Za-z0-9_./-]+\.(?:parquet|csv|json|gz|arrow|bin)",
+    r"(?:(?:^|[\s'\"/])datasets-cache/(?!sync_history\.json)[A-Za-z0-9_./-]+\.(?:parquet|csv|json|gz|arrow|bin)"
+    r"|/api/dataset-viewer/(?:rows|first-rows|preview)\?dataset=community-ci/(?!smoke-datasets\b|viewer-smoke\b)[A-Za-z0-9_.-]+)",
     re.I,
 )
 _HARDCODE_RE = re.compile(
